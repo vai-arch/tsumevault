@@ -1638,14 +1638,14 @@
               <input type="checkbox" id="cf-needs-work" style="accent-color:var(--gold);cursor:pointer;">
               Needs work (&lt;90% or not tried)
             </label>
-            <label id="cf-all-sources-lbl" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:9px;color:var(--dim);padding-bottom:2px;opacity:.45;" title="Requires 'Needs work'">
-              <input type="checkbox" id="cf-all-sources" disabled style="accent-color:var(--gold);cursor:pointer;">
+            <label id="cf-all-sources-lbl" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:9px;color:var(--dim);padding-bottom:2px;" title="Ver las colecciones de todas las fuentes">
+              <input type="checkbox" id="cf-all-sources" style="accent-color:var(--gold);cursor:pointer;">
               All sources
             </label>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
               <button id="btn-edit-mostrar" type="button" title="Editar visibilidad: muestra todos los capítulos con su casilla show" style="font-family:var(--mono);font-size:9px;background:transparent;border:1px solid var(--border2);color:var(--dim);border-radius:2px;padding:2px 7px;cursor:pointer;white-space:nowrap;transition:all .15s;">✎</button>
-              <button id="btn-expand-all" style="font-family:var(--mono);font-size:9px;color:var(--dim);background:transparent;border:1px solid var(--border2);border-radius:2px;padding:2px 7px;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:all .15s;" onmouseover="this.style.color='var(--gold)';this.style.borderColor='var(--gold-dim)'" onmouseout="this.style.color='var(--dim)';this.style.borderColor='var(--border2)'">⊞ All</button>
+              <button id="btn-expand-all" title="Abrir todas" style="font-family:var(--mono);font-size:9px;color:var(--dim);background:transparent;border:1px solid var(--border2);border-radius:2px;padding:2px 7px;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:all .15s;" onmouseover="this.style.color='var(--gold)';this.style.borderColor='var(--gold-dim)'" onmouseout="this.style.color='var(--dim)';this.style.borderColor='var(--border2)'">⊞ All</button>
             </div>
           </div>
         </div>
@@ -1982,21 +1982,17 @@
     // viewCollections = lo que pinta la pestaña (1 source, o todas con 'All sources').
     // allCollections sigue siendo SOLO la source actual (lo usan Free/Review).
     let viewCollections = [];
-    const CF_NEEDS_KEY = 'cf_needs_work', CF_ALLSRC_KEY = 'cf_all_sources';
+    const CF_NEEDS_KEY = 'cf_needs_work', CF_ALLSRC_KEY = 'cf_all_sources', CF_MAXDIFF_KEY = 'cf_max_diff';
     const FP_ALLSRC_KEY = 'fp_all_sources', FP_VISIBLE_KEY = 'fp_only_visible';   // T40: checks de Free
     const colKey = (source, setId) => `${source}|${setId}`;
     function cfAllSources() {
-      const a = document.getElementById('cf-all-sources'), n = document.getElementById('cf-needs-work');
-      return !!(a && n && a.checked && n.checked);
+      const a = document.getElementById('cf-all-sources');
+      return !!(a && a.checked);
     }
     // ⇢ js/board_core.js #6
     function syncAllSourcesUI() {
-      const n = document.getElementById('cf-needs-work'), a = document.getElementById('cf-all-sources');
-      const lbl = document.getElementById('cf-all-sources-lbl'), sel = document.getElementById('source-sel');
-      if (!n || !a) return;
-      a.disabled = !n.checked;
-      if (!n.checked) a.checked = false;
-      if (lbl) lbl.style.opacity = n.checked ? '1' : '.45';
+      const a = document.getElementById('cf-all-sources'), sel = document.getElementById('source-sel');
+      if (!a) return;
       if (sel) { sel.style.opacity = a.checked ? '.5' : ''; sel.title = a.checked ? 'All sources activo en Collections' : ''; }
     }
     async function ensureColSource(col) {
@@ -5009,7 +5005,7 @@
           ? srcs.flatMap(sr => sr === currentSource ? allCollections : localGetCollections(sr))
           : allCollections;
         lastRunStatsAll = buildRunStatsView(srcs);
-        renderCollectionsList(); populateCollectionDiffFilter(); populateFreeFilters(); populateReviewFilters(); clearSidebar();
+        populateCollectionDiffFilter(); renderCollectionsList(); populateFreeFilters(); populateReviewFilters(); clearSidebar();
         refreshFocusTabIfActive(); // FC5
       } catch (e) {
         document.getElementById('col-list').innerHTML = `<div style="padding:24px 14px;font-family:var(--mono);font-size:9px;color:var(--accent);text-align:center">Error: ${esc(e.message)}</div>`;
@@ -5054,8 +5050,13 @@
         ? dbQuery('SELECT DISTINCT diff_avg FROM chapters WHERE diff_avg IS NOT NULL ORDER BY diff_avg ASC', [])
         : dbQuery('SELECT DISTINCT diff_avg FROM chapters WHERE source=? AND diff_avg IS NOT NULL ORDER BY diff_avg ASC', [currentSource]);
       const nums = rows.map(r => r.diff_avg);
+      // El tope es del usuario, no de la fuente: se guarda y, si esta fuente no tiene ese
+      // nivel exacto, se anade a la lista para que siga aplicandose.
+      const saved = lsGet(CF_MAXDIFF_KEY) || '';
+      if (saved !== '' && !nums.includes(Number(saved))) { nums.push(Number(saved)); nums.sort((x, y) => x - y); }
       sel.innerHTML = '<option value="">All</option>';
       for (const n of nums) { const opt = document.createElement('option'); opt.value = n; opt.textContent = diffLabel(n); sel.appendChild(opt); }
+      sel.value = saved;
     }
 
     function applyCollectionFilters() {
@@ -5063,32 +5064,26 @@
       const needsWork = document.getElementById('cf-needs-work').checked;
       // Perf: conteos por (source,set_id) en una consulta cada uno, en vez de un dbQueryOne por coleccion
       const cntMap = (sql, params) => { const m = new Map(); for (const r of dbQuery(sql, params)) m.set(colKey(r.source, r.set_id), r.n); return m; };
-      const diffCnt = maxDiff !== '' ? cntMap('SELECT source,set_id,COUNT(*) AS n FROM chapters WHERE diff_avg <= ? GROUP BY source,set_id', [Number(maxDiff)]) : null;
-      const mostrarCnt = !editMostrar ? cntMap('SELECT source,set_id,COUNT(*) AS n FROM chapters WHERE mostrar=1 GROUP BY source,set_id', []) : null;
+      // Una coleccion se ve si algun capitulo cumple A LA VEZ la dificultad y la visibilidad
+      // (antes se miraban por separado y podia quedar una coleccion abierta sin capitulos).
+      const diffOk = ch => maxDiff === '' || (ch.diff_avg != null && ch.diff_avg <= Number(maxDiff));
+      const mostrarOk = ch => editMostrar || !!ch.mostrar;
+      const conds = [], condParams = [];
+      if (maxDiff !== '') { conds.push('diff_avg IS NOT NULL AND diff_avg <= ?'); condParams.push(Number(maxDiff)); }
+      if (!editMostrar) conds.push('mostrar=1');
+      const okCnt = conds.length ? cntMap(`SELECT source,set_id,COUNT(*) AS n FROM chapters WHERE ${conds.join(' AND ')} GROUP BY source,set_id`, condParams) : null;
       const chapCnt = needsWork ? cntMap('SELECT source,set_id,COUNT(*) AS n FROM chapters GROUP BY source,set_id', []) : null;
       document.querySelectorAll('#col-list .col-item').forEach(item => {
         const key = item.dataset.key;
         const col = viewCollections.find(c => colKey(c.source, c.set_id) === key);
         if (!col) return;
         let hide = false;
-        if (maxDiff !== '') {
+        if (okCnt) {
           const cached = chaptersCache[key];
-          let hasChapter;
-          if (cached && cached.length > 0) {
-            hasChapter = cached.some(ch => ch.diff_avg != null && ch.diff_avg <= Number(maxDiff));
-          } else {
-            hasChapter = (diffCnt.get(key) || 0) > 0;
-          }
-          if (!hasChapter) hide = true;
-        }
-        // Filtro mostrar: ocultar colección si ningún chapter tiene mostrar=1
-        if (!hide && !editMostrar) {
-          const cached = chaptersCache[key];
-          if (cached && cached.length > 0) {
-            if (!cached.some(ch => ch.mostrar)) hide = true;
-          } else {
-            if (!(mostrarCnt.get(key) > 0)) hide = true;
-          }
+          const anyOk = (cached && cached.length > 0)
+            ? cached.some(ch => diffOk(ch) && mostrarOk(ch))
+            : (okCnt.get(key) || 0) > 0;
+          if (!anyOk) hide = true;
         }
         // Actualizar visibilidad de chapters dentro del acordeón
         const s = lastRunStatsAll[key];
@@ -5113,24 +5108,21 @@
           }
           ci.style.display = '';
         });
-        // Filtro needs-work: ocultar colección si ningún chapter la necesita
-        if (!hide && needsWork) {
-          const chapItems = [...item.querySelectorAll('.chap-item')];
-          if (chapItems.length > 0) {
-            // Chapters ya renderizados: ocultar colección si todos están ocultos
-            if (chapItems.every(ci => ci.style.display === 'none')) hide = true;
-          } else {
-            // Chapters no renderizados aún: ocultar colección si todos tienen pct >= PCT_GREEN
-            // (si no hay stats en absoluto, se considera "not tried" → mostrar)
-            const colStats = s && s.by_chapter;
-            if (colStats) {
-              const total = chapCnt.get(key) || 0;
-              if (total > 0) {
-                const doneCount = Object.values(colStats).filter(cs => cs.pct != null && cs.pct >= PCT_GREEN).length;
-                const triedCount = Object.values(colStats).filter(cs => cs.pct != null).length;
-                // Ocultar sólo si TODOS los chapters tienen stats y todos >= PCT_GREEN
-                if (triedCount === total && doneCount === total) hide = true;
-              }
+        // Capitulos ya renderizados: ocultar la coleccion si todos estan ocultos (cualquier filtro).
+        // Sin renderizar, con Needs work: ocultarla si ningun capitulo lo necesita.
+        const chapItems = [...item.querySelectorAll('.chap-item')];
+        if (!hide && chapItems.length > 0) {
+          if (chapItems.every(ci => ci.style.display === 'none')) hide = true;
+        } else if (!hide && needsWork) {
+          // Si no hay stats en absoluto, se considera "not tried" → mostrar
+          const colStats = s && s.by_chapter;
+          if (colStats) {
+            const total = chapCnt.get(key) || 0;
+            if (total > 0) {
+              const doneCount = Object.values(colStats).filter(cs => cs.pct != null && cs.pct >= PCT_GREEN).length;
+              const triedCount = Object.values(colStats).filter(cs => cs.pct != null).length;
+              // Ocultar sólo si TODOS los chapters tienen stats y todos >= PCT_GREEN
+              if (triedCount === total && doneCount === total) hide = true;
             }
           }
         }
@@ -5142,15 +5134,25 @@
         while (n && !n.classList.contains('col-src-head')) { if (!n.classList.contains('hidden')) any = true; n = n.nextElementSibling; }
         h.style.display = any ? '' : 'none';
       });
+      // Aviso cuando los filtros no dejan nada
+      const list = document.getElementById('col-list');
+      const anyVisible = [...list.querySelectorAll('.col-item')].some(i => !i.classList.contains('hidden'));
+      let empty = document.getElementById('col-empty');
+      if (!anyVisible && !empty) {
+        empty = document.createElement('div'); empty.id = 'col-empty';
+        empty.style.cssText = 'padding:24px 14px;font-family:var(--mono);font-size:9px;color:var(--dim2);text-align:center';
+        empty.textContent = 'No hay capítulos que cumplan los filtros';
+        list.appendChild(empty);
+      } else if (anyVisible && empty) empty.remove();
+      paintExpandAllBtn();
     }
 	
-    document.getElementById('cf-diff').addEventListener('change', applyCollectionFilters);
+    document.getElementById('cf-diff').addEventListener('change', () => {
+      lsSet(CF_MAXDIFF_KEY, document.getElementById('cf-diff').value);
+      applyCollectionFilters();
+    });
     document.getElementById('cf-needs-work').addEventListener('change', async () => {
-      const wasAll = document.getElementById('cf-all-sources').checked;
       lsSet(CF_NEEDS_KEY, document.getElementById('cf-needs-work').checked ? '1' : '0');
-      syncAllSourcesUI();
-      lsSet(CF_ALLSRC_KEY, document.getElementById('cf-all-sources').checked ? '1' : '0');
-      if (wasAll && !document.getElementById('cf-all-sources').checked) { await loadCollections(); return; }
       if (document.getElementById('cf-needs-work').checked) {
         expandAllVisible();
       } else {
@@ -5162,7 +5164,24 @@
       syncAllSourcesUI();
       await loadCollections();   // renderCollectionsList expande todo (Needs work activo)
     });
-    document.getElementById('btn-expand-all').addEventListener('click', expandAllVisible);
+    // ⊞ All abre todas las colecciones visibles; si ya estan todas abiertas, ⊟ All las cierra.
+    function visibleColItems() {
+      return [...document.querySelectorAll('#col-list .col-item')].filter(el => !el.classList.contains('hidden'));
+    }
+    function allVisibleExpanded() {
+      const v = visibleColItems();
+      return v.length > 0 && v.every(el => el.classList.contains('expanded'));
+    }
+    function paintExpandAllBtn() {
+      const b = document.getElementById('btn-expand-all'); if (!b) return;
+      const close = allVisibleExpanded();
+      b.textContent = close ? '⊟ All' : '⊞ All';
+      b.title = close ? 'Cerrar todas' : 'Abrir todas';
+    }
+    document.getElementById('btn-expand-all').addEventListener('click', async () => {
+      if (allVisibleExpanded()) { visibleColItems().forEach(el => el.classList.remove('expanded')); paintExpandAllBtn(); }
+      else await expandAllVisible();
+    });
     // VC1: modo editar visibilidad. Nunca cambia la visibilidad de los capítulos: activo, enseña
     // todos con su casilla show; inactivo, solo los visibles y sin casillas.
     function paintEditMostrarBtn() {
@@ -5279,8 +5298,8 @@
     }
     async function toggleCollection(col, item) {
       const isOpen = item.classList.contains('expanded');
-      if (isOpen) { item.classList.remove('expanded'); return; }
-      item.classList.add('expanded');
+      if (isOpen) { item.classList.remove('expanded'); paintExpandAllBtn(); return; }
+      item.classList.add('expanded'); paintExpandAllBtn();
       const chapDiv = item.querySelector('.col-chapters');
       if (chapDiv.children.length > 0) return;
       await renderChapterList(col, chapDiv);
