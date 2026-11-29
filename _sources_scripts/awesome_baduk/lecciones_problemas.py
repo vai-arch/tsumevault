@@ -48,7 +48,7 @@ COLECCION = {
     5: "Lessons 5 - Group A",
 }
 # Marcador de dificultad por capitulo (grupo D 10K-15K, C 6K-9K, B 1K-5K, A 1D-5D)
-DIFFICULTY = {0: "30k", 1: "20k", 2: "12k", 3: "8k", 4: "3k", 5: "3d"}
+DIFFICULTY = {0: "5d", 1: "20k", 2: "12k", 3: "8k", 4: "3k", 5: "3d"}
 
 # Curso duplicado con audio incompleto: se descarta (nos quedamos con Ejwk2Z...)
 DESCARTAR = {"f8SCiKxyZ2lEGDARMP1H"}

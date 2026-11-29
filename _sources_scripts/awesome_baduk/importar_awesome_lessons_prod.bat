@@ -7,7 +7,7 @@ REM ===== Config (ajusta SERVER si tu servidor de produccion tiene otra URL) ===
 set SERVER=https://tsumevault.duckdns.org
 set SOURCE=awesome_lessons
 set ROOT=..\..\awesome_lessons
-set IMPORTER=..\..\import_my_collections.py
+set IMPORTER=..\..\tools\import_my_collections.py
 REM El token NO se escribe aqui: se lee de la variable de entorno TSUMEVAULT_TOKEN.
 REM En PowerShell:  $env:TSUMEVAULT_TOKEN = "tu_token"   y luego lanza este .bat desde esa misma ventana.
 REM ==============================================================================
