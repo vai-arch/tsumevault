@@ -1437,6 +1437,12 @@
               <div style="font-family:var(--mono);font-size:9px;color:var(--dim2);margin-top:4px;line-height:1.6">
                 Accuracy mínima para pintar stats de verde y excluir del filtro &quot;Needs work&quot;.
               </div>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:12px;" title="Scheduled ahead (Review): problemas por día a partir de los cuales el día sale en rojo; dorado desde la mitad. Igual para todas las fuentes y para All. En la vista Weekly se usa ×7.">
+                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Umbral carga diaria:</span>
+                <input id="cfg-load-threshold" type="number" min="1" max="9999"
+                  style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
+                <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">/día</span>
+              </div>
             </div>
             <!-- T23: ETIQUETAS -->
             <div class="cfg-section">
@@ -1767,7 +1773,7 @@
         </div>
         <div class="fp-section" id="rv-futureload" style="display:none">
           <div class="fp-label" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
-            <span>Scheduled ahead</span>
+            <span id="rv-fl-label">Scheduled ahead</span>
             <span style="display:flex;gap:4px;">
               <button id="rv-fl-weekly" class="rv-fl-toggle-btn" style="font-family:var(--mono);font-size:9px;background:transparent;border:1px solid var(--gold);color:var(--gold);padding:2px 6px;cursor:pointer;border-radius:2px;">Weekly</button>
               <button id="rv-fl-daily" class="rv-fl-toggle-btn" style="font-family:var(--mono);font-size:9px;background:transparent;border:1px solid var(--border2);color:var(--dim);padding:2px 6px;cursor:pointer;border-radius:2px;">Daily (4w)</button>
@@ -1952,6 +1958,7 @@
     // ⇢ js/board_core.js #2
     const TAP_CONFIRM_KEY = 'tap_confirm';
     const PCT_GREEN_KEY = 'pct_green';
+    const LOAD_THRESHOLD_KEY = 'load_threshold';   // Scheduled ahead: capacidad diaria (rojo por encima)
     const NEXT_DELAY_KEY = 'next_delay_ms';
     // Musica de fondo (independiente de SFX): interruptor y volumen propios,
     // mas la playlist y pista seleccionadas la ultima vez.
@@ -2120,6 +2127,11 @@
       return Math.round((num - 2000) / 100) + 'd';
     }
     let PCT_GREEN = parseInt(localStorage.getItem(PCT_GREEN_KEY)) || 90;
+    let LOAD_THRESHOLD = parseInt(localStorage.getItem(LOAD_THRESHOLD_KEY)) || 100;
+    // Fila All de Pending today: Scheduled ahead suma todas las fuentes. Solo de
+    // sesion. Declarada aqui arriba (no junto a rvFutureLoadMode) para que
+    // renderGlobalPending/changeSource nunca la lean en zona muerta temporal.
+    let rvFutureLoadAll = false;
     let NEXT_DELAY_MS = parseInt(localStorage.getItem(NEXT_DELAY_KEY));
     if (!(NEXT_DELAY_MS >= 0)) NEXT_DELAY_MS = 1000;
     const PCT_YELLOW = 80;
@@ -3162,6 +3174,7 @@
     // puede llegar a 190+ dias) no genere cientos de filas vacias. Huecos
     // intermedios sin ningun due_date se rellenan a 0 para que la escala
     // visual sea continua.
+    // source null = suma de todas las fuentes (fila All de Pending today).
     function localGetFutureLoadWeekly(source) {
       // F9.1: filtra hidden/mostrar (antes ausente) y absorbe el backlog atrasado
       // (due_date < hoy) dentro del bucket 'now' en vez de perderlo.
@@ -3174,10 +3187,10 @@
         FROM sm2_state s
         JOIN problems p ON p.source = s.source AND p.problem_id = s.problem_id
         JOIN chapters ch ON ch.id = p.chapter_id
-        WHERE s.source = ? AND ch.mostrar = 1 AND p.hidden = 0
+        WHERE (? IS NULL OR s.source = ?) AND ch.mostrar = 1 AND p.hidden = 0
         GROUP BY week_idx
         ORDER BY week_idx
-      `, [source]);
+      `, [source, source]);
       if (!rows.length) return [];
       const byIdx = new Map(rows.map(r => [r.week_idx, r.n]));
       const lastIdx = rows[rows.length - 1].week_idx;
@@ -3203,10 +3216,10 @@
         FROM sm2_state s
         JOIN problems p ON p.source = s.source AND p.problem_id = s.problem_id
         JOIN chapters ch ON ch.id = p.chapter_id
-        WHERE s.source = ? AND s.due_date < date('now','+28 days','localtime') AND ch.mostrar = 1 AND p.hidden = 0
+        WHERE (? IS NULL OR s.source = ?) AND s.due_date < date('now','+28 days','localtime') AND ch.mostrar = 1 AND p.hidden = 0
         GROUP BY bucket_date
         ORDER BY bucket_date
-      `, [source]);
+      `, [source, source]);
       // F9.1 fix-2: el alias se llamaba antes 'due_date', igual que la columna
       // real s.due_date -- SQLite resuelve GROUP BY/ORDER BY hacia la columna
       // de tabla en vez de hacia el alias cuando coinciden en nombre, asi que
@@ -3223,42 +3236,43 @@
       }
       return out;
     }
-    // F9.2: % de problemas en 'hoy' (colapsado, incluye backlog) y 'manana'
-    // (vencimiento exacto) cuyo intento MAS RECIENTE fue incorrecto. Toda
-    // fila de sm2_state proviene de un intento previo (la crea updateSm2
-    // tras responder), asi que dentro de estos dos buckets nunca hay 'nunca
-    // intentado' -- no hace falta tratarlo como caso aparte, aunque el LEFT
-    // JOIN es defensivo por si acaso. No se calcula para dia+2 en adelante:
-    // un fallo SIEMPRE fija daysUntilDue=1 (ver updateSm2), asi que nada mas
-    // alla de manana puede provenir de un fallo reciente.
-    function localGetTodayTomorrowFailRate(source) {
+    // F9.2: cuantos problemas de 'hoy' (colapsado, incluye backlog) y 'manana'
+    // (vencimiento exacto) tienen su intento MAS RECIENTE incorrecto (antes
+    // era un %; ahora el numero, p. ej. 2 de 10). Toda fila de sm2_state
+    // proviene de un intento previo (la crea updateSm2 tras responder), asi
+    // que en estos dos buckets nunca hay 'nunca intentado'; el LEFT JOIN es
+    // defensivo. No se calcula para dia+2 en adelante: un fallo SIEMPRE fija
+    // daysUntilDue=1 (ver updateSm2). source null = todas las fuentes; el
+    // ultimo intento se busca por (source, problem_id) porque dos fuentes
+    // pueden repetir problem_id. Devuelve null en un dia sin problemas.
+    function localGetTodayTomorrowFails(source) {
       const rows = dbQuery(`
         WITH due_bucket AS (
-          SELECT s.problem_id,
+          SELECT s.source, s.problem_id,
                  CASE WHEN s.due_date <= date('now','localtime') THEN date('now','localtime') ELSE s.due_date END AS bucket_date
           FROM sm2_state s
           JOIN problems p ON p.source = s.source AND p.problem_id = s.problem_id
           JOIN chapters ch ON ch.id = p.chapter_id
-          WHERE s.source = ? AND s.due_date <= date('now','+1 day','localtime')
+          WHERE (? IS NULL OR s.source = ?) AND s.due_date <= date('now','+1 day','localtime')
             AND ch.mostrar = 1 AND p.hidden = 0
         ),
         last_attempt AS (
-          SELECT a.problem_id, a.result,
-                 ROW_NUMBER() OVER (PARTITION BY a.problem_id ORDER BY a.created_at DESC) AS rn
-          FROM attempts a WHERE a.source = ? AND a.run_id IS NOT NULL
+          SELECT a.source, a.problem_id, a.result,
+                 ROW_NUMBER() OVER (PARTITION BY a.source, a.problem_id ORDER BY a.created_at DESC) AS rn
+          FROM attempts a WHERE (? IS NULL OR a.source = ?) AND a.run_id IS NOT NULL
         )
         SELECT b.bucket_date, COUNT(*) AS total,
                SUM(CASE WHEN la.result != 'correct' THEN 1 ELSE 0 END) AS fallados
         FROM due_bucket b
-        LEFT JOIN last_attempt la ON la.problem_id = b.problem_id AND la.rn = 1
+        LEFT JOIN last_attempt la ON la.source = b.source AND la.problem_id = b.problem_id AND la.rn = 1
         GROUP BY b.bucket_date
-      `, [source, source]);
+      `, [source, source, source, source]);
       const byDate = new Map(rows.map(r => [r.bucket_date, r]));
       const today = localDateStr();
       const tmwDate = new Date(); tmwDate.setDate(tmwDate.getDate() + 1);
       const tomorrow = localDateStr(tmwDate);
-      const pct = r => (r && r.total > 0) ? Math.round(100 * r.fallados / r.total) : null;
-      return { todayPct: pct(byDate.get(today)), tomorrowPct: pct(byDate.get(tomorrow)) };
+      const fails = r => (r && r.total > 0) ? (r.fallados || 0) : null;
+      return { today: fails(byDate.get(today)), tomorrow: fails(byDate.get(tomorrow)) };
     }
 	function localGetRuns(source) {
       return dbQuery(`
@@ -4307,6 +4321,7 @@
       document.getElementById('cfg-music-volume-val').textContent = musicVolume + '%';
       if (bgmPlaylists.length) bgmPopulateSelect(); // por si aun no habia terminado bgmInit() al primer render
       document.getElementById('cfg-pct-green').value = PCT_GREEN;
+      document.getElementById('cfg-load-threshold').value = LOAD_THRESHOLD;
       document.getElementById('cfg-next-delay').value = NEXT_DELAY_MS;
     }
     function closeConfig() { document.getElementById('cfg-overlay').classList.remove('open'); }
@@ -4979,6 +4994,16 @@
         refreshCollectionStats();
       } else {
         e.target.value = PCT_GREEN;
+      }
+    });
+    document.getElementById('cfg-load-threshold').addEventListener('change', e => {
+      const v = parseInt(e.target.value);
+      if (v >= 1 && v <= 9999) {
+        LOAD_THRESHOLD = v;
+        localStorage.setItem(LOAD_THRESHOLD_KEY, v);
+        renderFutureLoad();
+      } else {
+        e.target.value = LOAD_THRESHOLD;
       }
     });
     document.getElementById('cfg-next-delay').addEventListener('change', e => {
@@ -5836,8 +5861,24 @@
         return;
       }
       container.innerHTML = '';
-      for (const { source } of sources) {
-        const n = localCountReviewPending(source);
+      // Fila All: total de hoy; al tocarla, Scheduled ahead suma todas las
+      // fuentes sin cambiar currentSource (Collection/Start review/maturity
+      // siguen en la fuente actual). Tocar una fuente vuelve a la vista por fuente.
+      const counts = sources.map(({ source }) => ({ source, n: localCountReviewPending(source) }));
+      const total = counts.reduce((acc, c) => acc + c.n, 0);
+      const allRow = document.createElement('div');
+      allRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;';
+      const allName = document.createElement('span');
+      allName.textContent = 'All';
+      allName.style.cssText = `color:${rvFutureLoadAll ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;${rvFutureLoadAll ? 'font-weight:600;' : ''}`;
+      allName.title = rvFutureLoadAll ? 'Scheduled ahead: all sources' : 'Show Scheduled ahead for all sources';
+      if (!rvFutureLoadAll) allName.addEventListener('click', () => { rvFutureLoadAll = true; renderGlobalPending(); renderFutureLoad(); });
+      const allCnt = document.createElement('span');
+      allCnt.style.color = total > 0 ? 'var(--gold)' : 'var(--ok-bright)';
+      allCnt.textContent = total > 0 ? total + ' pending' : '✓ done';
+      allRow.appendChild(allName); allRow.appendChild(allCnt);
+      container.appendChild(allRow);
+      for (const { source, n } of counts) {
         const color = n > 0 ? 'var(--gold)' : 'var(--ok-bright)';
         const row = document.createElement('div');
         row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;';
@@ -5845,11 +5886,13 @@
         // la pestana review (keepTab). Las filas se reconstruyen en cada render
         // (innerHTML=''), asi que el listener no se acumula (cf. T3/3.7).
         const isCur = source === currentSource;
+        const lit = isCur && !rvFutureLoadAll;
         const nameSpan = document.createElement('span');
         nameSpan.textContent = source;
-        nameSpan.style.cssText = `color:${isCur ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;${isCur ? 'font-weight:600;' : ''}`;
-        nameSpan.title = isCur ? 'Current source' : 'Switch to this source';
-        if (!isCur) nameSpan.addEventListener('click', () => changeSource(source, { keepTab: true }));
+        nameSpan.style.cssText = `color:${lit ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;${lit ? 'font-weight:600;' : ''}`;
+        nameSpan.title = lit ? 'Current source' : isCur ? 'Show Scheduled ahead for this source' : 'Switch to this source';
+        if (isCur && rvFutureLoadAll) nameSpan.addEventListener('click', () => { rvFutureLoadAll = false; renderGlobalPending(); renderFutureLoad(); });
+        else if (!isCur) nameSpan.addEventListener('click', () => changeSource(source, { keepTab: true }));
         const cntSpan = document.createElement('span');
         cntSpan.style.color = color;
         cntSpan.textContent = n > 0 ? n + ' pending' : '✓ done';
@@ -5930,6 +5973,15 @@
     // F9: modo del toggle semanal/diario, solo de sesion (no persistido en
     // localStorage a peticion explicita).
     let rvFutureLoadMode = 'weekly';
+    // Escala absoluta comun a todas las fuentes y a All: rojo por encima del
+    // umbral (capacidad diaria; x7 en la vista semanal), dorado desde la mitad,
+    // dorado apagado por debajo; null si no hay nada.
+    function futureLoadColor(n, threshold) {
+      if (!(n > 0)) return null;
+      if (n > threshold) return 'var(--accent)';
+      if (n >= threshold / 2) return 'var(--gold)';
+      return 'var(--gold-dim)';
+    }
     // F9: mapa de calor de la carga futura programada por SM-2 para el source
     // actual. Vista semanal (barras horizontales, mejor para movil: se hace
     // scroll vertical, no horizontal) por defecto, con toggle a vista diaria
@@ -5940,8 +5992,11 @@
       const section = document.getElementById('rv-futureload');
       const content = document.getElementById('rv-fl-content');
       if (!section || !content) return;
-      if (!currentSource) { section.style.display = 'none'; return; }
+      if (!currentSource && !rvFutureLoadAll) { section.style.display = 'none'; return; }
       section.style.display = '';
+      const scope = rvFutureLoadAll ? null : currentSource;
+      const lbl = document.getElementById('rv-fl-label');
+      if (lbl) lbl.textContent = rvFutureLoadAll ? 'Scheduled ahead · All' : 'Scheduled ahead';
       const btnW = document.getElementById('rv-fl-weekly'), btnD = document.getElementById('rv-fl-daily');
       if (btnW && !btnW.dataset.bound) {
         btnW.dataset.bound = '1';
@@ -5955,7 +6010,7 @@
       if (btnD) { btnD.style.borderColor = rvFutureLoadMode === 'daily' ? 'var(--gold)' : 'var(--border2)'; btnD.style.color = rvFutureLoadMode === 'daily' ? 'var(--gold)' : 'var(--dim)'; }
       content.innerHTML = '';
       if (rvFutureLoadMode === 'weekly') {
-        const data = localGetFutureLoadWeekly(currentSource);
+        const data = localGetFutureLoadWeekly(scope);
         if (!data.length) { content.innerHTML = '<div style="color:var(--dim2);text-align:center;padding:8px">Nothing scheduled</div>'; return; }
         const max = Math.max(...data.map(d => d.n), 1);
         for (const d of data) {
@@ -5968,7 +6023,9 @@
           barWrap.style.cssText = 'flex:1;background:var(--panel);border-radius:2px;overflow:hidden;height:11px;';
           const bar = document.createElement('div');
           const pct = Math.round((d.n / max) * 100);
-          bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (d.n > 0 ? 'var(--gold)' : 'transparent') + ';';
+          // 52+w agrupa todo lo que pasa de un año: sin semáforo (no es una semana).
+          const barColor = d.isOverflow ? (d.n > 0 ? 'var(--gold-dim)' : null) : futureLoadColor(d.n, LOAD_THRESHOLD * 7);
+          bar.style.cssText = 'height:100%;width:' + pct + '%;background:' + (barColor || 'transparent') + ';';
           barWrap.appendChild(bar);
           const count = document.createElement('span');
           count.style.cssText = 'width:24px;text-align:right;color:var(--text);flex-shrink:0;';
@@ -5977,30 +6034,27 @@
           content.appendChild(row);
         }
       } else {
-        const data = localGetFutureLoadDaily(currentSource);
-        const failRate = localGetTodayTomorrowFailRate(currentSource); // F9.2
-        const max = Math.max(...data.map(d => d.n), 1);
+        const data = localGetFutureLoadDaily(scope);
+        const fails = localGetTodayTomorrowFails(scope); // F9.2
         const grid = document.createElement('div');
         grid.style.cssText = 'display:grid;grid-template-columns:repeat(7,1fr);gap:3px;';
         for (let i = 0; i < data.length; i++) {
           const d = data[i];
           const cell = document.createElement('div');
-          const intensity = d.n / max;
-          const bg = d.n === 0 ? 'var(--panel)' : intensity > 0.66 ? 'var(--accent)' : intensity > 0.33 ? 'var(--gold)' : 'var(--gold-dim)';
-          // F9.2: solo hoy (i=0) y manana (i=1) llevan % de fallo reciente en
-          // una segunda linea -- dia+2 en adelante nunca puede provenir de un
-          // fallo (ver nota en localGetTodayTomorrowFailRate), asi que ahi el
-          // dato seria siempre nulo/sin sentido y se deja la celda tal cual.
-          const pctVal = i === 0 ? failRate.todayPct : i === 1 ? failRate.tomorrowPct : null;
-          if (pctVal != null) {
+          const bg = futureLoadColor(d.n, LOAD_THRESHOLD) || 'var(--panel)';
+          // F9.2: solo hoy (i=0) y manana (i=1) llevan en una segunda linea
+          // cuantos vienen de un fallo -- dia+2 en adelante nunca puede
+          // provenir de un fallo (ver nota en localGetTodayTomorrowFails).
+          const failN = i === 0 ? fails.today : i === 1 ? fails.tomorrow : null;
+          if (failN != null) {
             cell.style.cssText = 'aspect-ratio:1;border-radius:2px;background:' + bg + ';display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--text);font-size:8px;line-height:1.15;';
             const numLine = document.createElement('div');
             numLine.textContent = d.n || '';
-            const pctLine = document.createElement('div');
-            pctLine.textContent = pctVal + '%';
+            const failLine = document.createElement('div');
+            failLine.textContent = failN + '✗';
             cell.appendChild(numLine);
-            cell.appendChild(pctLine);
-            cell.title = d.date + ': ' + d.n + ' (' + pctVal + '% fallo reciente)';
+            cell.appendChild(failLine);
+            cell.title = d.date + ': ' + d.n + ' (' + failN + ' failed last time)';
           } else {
             cell.style.cssText = 'aspect-ratio:1;border-radius:2px;background:' + bg + ';display:flex;align-items:center;justify-content:center;color:var(--text);font-size:8px;';
             cell.textContent = d.n || '';
@@ -8690,6 +8744,7 @@
     // igualmente currentSource y el dropdown se deja como esta.
     async function changeSource(src, { keepTab = false } = {}) {
       currentSource = src; activeRunId = null; runMode = false; freeMode = false; runItems = []; allProblems = []; chaptersCache = {};
+      rvFutureLoadAll = false; // Scheduled ahead vuelve a la vista por fuente
       document.getElementById('run-progress').style.display = 'none'; showSessionEnd();
       const sel = document.getElementById('source-sel');
       if (sel && sel.value !== src && Array.from(sel.options).some(o => o.value === src)) sel.value = src;

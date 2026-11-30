@@ -1,0 +1,142 @@
+// Scheduled ahead (Review): fila All en Pending today, escala de colores absoluta común
+// (umbral de carga diaria, ×7 en Weekly) y errores de hoy/mañana como número.
+// Ejecuta el código real de tsumevault.html contra un sql.js real y un DOM mínimo.
+//
+//     node tests/test_futureload.js
+'use strict';
+const vm = require('vm');
+const initSqlJs = require('sql.js');
+const { pageSource } = require('./page_source.js');
+let FAILS = 0, N = 0;
+function check(name, cond, extra) { N++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && extra ? '  ' + extra : '')); if (!cond) FAILS++; }
+const J = x => JSON.stringify(x);
+
+const html = pageSource();
+const src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0];
+function fnSource(name) {
+  const a = src.indexOf('function ' + name + '(');
+  if (a < 0) throw new Error('no encontrada: ' + name);
+  let i = src.indexOf(') {', a) + 2, depth = 0;
+  for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) break; }
+  return src.slice(a, i + 1);
+}
+
+// ---------- DOM mínimo ----------
+class El {
+  constructor(tag) { this.tagName = tag; this.children = []; this.style = {}; this.dataset = {}; this.textContent = ''; this.title = ''; this.listeners = {}; this.id = ''; }
+  set innerHTML(v) { this.children = []; this._html = v; }
+  get innerHTML() { return this._html || ''; }
+  appendChild(c) { this.children.push(c); return c; }
+  addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
+  click() { (this.listeners.click || []).forEach(f => f()); }
+}
+// style.cssText se descompone para poder leer background/color.
+function mkStyle() {
+  const st = {};
+  Object.defineProperty(st, 'cssText', { set(v) { for (const d of v.split(';')) { const k = d.indexOf(':'); if (k > 0) st[d.slice(0, k).trim()] = d.slice(k + 1).trim(); } } });
+  return st;
+}
+const byId = {};
+const document = {
+  createElement: t => { const e = new El(t); e.style = mkStyle(); return e; },
+  getElementById: id => byId[id] || null,
+};
+for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily', 'rv-fl-label', 'rv-global-pending']) { byId[id] = document.createElement('div'); byId[id].id = id; }
+
+(async () => {
+  const SQL = await initSqlJs();
+  const ctx = { console, document, db: new SQL.Database(), changeSourceCalls: [] };
+  vm.createContext(ctx);
+  const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr', 'localCountReviewPending',
+    'localGetFutureLoadWeekly', 'localGetFutureLoadDaily', 'localGetTodayTomorrowFails', 'futureLoadColor',
+    'renderFutureLoad', 'renderGlobalPending'];
+  vm.runInContext(names.map(fnSource).join('\n\n'), ctx);
+  // Globales de la página (en la página son let; aquí var para poder cambiarlas desde el test).
+  vm.runInContext(`var LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
+    function changeSource(src, opts) { changeSourceCalls.push(src); }`, ctx);
+  const run = c => vm.runInContext(c, ctx);
+  ctx.createSchema();
+  const d = n => `date('now','localtime','${n >= 0 ? '+' : ''}${n} days')`;
+  // Fuentes a y b; las dos tienen un p1 (mismo problem_id).
+  run(`
+    dbExec("INSERT INTO collections (source,set_id,name,folder) VALUES ('a',1,'A','a'),('b',2,'B','b')", []);
+    dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name) VALUES (1,'a',1,1,1,'A1'),(2,'a',1,2,0,'A2 oculto'),(3,'b',2,1,1,'B1')", []);
+    dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path,hidden) VALUES " +
+      "('a','p1',1,1,1,'x',0),('a','p2',1,1,2,'x',0),('a','p3',1,1,3,'x',0),('a','p4',1,1,4,'x',0),('a','p5',1,1,5,'x',1),('a','p6',1,2,1,'x',0)," +
+      "('b','p1',2,3,1,'x',0),('b','p7',2,3,2,'x',0)", []);
+  `);
+  const sm2 = (s, p, n) => run(`dbExec("INSERT INTO sm2_state (source,problem_id,due_date,updated_at) VALUES ('${s}','${p}',${d(n)},'2026-01-01')", [])`);
+  sm2('a', 'p1', -2); sm2('a', 'p2', 0); sm2('a', 'p3', 1); sm2('a', 'p4', 3); sm2('a', 'p5', 0); sm2('a', 'p6', 0);
+  sm2('b', 'p1', 0); sm2('b', 'p7', 10);
+  const att = (s, p, r, t) => run(`dbExec("INSERT INTO attempts (source,problem_id,run_id,result,created_at) VALUES ('${s}','${p}',1,'${r}','${t}')", [])`);
+  att('a', 'p1', 'wrong', '2026-11-01T10:00:00Z');                                             // a.p1: último fallo
+  att('b', 'p1', 'correct', '2026-11-02T10:00:00Z');                                           // b.p1: más reciente y correcto
+  att('a', 'p2', 'wrong', '2026-10-01T10:00:00Z'); att('a', 'p2', 'correct', '2026-10-05T10:00:00Z'); // a.p2: último correcto
+  att('a', 'p3', 'wrong', '2026-11-01T10:00:00Z');
+  att('a', 'p5', 'wrong', '2026-11-01T10:00:00Z'); att('a', 'p6', 'wrong', '2026-11-01T10:00:00Z');   // excluidos
+
+  // ── datos ──
+  const daily = s => ctx.localGetFutureLoadDaily(s).map(x => x.n);
+  const nz = arr => arr.map((n, i) => n ? i + ':' + n : null).filter(Boolean).join(' ');
+  check('Daily a: backlog en hoy, oculto y capítulo no visible fuera', nz(daily('a')) === '0:2 1:1 3:1', nz(daily('a')));
+  check('Daily b', nz(daily('b')) === '0:1 10:1', nz(daily('b')));
+  check('Daily All (null) = suma a + b', nz(daily(null)) === '0:3 1:1 3:1 10:1', nz(daily(null)));
+  const weekly = s => ctx.localGetFutureLoadWeekly(s).map(x => x.n);
+  check('Weekly a', J(weekly('a')) === J([4]), J(weekly('a')));
+  check('Weekly b', J(weekly('b')) === J([1, 1]), J(weekly('b')));
+  check('Weekly All = suma a + b', J(weekly(null)) === J([5, 1]), J(weekly(null)));
+  check('Fallos a: hoy 1 (p1; p2 acabó en acierto), mañana 1', J(ctx.localGetTodayTomorrowFails('a')) === J({ today: 1, tomorrow: 1 }), J(ctx.localGetTodayTomorrowFails('a')));
+  check('Fallos b: hoy 0, mañana sin problemas → null', J(ctx.localGetTodayTomorrowFails('b')) === J({ today: 0, tomorrow: null }), J(ctx.localGetTodayTomorrowFails('b')));
+  check('Fallos All: a.p1 sigue contando aunque b.p1 (mismo id) acertó después', J(ctx.localGetTodayTomorrowFails(null)) === J({ today: 1, tomorrow: 1 }), J(ctx.localGetTodayTomorrowFails(null)));
+  check('Fallos son números enteros, no %', Number.isInteger(ctx.localGetTodayTomorrowFails(null).today));
+
+  // ── escala de colores ──
+  const C = ctx.futureLoadColor;
+  check('Color: 0 → nada; <mitad → dorado apagado; ≥mitad → dorado; =umbral → dorado; >umbral → rojo',
+    J([C(0, 100), C(49, 100), C(50, 100), C(100, 100), C(101, 100)]) === J([null, 'var(--gold-dim)', 'var(--gold)', 'var(--gold)', 'var(--accent)']));
+
+  // ── render Daily ──
+  const content = byId['rv-fl-content'];
+  const cells = () => content.children[0].children;
+  run(`LOAD_THRESHOLD = 2; rvFutureLoadMode = 'daily'`); ctx.renderFutureLoad();
+  check('Daily a con umbral 2: hoy (2) dorado, mañana (1) dorado (≥ mitad)', cells()[0].style.background === 'var(--gold)' && cells()[1].style.background === 'var(--gold)', cells()[0].style.background);
+  check('Daily a: hoy muestra "2" y "1✗"; tooltip con número', cells()[0].children.map(c => c.textContent).join('|') === '2|1✗' && /1 failed last time/.test(cells()[0].title), cells()[0].children.map(c => c.textContent).join('|'));
+  check('Daily: día sin problemas en panel, sin línea de fallos en +2', cells()[2].style.background === 'var(--panel)' && cells()[2].children.length === 0);
+  run(`LOAD_THRESHOLD = 1`); ctx.renderFutureLoad();
+  check('Daily a con umbral 1: hoy (2) rojo', cells()[0].style.background === 'var(--accent)');
+  run(`currentSource = 'b'; LOAD_THRESHOLD = 1`); ctx.renderFutureLoad();
+  check('Daily b: hoy muestra "0✗" (cero fallos se ve) y mismo umbral que a: 1 → dorado', cells()[0].children[1].textContent === '0✗' && cells()[0].style.background === 'var(--gold)');
+  run(`currentSource = 'a'`);
+
+  // ── render Weekly: umbral ×7 ──
+  run(`rvFutureLoadMode = 'weekly'; LOAD_THRESHOLD = 1`); ctx.renderFutureLoad();
+  const bar = row => row.children[1].children[0];
+  check('Weekly a con umbral 1 (×7=7): 4 → dorado (≥3.5)', bar(content.children[0]).style.background === 'var(--gold)', bar(content.children[0]).style.background);
+  run(`LOAD_THRESHOLD = 2`); ctx.renderFutureLoad();
+  check('Weekly a con umbral 2 (×7=14): 4 → dorado apagado', bar(content.children[0]).style.background === 'var(--gold-dim)');
+
+  // ── fila All ──
+  run(`rvFutureLoadMode = 'daily'; LOAD_THRESHOLD = 100`);
+  ctx.renderGlobalPending(); ctx.renderFutureLoad();
+  const rows = () => byId['rv-global-pending'].children;
+  check('Pending today: All primera fila con el total (3)', rows()[0].children[0].textContent === 'All' && rows()[0].children[1].textContent === '3 pending', rows()[0].children[1].textContent);
+  check('Sin All activo: resaltada la fuente actual, no All', rows()[0].children[0].style.color === 'var(--dim)' && rows()[1].children[0].style.color === 'var(--gold)');
+  check('Etiqueta sin All', byId['rv-fl-label'].textContent === 'Scheduled ahead');
+  rows()[0].children[0].click();
+  check('Tocar All: rvFutureLoadAll, All resaltada y fuente apagada', run('rvFutureLoadAll') === true && rows()[0].children[0].style.color === 'var(--gold)' && rows()[1].children[0].style.color === 'var(--dim)');
+  check('Tocar All: Scheduled ahead suma todas (hoy 3, 1✗) y etiqueta · All', cells()[0].children.map(c => c.textContent).join('|') === '3|1✗' && byId['rv-fl-label'].textContent === 'Scheduled ahead · All');
+  check('Tocar All no cambia la fuente actual', run('currentSource') === 'a' && ctx.changeSourceCalls.length === 0);
+  rows()[1].children[0].click();
+  check('Tocar la fuente actual con All activo vuelve a la vista por fuente', run('rvFutureLoadAll') === false && String(cells()[0].children[0].textContent) === '2' && ctx.changeSourceCalls.length === 0);
+  rows()[0].children[0].click(); rows()[2].children[0].click();
+  check('Tocar otra fuente cambia de fuente (changeSource)', J(ctx.changeSourceCalls) === J(['b']));
+
+  // ── cableado en la página ──
+  check('changeSource resetea rvFutureLoadAll (también desde el desplegable)', /rvFutureLoadAll = false/.test(fnSource('changeSource')));
+  check('rvFutureLoadAll declarada antes de renderGlobalPending (sin zona muerta)', src.indexOf('let rvFutureLoadAll') > 0 && src.indexOf('let rvFutureLoadAll') < src.indexOf('function renderGlobalPending('));
+  check('Ya no queda el % de fallos', !/localGetTodayTomorrowFailRate|pctVal|todayPct/.test(src));
+  check('⚙ tiene el umbral de carga y se guarda en localStorage', /id="cfg-load-threshold"/.test(html) && /localStorage\.setItem\(LOAD_THRESHOLD_KEY/.test(src));
+
+  console.log(FAILS ? `RESULTADO FUTURELOAD: ${FAILS} FAIL de ${N}` : `${N}/${N} PASS\nRESULTADO FUTURELOAD: TODO OK`);
+  process.exit(FAILS ? 1 : 0);
+})();
