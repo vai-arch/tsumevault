@@ -14,4 +14,5 @@ ssh root@46.225.97.185 "systemctl restart tsumevault"
 
 
 echo Listo.
-pause
+rem Desde _desplegar_rama.bat (nopause) sin pausa; suelto, espera para leer la salida
+if /i not "%~1"=="nopause" pause

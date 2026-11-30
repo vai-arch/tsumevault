@@ -46,7 +46,7 @@ if defined CLIENTE (
     git commit -m "bump service worker (%RAMA%)" || goto :error
 )
 
-call "%~dp0_subir_servidor.bat"
+call "%~dp0_subir_servidor.bat" nopause
 
 echo Subiendo main a GitHub...
 git push || goto :error
