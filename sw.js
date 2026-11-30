@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'tsumevault-20261130-1211';
+const CACHE_VERSION = 'tsumevault-20261130-1327';
 
 const STATIC_ASSETS = [
   '/tsumevault/tsumevault.html',
