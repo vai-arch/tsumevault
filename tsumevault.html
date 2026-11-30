@@ -1990,6 +1990,7 @@
     // allCollections sigue siendo SOLO la source actual (lo usan Free/Review).
     let viewCollections = [];
     const CF_NEEDS_KEY = 'cf_needs_work', CF_ALLSRC_KEY = 'cf_all_sources', CF_MAXDIFF_KEY = 'cf_max_diff';
+    const CF_SOURCE_KEY = 'cf_source';   // fuente de Collections: se recuerda al reabrir la app
     const FP_ALLSRC_KEY = 'fp_all_sources', FP_VISIBLE_KEY = 'fp_only_visible';   // T40: checks de Free
     const colKey = (source, setId) => `${source}|${setId}`;
     function cfAllSources() {
@@ -8747,7 +8748,7 @@
     // Si el source viene de sm2_state y no existe en el dropdown, se cambia
     // igualmente currentSource y el dropdown se deja como esta.
     async function changeSource(src, { keepTab = false } = {}) {
-      currentSource = src; activeRunId = null; runMode = false; freeMode = false; runItems = []; allProblems = []; chaptersCache = {};
+      currentSource = src; lsSet(CF_SOURCE_KEY, src); activeRunId = null; runMode = false; freeMode = false; runItems = []; allProblems = []; chaptersCache = {};
       rvFutureLoadAll = false; // Scheduled ahead vuelve a la vista por fuente
       document.getElementById('run-progress').style.display = 'none'; showSessionEnd();
       const sel = document.getElementById('source-sel');
@@ -8756,10 +8757,16 @@
       await loadCollections();
     }
     document.getElementById('source-sel').addEventListener('change', e => changeSource(e.target.value));
+    // Fuente guardada: solo si sigue existiendo en el desplegable; si no, se queda la de por defecto.
+    function restoreSavedSource() {
+      const s = lsGet(CF_SOURCE_KEY), sel = document.getElementById('source-sel');
+      if (s && sel && Array.from(sel.options).some(o => o.value === s)) { currentSource = s; sel.value = s; }
+    }
 
     // Restaurar checks de Collections (persisten entre sesiones)
     document.getElementById('cf-needs-work').checked = lsGet(CF_NEEDS_KEY) === '1';
     document.getElementById('cf-all-sources').checked = lsGet(CF_ALLSRC_KEY) === '1';
+    restoreSavedSource();
     syncAllSourcesUI();
     // T40: checks de Free (persisten entre sesiones); antes del primer loadCollections
     document.getElementById('fp-all-sources').checked = lsGet(FP_ALLSRC_KEY) === '1';
