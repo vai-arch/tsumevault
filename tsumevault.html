@@ -7170,6 +7170,7 @@
       window._boardClickHandler = function(x, y) {
         clearGhost();
         if (explore) { // T31: juego libre; respeta el doble toque de tapConfirm
+          if (!onBoard(x, y)) return; // TVREQ-40: toque en el margen: no se juega nada (el pendiente se conserva)
           if (wgoBoard.obj_arr[x][y] && wgoBoard.obj_arr[x][y].some(o => (o.c === 1 || o.c === -1) && o.type !== 'outline')) return;
           if (tapConfirm) { if (pendingTap && pendingTap.x === x && pendingTap.y === y) { clearPending(); exploreClick(x, y); } else { clearPending(); pendingTap = { x, y }; wgoBoard.addObject({ x, y, c: explore.turn, type: 'outline', _pending: true }); } }
           else exploreClick(x, y);
@@ -7179,6 +7180,7 @@
         if (waitingForNext) { if (currentProblem && (currentProblem._isReveal || tapToAdvance || freeMode)) { tapToAdvance = false; nextProblem(); } return; } // F11: en Free, tocar el tablero tras resolver == Next
         if (answered) return;
         if (choiceLock) return; // AV-09: mientras dura el destello del aviso los clics no hacen nada
+        if (!onBoard(x, y)) return; // TVREQ-40: toque en el margen: ni error ni sonido; tras el avance, que sigue valiendo desde el margen
         if (wgoBoard.obj_arr[x][y] && wgoBoard.obj_arr[x][y].some(o => (o.c === 1 || o.c === -1) && o.type !== 'outline')) return;
         if (tapConfirm) {
           if (pendingTap && pendingTap.x === x && pendingTap.y === y) {

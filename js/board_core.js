@@ -130,6 +130,12 @@ function initBoard(size) {
   document.getElementById('welcome').style.display = 'none';
   document.getElementById('comment-box').style.maxWidth = sz + 'px';
 }
+// TVREQ-40: WGo convierte un toque en el margen de las coordenadas (más de medio cuadro fuera del borde)
+// en -1; un problema lo evaluaba como jugada fuera del árbol (WRONG). Sin wgoBoard, tablero de 19.
+function onBoard(x, y) {
+  const n = wgoBoard ? wgoBoard.size : 19;
+  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < n && y < n;
+}
 function clearBoard() {
   if (!wgoBoard) return;
   for (let x = 0; x < wgoBoard.size; x++) { wgoBoard.obj_arr[x] = []; for (let y = 0; y < wgoBoard.size; y++)wgoBoard.obj_arr[x][y] = []; }
