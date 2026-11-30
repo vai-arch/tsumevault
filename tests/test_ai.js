@@ -120,13 +120,23 @@ const hid = (t, keep) => f(`aiHiddenRows(__hc, ${t}, ${keep ? 'new Set(' + J(kee
 {
   const exp = [RI('15k')];
   for (let i = RI('10k') + 4; i <= 28; i++) if (i !== RI('6k') && i !== RI('1d')) exp.push(i);
-  check('filas ocultas: ganada dando 9 (15k) y lejanas sin partidas (más de 3 sobre 10k), salvo la jugada (6k) y la dorada (1d)',
+  exp.push('gnugo:10');
+  check('filas ocultas: ganada dando 9 (15k), lejanas sin partidas (más de 3 sobre 10k) salvo la jugada (6k) y la dorada (1d), y el motor ganado dando 9',
     J(hid(RI('8k'), [RI('1d')])) === J(exp), J(hid(RI('8k'), [RI('1d')])));
 }
 check('filas ocultas: dando 9 en rojo no oculta (12k); justo 3 por encima (7k) se ve; borradas y motores extra no cuentan',
   !hid(0).includes(RI('12k')) && !hid(0).includes(RI('7k')) && hid(0).includes(RI('6k') + 1) && hid(0).includes(RI('3k')));
-check('filas ocultas: el nivel objetivo y las doradas nunca, aunque se ganen dando 9',
-  !hid(RI('15k')).includes(RI('15k')) && !hid(0, [RI('15k')]).includes(RI('15k')) && hid(0).includes(RI('15k')));
+check('filas ocultas: el nivel objetivo nunca, aunque se gane dando 9',
+  !hid(RI('15k')).includes(RI('15k')) && !hid(RI('15k'), [RI('15k')]).includes(RI('15k')) && hid(0).includes(RI('15k')));
+// TVREQ-43: una dorada ganada dando 9 ya tiene su handicap superado: se oculta; por distancia, las doradas siguen sin ocultarse
+check('filas ocultas: dorada ganada dando 9 se oculta (TVREQ-43)', hid(RI('20k'), [RI('15k')]).includes(RI('15k')) && !hid(RI('20k'), [RI('15k')]).includes(RI('20k')));
+check('filas ocultas: dorada lejana sin partidas no se oculta por distancia',
+  hid(0).includes(RI('1d')) && !hid(0, [RI('1d')]).includes(RI('1d')));
+check('filas ocultas: motores extra solo si se ganan dando 9 (gnugo sí; pachi ganado recibiendo 9 no)',
+  hid(0).includes('gnugo:10') && !hid(0).includes('pachi:sims_20000'));
+ctx.__hcx = f("aiGrid([{ ai_level: 'fuego:x', handicap: -9, score: -5, deleted: 0 }, { ai_level: 'gnugo:10', handicap: -9, score: 7, deleted: 1 }])");
+check('filas ocultas: motor dando 9 en rojo o con la partida borrada no se oculta; guarda: las casillas existen',
+  J(f('aiHiddenRows(__hcx, 0, null)')) === J([]) && f("'fuego:x|-9' in __hcx") === true);
 ctx.__hc0 = f("aiGrid([{ ai_level: 'katago:rank_15k', handicap: 0, score: -10, deleted: 0 }])");
 check('filas ocultas: sin ninguna casilla en verde no se oculta nada por distancia', J(f('aiHiddenRows(__hc0, 0, null)')) === J([]));
 // Motores extra: su propia fila ('motor:nivel|h'), sin tocar las de KataGo ni la diagonal para superar niveles

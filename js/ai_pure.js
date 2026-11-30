@@ -155,25 +155,27 @@ function aiCellGreen(cells, i, h) { const c = cells[i + '|' + h]; return !!(c &&
 // Casilla sin jugar "dada por superada": hay una más difícil de la misma fila en verde
 // (más difícil = recibir menos / dar más = h menor).
 function aiCellImplied(cells, i, h) { for (let x = -9; x < h; x++) if (aiCellGreen(cells, i, x)) return true; return false; }
-// Filas de KataGo que se ocultan en la rejilla por no interesar: las que ya se ganan dando 9
-// (casilla −9 en verde) y las que están a más de 3 rangos por encima del rango más fuerte con
-// alguna casilla en verde, si no tienen partidas. Nunca el nivel objetivo t ni las de keep
-// (las de borde dorado). Los motores extra no son filas de rango: no entran aquí.
+// Filas que se ocultan en la rejilla por no interesar: las que ya se ganan dando 9 (casilla −9 en
+// verde), también las doradas (TVREQ-43: ganar dando 9 ya supera su handicap) y las de motores extra
+// ('motor:nivel'); y las de KataGo a más de 3 rangos por encima del rango más fuerte con alguna casilla
+// en verde, si no tienen partidas, salvo las de keep (las de borde dorado). Nunca el nivel objetivo t.
+// Devuelve índices de rango y, para los motores extra, su nivel.
 function aiHiddenRows(cells, t, keep) {
   let best = -1;
-  const played = new Set();
+  const played = new Set(), extra = [];
   for (const k of Object.keys(cells)) {
     const r = k.slice(0, k.lastIndexOf('|'));
-    if (!/^\d+$/.test(r)) continue;
+    if (!/^\d+$/.test(r)) { if (!extra.includes(r)) extra.push(r); continue; }
     const i = Number(r);
     played.add(i);
     if (cells[k].avg > 0 && i > best) best = i;
   }
   const out = [];
   for (let i = 0; i <= 28; i++) {
-    if (i === t || (keep && keep.has(i))) continue;
-    if (aiCellGreen(cells, i, -9) || (best >= 0 && i > best + 3 && !played.has(i))) out.push(i);
+    if (i === t) continue;
+    if (aiCellGreen(cells, i, -9) || (!(keep && keep.has(i)) && best >= 0 && i > best + 3 && !played.has(i))) out.push(i);
   }
+  for (const lv of extra.sort()) if (aiCellGreen(cells, lv, -9)) out.push(lv);
   return out;
 }
 // Handicap que corresponde contra el rival i para superar el nivel objetivo t (+ recibo).

@@ -8572,7 +8572,7 @@
       }
       tb.appendChild(hr.cloneNode(true));   // cabecera también al final: la rejilla es larga
       // Motores extra (GNU Go, Fuego…): una fila cada uno bajo las de KataGo; no cuentan para superar niveles
-      aiExtraLevels(games, aiStatusInfo && aiStatusInfo.levels).forEach((lv, k) => {
+      aiExtraLevels(games, aiStatusInfo && aiStatusInfo.levels).filter(lv => showAll || !hidden.has(lv)).forEach((lv, k) => {   // TVREQ-43
         const tr = el('tr', k === 0 ? 'border-top:2px solid var(--border2);' : '');
         const name = el('td', `padding:${k === 0 ? 6 : 2}px 6px 2px;white-space:nowrap;color:var(--text);`, aiLevelLabel(lv));
         const strength = aiLevelStrength(lv, aiStrengths);
@@ -8591,7 +8591,7 @@
       if (hidden.size) {
         const tg = el('button', 'margin-top:6px;', showAll ? 'Ocultar los rivales que no interesan' : `Mostrar todos (${hidden.size} ocultos)`);
         tg.className = 'ctrl-btn';
-        tg.title = 'Ocultos: los que ya ganas dando 9 y los que están a más de 3 rangos de lo más fuerte que has ganado (sin partidas)';
+        tg.title = 'Ocultos: los rivales que ya ganas dando 9 (también los motores) y los de KataGo a más de 3 rangos de lo más fuerte que has ganado (sin partidas)';
         tg.addEventListener('click', () => { const o = aiStatsOpen(); o.allRows = !showAll; lsSet(AI_STATS_OPEN_KEY, JSON.stringify(o)); renderAiStats(); });
         body.appendChild(tg);
       }
