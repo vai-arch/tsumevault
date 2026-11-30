@@ -280,6 +280,8 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       SGF_BASE: '/tsumevault/', wgoBoard: board, boardSize: 19,
       clearBoard: () => { board.objs = []; }, initBoard: () => {}, switchToBoard: () => {},
       playSound: s => sounds.push(s), alert: m => alerts.push(m),
+      // Variedad de sonidos: piedra/captura van por playStoneSound (js/board_core.js); se anotan como antes.
+      playStoneSound: c => sounds.push(c ? 'capture' : 'stone'), capturedAny: r => Array.isArray(r) && r.length > 0,
       fetch: async (u) => {
         if (!uiOnline) throw new Error('offline');
         if (u.endsWith('manifest.json')) return { ok: true, json: async () => ({ format: 1, files: [{ file: '4-4 Joseki', json: '4-4 Joseki.json', hash: 'abc', lines: 9 }] }) };

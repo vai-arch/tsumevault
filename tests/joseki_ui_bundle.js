@@ -136,7 +136,9 @@
       // Posición: WGo.Game aplica capturas; la legalidad ya la validó el importador.
       const game = new WGo.Game(19, 'NONE', true, false);
       const ctxPts = [];   // J3.2: piedras de contexto de la pila (para el cuadrado)
+      let lastCaptured = false;   // la última entrada de la pila capturó (sonido de captura)
       for (const n of jsStack) {
+        lastCaptured = false;
         if (n.ctx) {         // J3.2: el contexto añade piedras, sin capturas ni cambio de turno
           for (const c of ['B', 'W']) for (const m of (n.ctx[c] || [])) {
             const p = jsXy(jsXform(m, jsSym));
@@ -147,7 +149,7 @@
         }
         if (n.m === 'pass') continue;
         const p = jsXy(jsXform(n.m, jsSym));
-        game.play(p.x, p.y, n.c === 'B' ? WGo.B : WGo.W);
+        lastCaptured = capturedAny(game.play(p.x, p.y, n.c === 'B' ? WGo.B : WGo.W));
       }
       const pos = game.getPosition();
       for (let x = 0; x < 19; x++) for (let y = 0; y < 19; y++) {
@@ -198,10 +200,10 @@
       cb.textContent = jsStack.length ? (node.comment || '') : (jsData.description || '');
       // Señal (J-34)
       const bw = document.getElementById('board-wrap');
-      bw.classList.remove('board-ok', 'board-bad');
+      bw.classList.remove('board-ok', 'board-bad', 'board-choice');
       if (signal && signal.bad) { bw.classList.add('board-bad'); playSound('wrong'); }
       else if (signal && signal.end) { bw.classList.add('board-ok'); playSound('right'); }
-      else if (signal && signal.moved) playSound('stone');
+      else if (signal && signal.moved) playStoneSound(lastCaptured);
       // Cabecera: fichero + ruta de nombres + estado
       const parts = [jsData.file];
       const names = jsNamePath(jsStack);
@@ -327,4 +329,1495 @@
     function jsEnterTab() {
       jsLoadManifest();
       if (jsData) { if (!wgoBoard || boardSize !== 19) initBoard(19); jsRender(null); }
+    }
+
+    // ══ IA3: JUGAR CONTRA LA IA (WORKPLAN_IA.md) ══
+    // El motor vive en el servidor (/ai/move, /ai/score; ai_engines.py). Aquí: la
+    // partida en curso (localStorage, solo este dispositivo), las reglas locales con
+    // WGo.Game (una jugada ilegal no se envía) y el alta en ai_games al terminar.
+
+    // ── IA3: funciones puras (extract_ai.py las extrae para test_ai.js; sin DOM ni estado global) ──
+    const AI_COLS = 'ABCDEFGHJKLMNOPQRST';   // GTP: columnas sin la I
+    // Piedras de handicap (vista de negras): 2 = esquinas opuestas, 3 añade abajo-derecha, etc.
+    const AI_HC_STONES = {
+      2: ['D4', 'Q16'], 3: ['D4', 'Q16', 'Q4'], 4: ['D4', 'Q16', 'Q4', 'D16'],
+      5: ['D4', 'Q16', 'Q4', 'D16', 'K10'], 6: ['D4', 'Q16', 'Q4', 'D16', 'D10', 'Q10'],
+      7: ['D4', 'Q16', 'Q4', 'D16', 'D10', 'Q10', 'K10'], 8: ['D4', 'Q16', 'Q4', 'D16', 'D10', 'Q10', 'K4', 'K16'],
+      9: ['D4', 'Q16', 'Q4', 'D16', 'D10', 'Q10', 'K4', 'K16', 'K10'],
+    };
+    function aiToGtp(x, y) { return AI_COLS[x] + (19 - y); }
+    function aiFromGtp(v) {
+      if (typeof v !== 'string' || !v || v === 'pass') return null;
+      const x = AI_COLS.indexOf(v[0]), n = parseInt(v.slice(1), 10);
+      return (x < 0 || !(n >= 1 && n <= 19) || String(n) !== v.slice(1)) ? null : { x, y: 19 - n };
+    }
+    function aiSgfCoord(v) { const p = aiFromGtp(v); return p ? String.fromCharCode(97 + p.x) + String.fromCharCode(97 + p.y) : ''; }
+    function aiHandicapStones(n) { return (AI_HC_STONES[n] || []).slice(); }
+    // Etiqueta de un nivel. labels = etiquetas que publica el servidor para los motores extra
+    // ({'gnugo:10': 'GNU Go 10'}); sin ella, un motor extra se ve como 'gnugo 10'.
+    function aiLevelName(level, labels) {
+      const s = String(level || '');
+      if (labels && Object.prototype.hasOwnProperty.call(labels, s) && labels[s]) return String(labels[s]);
+      if (aiIsExtraLevel(s)) return s.replace(':', ' ');
+      const lv = s.split(':').pop();
+      if (lv === 'max') return 'Máximo';
+      const m = /^rank_(\d+)([kd])$/.exec(lv);
+      return m ? m[1] + m[2] : lv;
+    }
+    // Fuerza aproximada de un motor extra que publica el servidor ({'gnugo:10': '~7k'}), o null.
+    function aiLevelStrength(level, strengths) {
+      const s = String(level || '');
+      return strengths && Object.prototype.hasOwnProperty.call(strengths, s) && strengths[s] ? String(strengths[s]) : null;
+    }
+    function aiStrengthText(strength) { return strength ? '≈ ' + String(strength).replace(/^~\s*/, '') : ''; }   // '~7k' -> '≈ 7k'
+    // Motores rivales extra (GNU Go, Fuego…; ai_engines.json en el servidor): todo nivel
+    // 'motor:nivel' que no sea de KataGo. Un solo nivel cada uno; no cuentan para superar niveles.
+    function aiIsExtraLevel(level) {
+      const s = String(level || '');
+      return /^[a-z0-9]+:[a-z0-9_]+$/.test(s) && !s.startsWith('katago:');
+    }
+    // Filas extra de la rejilla: los motores que publica el servidor (en su orden) y después,
+    // ordenados, los que solo aparecen en partidas guardadas (motor ya retirado o sin conexión).
+    function aiExtraLevels(games, serverLevels) {
+      const out = [], old = [];
+      for (const lv of serverLevels || []) if (aiIsExtraLevel(lv) && !out.includes(lv)) out.push(lv);
+      for (const g of games || []) {
+        if (!g.deleted && aiIsExtraLevel(g.ai_level) && !out.includes(g.ai_level) && !old.includes(g.ai_level)) old.push(g.ai_level);
+      }
+      return out.concat(old.sort());
+    }
+    function aiDefaultLevels() {
+      const out = [];
+      for (let k = 20; k >= 1; k--) out.push(`katago:rank_${k}k`);
+      for (let d = 1; d <= 9; d++) out.push(`katago:rank_${d}d`);
+      out.push('katago:max');
+      return out;
+    }
+    // Configuración de una partida nueva. handicap 0..9; holder 'me'|'ai' (quien lleva el
+    // handicap juega con negras); myColor solo cuenta en igualadas. Handicap 1 = negras sin
+    // piedras y komi 0,5. Igualada: komi 6,5 japonesas / 7,5 chinas. game.handicap queda con
+    // signo desde el jugador: +N recibe, -N da.
+    function aiNewGame({ level, handicap, holder, myColor, rules }) {
+      const h = Math.max(0, Math.min(9, handicap | 0));
+      const r = rules === 'chinese' ? 'chinese' : 'japanese';
+      const g = { level, rules: r, moves: [], status: 'playing' };
+      if (h >= 1) {
+        g.my_color = holder === 'ai' ? 'W' : 'B';
+        g.handicap = holder === 'ai' ? -h : h;
+        g.komi = 0.5;
+        g.hc_stones = h >= 2 ? aiHandicapStones(h) : [];
+      } else {
+        g.my_color = myColor === 'W' ? 'W' : 'B';
+        g.handicap = 0;
+        g.komi = r === 'chinese' ? 7.5 : 6.5;
+        g.hc_stones = [];
+      }
+      return g;
+    }
+    function aiToPlay(game) {
+      const m = game.moves;
+      if (!m.length) return game.hc_stones.length >= 2 ? 'W' : 'B';
+      return m[m.length - 1][0] === 'B' ? 'W' : 'B';
+    }
+    // Atrás: nº de jugadas que quedan tras deshacer la última jugada propia y todo lo posterior
+    // (la respuesta de la IA). null si no hay ninguna jugada propia que deshacer.
+    function aiUndoLength(game) {
+      for (let i = game.moves.length - 1; i >= 0; i--) if (game.moves[i][0] === game.my_color) return i;
+      return null;
+    }
+    function aiTwoPasses(game) {
+      const m = game.moves;
+      return m.length >= 2 && m[m.length - 1][1] === 'pass' && m[m.length - 2][1] === 'pass';
+    }
+    // Score con signo desde el jugador a partir del score de blancas del motor. Quien abandona
+    // pierde siempre: si la estimación dice lo contrario, derrota mínima (±0,5).
+    function aiMyScore(endType, scoreWhite, myColor) {
+      let s = myColor === 'W' ? scoreWhite : -scoreWhite;
+      s = Math.round(s * 10) / 10 || 0;
+      if (endType === 'resign_me' && !(s < 0)) s = -0.5;
+      if (endType === 'resign_ai' && !(s > 0)) s = 0.5;
+      return s;
+    }
+    function aiResultString(endType, score, myColor) {
+      const other = myColor === 'B' ? 'W' : 'B';
+      if (endType === 'resign_me') return other + '+R';
+      if (endType === 'resign_ai') return myColor + '+R';
+      if (score === 0) return '0';
+      return (score > 0 ? myColor : other) + '+' + Math.abs(score);
+    }
+    function aiSgfText(s) { return String(s).replace(/\\/g, '\\\\').replace(/]/g, '\\]'); }
+    function aiBuildSgf(game, { endType, score, date, myName, aiName }) {
+      const pb = game.my_color === 'B' ? myName : aiName, pw = game.my_color === 'B' ? aiName : myName;
+      let s = `(;GM[1]FF[4]CA[UTF-8]AP[TsumeVault]SZ[19]KM[${game.komi}]RU[${game.rules === 'chinese' ? 'Chinese' : 'Japanese'}]`;
+      if (game.hc_stones.length) s += `HA[${game.hc_stones.length}]AB` + game.hc_stones.map(v => `[${aiSgfCoord(v)}]`).join('');
+      s += `DT[${aiSgfText(date)}]PB[${aiSgfText(pb)}]PW[${aiSgfText(pw)}]RE[${aiResultString(endType, score, game.my_color)}]`;
+      const tc = game.tc && game.tc.type === 'byoyomi' ? game.tc : null;   // RL1: sistema de tiempo y tiempos por jugada
+      if (tc) s += `TM[${tc.main}]OT[${tcSgfOT(tc)}]`;
+      game.moves.forEach(([c, v], i) => {
+        s += `;${c}[${v === 'pass' ? '' : aiSgfCoord(v)}]`;
+        const rec = game.tlog && game.tlog[i];
+        if (rec && c === game.my_color) s += tcMoveProps(c, rec);
+      });
+      return s + ')';
+    }
+    // IA4: estadísticas (Excel de Victor). Para superar niveles solo cuentan partidas con nivel
+    // humano de KataGo ('katago:rank_*'); 'max' queda fuera y los motores extra solo tienen su fila
+    // en la rejilla. Índice de rango: 20k=0 … 1k=19, 1d=20 … 9d=28.
+    function aiRankIdx(level) {
+      const m = /^katago:rank_(\d+)([kd])$/.exec(String(level || ''));
+      if (!m) return null;
+      const n = parseInt(m[1], 10);
+      if (m[2] === 'k') return n >= 1 && n <= 20 ? 20 - n : null;
+      return n >= 1 && n <= 9 ? 19 + n : null;
+    }
+    function aiRankLevel(i) { return i < 20 ? `katago:rank_${20 - i}k` : `katago:rank_${i - 19}d`; }
+    // Rejilla nivel × handicap: celdas "i|h" (i = índice de rango) o "motor:nivel|h" (motores extra)
+    // con nº de partidas y media de score (h con signo: + recibo).
+    function aiGrid(games) {
+      const cells = {};
+      for (const g of games) {
+        if (g.deleted) continue;
+        const i = aiRankIdx(g.ai_level);
+        const row = i != null ? i : aiIsExtraLevel(g.ai_level) ? g.ai_level : null;
+        if (row == null) continue;
+        const k = row + '|' + g.handicap, c = cells[k] || (cells[k] = { n: 0, sum: 0, avg: 0 });
+        c.n++; c.sum += g.score; c.avg = Math.round(c.sum / c.n * 10) / 10;
+      }
+      return cells;
+    }
+    function aiCellGreen(cells, i, h) { const c = cells[i + '|' + h]; return !!(c && c.avg > 0); }
+    // Casilla sin jugar "dada por superada": hay una más difícil de la misma fila en verde
+    // (más difícil = recibir menos / dar más = h menor).
+    function aiCellImplied(cells, i, h) { for (let x = -9; x < h; x++) if (aiCellGreen(cells, i, x)) return true; return false; }
+    // Filas de KataGo que se ocultan en la rejilla por no interesar: las que ya se ganan dando 9
+    // (casilla −9 en verde) y las que están a más de 3 rangos por encima del rango más fuerte con
+    // alguna casilla en verde, si no tienen partidas. Nunca el nivel objetivo t ni las de keep
+    // (las de borde dorado). Los motores extra no son filas de rango: no entran aquí.
+    function aiHiddenRows(cells, t, keep) {
+      let best = -1;
+      const played = new Set();
+      for (const k of Object.keys(cells)) {
+        const r = k.slice(0, k.lastIndexOf('|'));
+        if (!/^\d+$/.test(r)) continue;
+        const i = Number(r);
+        played.add(i);
+        if (cells[k].avg > 0 && i > best) best = i;
+      }
+      const out = [];
+      for (let i = 0; i <= 28; i++) {
+        if (i === t || (keep && keep.has(i))) continue;
+        if (aiCellGreen(cells, i, -9) || (best >= 0 && i > best + 3 && !played.has(i))) out.push(i);
+      }
+      return out;
+    }
+    // Handicap que corresponde contra el rival i para superar el nivel objetivo t (+ recibo).
+    function aiHcRequired(i, t) { return i - t; }
+    // Diagonal de handicaps para superar el nivel t: cada rival i ≠ t con |h| ≤ 9 está superado
+    // si alguna casilla de su fila con h ≤ h requerido está en verde.
+    function aiHandicapStatus(cells, t) {
+      const out = [];
+      for (let i = 0; i <= 28; i++) {
+        if (i === t) continue;
+        const hReq = aiHcRequired(i, t);
+        if (Math.abs(hReq) > 9) continue;
+        let done = false;
+        for (let h = -9; h <= hReq && !done; h++) if (aiCellGreen(cells, i, h)) done = true;
+        out.push({ i, hReq, done });
+      }
+      return out;
+    }
+    // Reglas de cierre por defecto: puntos de control sobre TODAS las partidas igualadas del nivel,
+    // en orden. Las primeras se evalúan solo al llegar exactamente a n partidas; la última, de n en
+    // adelante. Cierra si % victorias ≥ pct y media > avg. Un nivel cerrado no se reabre.
+    const AI_CLOSE_RULES = [{ n: 3, pct: 100, avg: 100 }, { n: 5, pct: 80, avg: 15 }, { n: 12, pct: 75, avg: 0.5 }];
+    function aiLadder(games, rules) {
+      const byLvl = {};
+      for (const g of games) {
+        if (g.deleted || g.handicap !== 0) continue;
+        const i = aiRankIdx(g.ai_level);
+        if (i != null) (byLvl[i] = byLvl[i] || []).push(g);
+      }
+      const out = [];
+      for (const i of Object.keys(byLvl).map(Number).sort((a, b) => a - b)) {
+        const seq = byLvl[i].slice().sort((a, b) => (a.played_at < b.played_at ? -1 : a.played_at > b.played_at ? 1 : 0));
+        let wins = 0, sum = 0, closed = null;
+        seq.forEach((g, k) => {
+          wins += g.score > 0 ? 1 : 0; sum += g.score;
+          const n = k + 1, pct = wins / n * 100, avg = sum / n;
+          if (closed) return;
+          rules.forEach((r, ri) => {
+            if (closed) return;
+            const at = ri < rules.length - 1 ? n === r.n : n >= r.n;
+            if (at && pct >= r.pct && avg > r.avg) closed = { rule: ri, at: n };
+          });
+        });
+        out.push({ i, n: seq.length, wins, winrate: Math.round(wins / seq.length * 100), avg: Math.round(sum / seq.length * 10) / 10, closed });
+      }
+      return out;
+    }
+    // AN2: análisis de partidas en el visor de Games. Solo 19×19 con piedras iniciales negras
+    // (partidas normales o con handicap 2..9). stones: piedras iniciales {x,y,c} (c 1 negras, -1
+    // blancas); moves: [{c, x, y}] con x undefined = pase. Devuelve {ok, body} o {ok:false, reason}.
+    function anPosition(size, stones, moves, sgfText) {
+      if (size !== 19) return { ok: false, reason: 'solo tableros de 19×19' };
+      if (stones.some(s => s.c !== 1)) return { ok: false, reason: 'posición con piedras blancas iniciales' };
+      if (stones.length === 1 || stones.length > 9) return { ok: false, reason: 'posición inicial no soportada' };
+      const km = /KM\[([^\]]*)\]/.exec(sgfText || ''), ru = /RU\[([^\]]*)\]/.exec(sgfText || '');
+      let komi = km ? parseFloat(km[1]) : NaN;
+      if (!Number.isFinite(komi)) komi = stones.length ? 0.5 : 6.5;
+      komi = Math.max(-50, Math.min(50, Math.round(komi * 2) / 2));
+      const rules = ru && /chin|aga|nz|tromp/i.test(ru[1]) ? 'chinese' : 'japanese';
+      return { ok: true, body: {
+        rules, komi,
+        handicap_stones: stones.map(s => aiToGtp(s.x, s.y)),
+        moves: moves.map(m => [m.c === 1 ? 'B' : 'W', m.x === undefined ? 'pass' : aiToGtp(m.x, m.y)]),
+      } };
+    }
+    // Errores a partir de la gráfica: whiteLeads[i] = ventaja de blancas antes de la jugada i
+    // (i = 0..n). Pérdida de la jugada i = cuánto empeora la ventaja de quien la hizo.
+    function anMistakes(whiteLeads, moves, minLoss) {
+      const out = [];
+      for (let i = 0; i < moves.length && i + 1 < whiteLeads.length; i++) {
+        if (whiteLeads[i] == null || whiteLeads[i + 1] == null) continue;   // AN3: tramo aún sin calcular
+        const sign = moves[i][0] === 'B' ? -1 : 1;
+        const loss = Math.round((sign * whiteLeads[i] - sign * whiteLeads[i + 1]) * 10) / 10;
+        if (loss >= minLoss) out.push({ i: i + 1, color: moves[i][0], loss });
+      }
+      return out;
+    }
+    // Texto bajo la gráfica para la jugada actual cur (null = fuera de la línea principal):
+    // lo que ganó o perdió quien la hizo y la ventaja tras ella, desde persp ('B' negras o el jugador).
+    function anGraphCaption(whiteLeads, moves, persp, cur) {
+      const fmt = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
+      const sg = persp === 'B' ? -1 : 1, who = persp === 'B' ? 'negras' : 'tú';
+      if (cur == null) return 'Fuera de la línea principal';
+      if (whiteLeads[cur] == null || (cur > 0 && whiteLeads[cur - 1] == null)) return `Jugada ${cur} · calculando…`;   // AN3
+      const adv = `Ventaja ${who}: ${fmt(Math.round(sg * whiteLeads[cur] * 10) / 10)}`;
+      if (cur === 0 || cur > moves.length) return 'Inicio · ' + adv;
+      const mc = moves[cur - 1][0], ms = mc === 'B' ? -1 : 1;
+      const d = Math.round((ms * whiteLeads[cur] - ms * whiteLeads[cur - 1]) * 10) / 10;
+      const tag = d <= -10 ? ' (error grave)' : d <= -5 ? ' (error)' : '';
+      return `Jugada ${cur} · ${mc === 'B' ? 'negras' : 'blancas'}: ${fmt(d)}${tag} · ${adv}`;
+    }
+    // Ficha de la partida: propiedades del nodo raíz del SGF ({PB: 'Lee', KM: '6.5', ...}).
+    // Respeta los ']' escapados (\]); solo lee hasta el primer ';' fuera de corchetes tras la raíz.
+    function anSgfRootProps(sgf) {
+      const out = {}, t = String(sgf || '');
+      let i = t.indexOf(';');
+      if (i < 0) return out;
+      i++;
+      let key = '';
+      while (i < t.length) {
+        const ch = t[i];
+        if (ch === ';' || ch === '(' || ch === ')') break;
+        if (/[A-Za-z]/.test(ch)) { key += ch; i++; continue; }
+        if (ch === '[') {
+          let v = ''; i++;
+          while (i < t.length && t[i] !== ']') { if (t[i] === '\\' && i + 1 < t.length) i++; v += t[i]; i++; }
+          i++;
+          const k = key.replace(/[a-z]/g, '');
+          if (k) { if (out[k] == null) out[k] = v.trim(); else out[k] += ', ' + v.trim(); }
+          // varios valores seguidos ([a][b]) comparten la clave
+          if (t[i] !== '[') key = '';
+          continue;
+        }
+        i++;
+      }
+      return out;
+    }
+    // Filas legibles de la ficha: [[etiqueta, valor], ...] solo con lo que el SGF trae.
+    function anGameInfoRows(p, nMoves) {
+      const rows = [], who = (n, r) => [n, r].filter(Boolean).join(' · ');
+      const res = (re) => {
+        const m = /^([BW])\+(.*)$/i.exec(re || '');
+        if (!m) return re === '0' || /^(draw|jigo)$/i.test(re || '') ? 'Empate' : re;
+        const side = m[1].toUpperCase() === 'B' ? 'Negras' : 'Blancas', how = m[2];
+        if (/^r(esign)?$/i.test(how)) return `${side} por abandono`;
+        if (/^t(ime)?$/i.test(how)) return `${side} por tiempo`;
+        if (/^f(orfeit)?$/i.test(how)) return `${side} por incomparecencia`;
+        return how ? `${side} por ${how}` : `${side} ganan`;
+      };
+      if (p.PB || p.BR) rows.push(['Negras', who(p.PB, p.BR)]);
+      if (p.PW || p.WR) rows.push(['Blancas', who(p.PW, p.WR)]);
+      if (p.RE) rows.push(['Resultado', res(p.RE)]);
+      if (p.HA && p.HA !== '0') rows.push(['Handicap', p.HA]);
+      if (p.KM) rows.push(['Komi', p.KM]);
+      if (p.RU) rows.push(['Reglas', p.RU]);
+      if (nMoves != null) rows.push(['Jugadas', String(nMoves)]);
+      if (p.DT) rows.push(['Fecha', p.DT]);
+      if (p.EV || p.RO) rows.push(['Evento', [p.EV, p.RO].filter(Boolean).join(' · ')]);
+      if (p.GN) rows.push(['Partida', p.GN]);
+      if (p.PC) rows.push(['Lugar', p.PC]);
+      if (p.TM || p.OT) rows.push(['Tiempo', [p.TM && `${p.TM} s`, p.OT].filter(Boolean).join(' + ')]);
+      if (p.SO) rows.push(['Fuente', p.SO]);
+      return rows;
+    }
+    // Texto del análisis (modelo 1: habla de la jugada que se ve en el tablero).
+    // d: respuesta de /ai/analyze sobre la posición ANTERIOR a esa jugada (to_play = quien la hizo);
+    // moveNo: nº de esa jugada (null = inicio, sin jugada todavía); persp: 'B' o 'W' para la ventaja;
+    // mine: true si persp es el jugador (partidas contra la IA) -> "tu ventaja".
+    function anAnalysisText(d, moveNo, persp, mine, thinkS) {
+      const fmt = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(Math.round(v * 10) / 10);
+      const cs = d.candidates, best = cs[0], side = d.to_play === 'B' ? 'negras' : 'blancas';
+      const lines = [];
+      if (moveNo == null) lines.push(`Inicio · juegan ${side}`);
+      else if (d.played) lines.push(`Jugada ${moveNo} (${side}): ${d.played.move} · ` +
+        (d.played.loss <= 0.5 ? 'buena jugada' : `${fmt(-d.played.loss)} respecto a la mejor`) +
+        (thinkS != null && Number.isFinite(+thinkS) ? ` · pensaste ${anThinkTxt(thinkS)}` : ''));   // PA5
+      lines.push(`Mejor: ★ ${best.move}` + cs.slice(1).map((c, k) => ` · ${k + 2} ${c.move} (${fmt(c.scoreLead - best.scoreLead)})`).join(''));
+      const adv = (d.to_play === persp ? 1 : -1) * best.scoreLead;
+      lines.push(`${mine ? 'Tu ventaja' : 'Ventaja ' + (persp === 'B' ? 'negras' : 'blancas')} con la mejor: ${fmt(adv)}`);
+      return lines.join('\n');
+    }
+    // ST1: resumen del estado del servidor para ⚙. s = respuesta de /server/status (null si no
+    // respondió), ms = tiempo de respuesta. Devuelve {level: 'ok'|'warn'|'bad', warn: [...], lines: [[título, texto]]}.
+    function srvStatusSummary(s, ms, nowIso) {
+      if (!s) return { level: 'bad', warn: ['El servidor no responde'], lines: [] };
+      const GB = (b) => b == null ? '?' : (b / 1073741824).toFixed(1) + ' GB';
+      const MB = (b) => b == null ? '?' : (b / 1048576).toFixed(1) + ' MB';
+      const up = (t) => t >= 86400 ? `${Math.floor(t / 86400)} d ${Math.floor(t % 86400 / 3600)} h` : t >= 3600 ? `${Math.floor(t / 3600)} h ${Math.floor(t % 3600 / 60)} min` : `${Math.floor(t / 60)} min`;
+      const warn = [], ai = s.ai || {}, w = ai.worker || null;
+      if (!ai.available) warn.push('KataGo no disponible' + (ai.engine_reason ? ` (${ai.engine_reason})` : ''));
+      if (s.disk && s.disk.free / s.disk.total < 0.1) warn.push('Poco disco libre');
+      if (s.mem && s.mem.available != null && s.mem.available / s.mem.total < 0.1) warn.push('Poca memoria libre');
+      if (w && w.queue > 20) warn.push(`Cola de análisis larga (${w.queue})`);
+      const errAt = w && w.last_error && Date.parse(w.last_error.at), now = Date.parse(nowIso || s.time);
+      if (errAt && now - errAt < 86400000) warn.push('Error reciente en el análisis automático');
+      const lines = [
+        ['Conexión', `responde en ${ms} ms · BD v${s.schema_version} · en marcha ${up(s.uptime_s || 0)}`],
+        ['KataGo', !ai.available ? `no disponible${ai.engine_reason ? ' · ' + ai.engine_reason : ''}`
+          : `disponible · ${ai.engine_running ? 'cargado' : 'dormido'}` + (ai.move_ms_avg != null ? ` · jugada media ${(ai.move_ms_avg / 1000).toFixed(1)} s` : '')],
+      ];
+      if (w) {
+        let t = w.enabled ? `activado · en cola ${w.queue}` : 'desactivado';
+        if (w.current) t += ` · analizando ${w.current.label || 'partida'} (${w.current.done}/${w.current.total})`;
+        if (w.enabled) t += ` · hoy ${w.done_today}`;
+        if (w.last_error) t += ` · último error: ${w.last_error.msg} (${w.last_error.at.slice(0, 16).replace('T', ' ')})`;
+        lines.push(['Análisis', t]);
+      }
+      lines.push(['Máquina', [s.disk && `disco ${GB(s.disk.free)} libres de ${GB(s.disk.total)}`,
+        s.mem && s.mem.available != null && `memoria ${GB(s.mem.available)} libres de ${GB(s.mem.total)}`,
+        s.load && `carga ${s.load.join(' ')}${s.cpus ? ` (${s.cpus} CPU)` : ''}`,
+        s.cache && s.cache.rows != null && `caché ${s.cache.rows} posiciones (${MB(s.cache.bytes)})`].filter(Boolean).join(' · ')]);
+      return { level: warn.length ? 'warn' : 'ok', warn, lines };
+    }
+    // RL1: reloj de entrenamiento (solo del jugador; WORKPLAN_IA.md, sección RL). Tiempos en ms.
+    // Sistema: {type:'none'} | {type:'byoyomi', main (s), periods, period (s)}. El tipo deja sitio
+    // a otros sistemas (canadiense) sin tocar el resto. Estado entre turnos: {mainMs, periods,
+    // overMs, expired}; dentro del turno todo se deriva de e = ms pensados en este turno (sin pausas).
+    const TC_LIMITS = { main: [0, 10800], periods: [1, 30], period: [1, 600] };
+    function tcNormalize(c) {
+      if (!c || c.type !== 'byoyomi') return { type: 'none' };
+      const cl = (v, [lo, hi], def) => { const n = v == null || v === '' ? NaN : Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; };
+      return { type: 'byoyomi', main: cl(c.main, TC_LIMITS.main, 0), periods: cl(c.periods, TC_LIMITS.periods, 5), period: cl(c.period, TC_LIMITS.period, 30) };
+    }
+    function tcStart(sys) {
+      return sys && sys.type === 'byoyomi' ? { mainMs: sys.main * 1000, periods: sys.periods, overMs: 0, expired: false } : null;
+    }
+    // Reloj tras pensar e ms en el turno que empezó en st. phase: 'main' | 'byo' | 'over'.
+    // En byoyomi un periodo se consume entero solo si se agota; al pulsar, el siguiente vuelve lleno.
+    function tcAt(sys, st, e) {
+      const P = sys.period * 1000;
+      if (st.expired) return { phase: 'over', mainMs: 0, periods: 0, periodMs: 0, overMs: st.overMs + e };
+      if (e < st.mainMs) return { phase: 'main', mainMs: st.mainMs - e, periods: st.periods, periodMs: P, overMs: 0 };
+      const rest = e - st.mainMs, used = Math.floor(rest / P);
+      if (used < st.periods) return { phase: 'byo', mainMs: 0, periods: st.periods - used, periodMs: P - rest % P, overMs: 0 };
+      return { phase: 'over', mainMs: 0, periods: 0, periodMs: 0, overMs: rest - st.periods * P };
+    }
+    // Estado para el turno siguiente al pulsar el reloj tras e ms. Pasado el último periodo, el
+    // reloj se queda en negativo y sigue acumulando (solo aviso: la partida no termina).
+    function tcPress(sys, st, e) {
+      const a = tcAt(sys, st, e);
+      if (a.phase === 'over') return { mainMs: 0, periods: 0, overMs: a.overMs, expired: true };
+      return { mainMs: a.mainMs, periods: a.periods, overMs: 0, expired: false };
+    }
+    // Avisos del turno (instantes desde el inicio del turno): entrada en byoyomi, cuenta atrás de
+    // cada periodo (desde min(9, periodo-1) hasta 1), periodo consumido (left = los que quedan)
+    // y fin del último periodo. tcEvents devuelve los de (e0, e1], en orden.
+    function tcEventTimes(sys, st) {
+      if (!sys || sys.type !== 'byoyomi' || st.expired) return [];
+      const P = sys.period * 1000, out = [], t0 = st.mainMs;
+      if (t0 > 0) out.push({ t: t0, kind: 'byo_start', periods: st.periods });
+      for (let k = 0; k < st.periods; k++) {
+        const ts = t0 + k * P, left = st.periods - k;
+        for (let n = Math.min(9, sys.period - 1); n >= 1; n--) out.push({ t: ts + P - n * 1000, kind: 'count', n });
+        out.push(left > 1 ? { t: ts + P, kind: 'period_used', left: left - 1 } : { t: ts + P, kind: 'timeout' });
+      }
+      return out;
+    }
+    function tcEvents(sys, st, e0, e1) { return tcEventTimes(sys, st).filter(ev => ev.t > e0 && ev.t <= e1); }
+    function tcFmt(ms, up) {
+      const s = up ? Math.floor(ms / 1000) : Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, '0');
+      return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+    }
+    function tcLabel(a) {
+      if (a.phase === 'main') return tcFmt(a.mainMs);
+      if (a.phase === 'byo') return `${a.periods} × ${tcFmt(a.periodMs)}`;
+      return '−' + tcFmt(a.overMs, true);
+    }
+    function tcSgfOT(sys) { return `${sys.periods}x${sys.period} byo-yomi`; }
+    // Propiedades SGF de una jugada mía: TT = segundos pensados (propiedad propia de TsumeVault,
+    // se mide también sin reloj); TS[1] = me salté el tiempo mínimo de reflexión (propia también);
+    // con reloj, BL/WL = tiempo restante (del periodo en byoyomi) y OB/OW = periodos restantes;
+    // OB[0] = me pasé del último periodo.
+    function tcMoveProps(color, rec) {
+      const s1 = (ms) => String(Math.round(ms / 100) / 10);
+      let s = `TT[${s1(rec.t)}]` + (rec.s ? 'TS[1]' : '');
+      const a = rec.a;
+      if (a) {
+        if (a.phase === 'main') s += `${color}L[${s1(a.mainMs)}]`;
+        else if (a.phase === 'byo') s += `${color}L[${s1(a.periodMs)}]O${color}[${a.periods}]`;
+        else s += `${color}L[0]O${color}[0]`;
+      }
+      return s;
+    }
+    // Resumen de tiempos de una partida guardada (histórico): media pensada por jugada mía, jugada
+    // en la que entré en byoyomi y en la que se me acabó el tiempo (null si no hay datos), y cuántas
+    // veces me salté el tiempo mínimo de reflexión (TS[1]).
+    function tcSgfSummary(sgf, myColor) {
+      const re = /;([BW])\[([a-s]{0,2})\]((?:[A-Z]+\[[^\]]*\])*)/g;
+      let m, n = 0, sum = 0, cnt = 0, byoMove = null, timeoutMove = null, hasClock = false, skips = 0;
+      while ((m = re.exec(String(sgf || '')))) {
+        n++;
+        if (m[1] !== myColor) continue;
+        const prop = (k) => { const r = new RegExp('(?:^|\\])' + k + '\\[([^\\]]*)\\]').exec(m[3]); return r ? r[1] : null; };
+        const tt = prop('TT'), ob = prop('O' + myColor);
+        if (tt != null && Number.isFinite(parseFloat(tt))) { sum += parseFloat(tt); cnt++; }
+        if (prop('TS') === '1') skips++;
+        if (prop(myColor + 'L') != null) hasClock = true;
+        if (ob != null && byoMove == null) byoMove = n;
+        if (ob === '0' && timeoutMove == null) timeoutMove = n;
+      }
+      const ot = /\bOT\[([^\]]*)\]/.exec(String(sgf || '')), tm = /\bTM\[([\d.]+)\]/.exec(String(sgf || ''));
+      return { avgMs: cnt ? Math.round(sum / cnt * 1000) : null, timed: cnt, byoMove, timeoutMove, clock: hasClock, ot: ot ? ot[1] : null, tm: tm ? parseFloat(tm[1]) : null, skips };
+    }
+    // RL4: texto del histórico a partir de tcSgfSummary: corto para la fila y largo para el título.
+    // null si la partida no tiene tiempos (anteriores al reloj).
+    function tcHistoryText(sm) {
+      if (!sm || sm.avgMs == null) return null;
+      const sec = sm.avgMs / 1000, avg = sec < 60 ? `${sec < 10 ? sec.toFixed(1) : Math.round(sec)} s` : tcFmt(sm.avgMs);
+      let short = `⏱ ${avg}/jug`, long = `Media pensada por jugada: ${avg} (${sm.timed} jugadas)`;
+      if (sm.ot) {
+        const m = /^(\d+)x(\d+) byo-yomi$/.exec(sm.ot), main = sm.tm || 0;
+        const mainTxt = main % 60 ? `${main} s` : `${main / 60} min`;
+        long += ` · reloj ${m ? `${mainTxt} + ${m[1]} × ${m[2]} s` : sm.ot}`;
+      }
+      if (sm.byoMove != null) { short += ` · byo ${sm.byoMove}`; long += ` · entraste en byoyomi en la jugada ${sm.byoMove}`; }
+      if (sm.timeoutMove != null) { short += ` · ⏰ ${sm.timeoutMove}`; long += ` · se te acabó el tiempo en la jugada ${sm.timeoutMove}`; }
+      if (sm.skips) { short += ` · ⏭ ${sm.skips}`; long += ` · te saltaste la espera ${sm.skips} ${sm.skips === 1 ? 'vez' : 'veces'}`; }
+      return { short, long };
+    }
+    // RL3: qué decir y cómo vibrar en cada aviso del reloj. key = nombre de la grabación propia
+    // (audio/clock/<key>.mp3); si no existe, se dice text con la voz del navegador.
+    function tcEventCue(ev) {
+      const W = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
+      switch (ev.kind) {
+        case 'byo_start': return ev.periods === 1 ? { key: 'ultimo_periodo', text: 'Byoyomi. Último periodo', vib: [300, 100, 300] }
+          : { key: 'byoyomi', text: 'Byoyomi', vib: [300] };
+        case 'count': return { key: String(ev.n), text: W[ev.n] || String(ev.n), vib: [60] };
+        case 'period_used': return ev.left === 1 ? { key: 'ultimo_periodo', text: 'Último periodo', vib: [300, 100, 300] }
+          : { key: 'quedan_' + ev.left, text: 'Quedan ' + ev.left, vib: [400] };
+        case 'timeout': return { key: 'fuera_de_tiempo', text: 'Fuera de tiempo', vib: [500, 150, 500, 150, 500] };
+        default: return null;
+      }
+    }
+    // Grabaciones que puede usar una partida con este sistema (para precargarlas).
+    function tcCueKeys(sys) {
+      if (!sys || sys.type !== 'byoyomi') return [];
+      const k = ['byoyomi', 'ultimo_periodo', 'fuera_de_tiempo'];
+      for (let n = 1; n <= Math.min(9, sys.period - 1); n++) k.push(String(n));
+      for (let n = 2; n < sys.periods; n++) k.push('quedan_' + n);
+      return k;
+    }
+    // PA2: partida pedida desde una casilla de la rejilla (i = índice de rango, h = handicap con
+    // signo: + recibo, − doy). En igualadas, el color contrario al de la última igualada no borrada
+    // contra ese nivel (por played_at); si no hay ninguna, negras. Con handicap el color lo fija aiNewGame.
+    function aiCellGameParams(games, level, h) {
+      if (h !== 0) return { level, hc: Math.abs(h), holder: h > 0 ? 'me' : 'ai', color: 'B' };
+      let last = null;
+      for (const g of games || []) {
+        if (g.deleted || g.ai_level !== level || g.handicap !== 0) continue;
+        if (!last || String(g.played_at) > String(last.played_at)) last = g;
+      }
+      return { level, hc: 0, holder: 'me', color: last ? (last.my_color === 'B' ? 'W' : 'B') : 'B' };
+    }
+    // PA3: ms que faltan para poder jugar con un mínimo de minS segundos pensados (0 = ya se puede).
+    // skipped: la espera de este turno se saltó con doble toque (jugada obvia).
+    function aiThinkLeft(minS, spentMs, skipped) {
+      if (skipped) return 0;
+      const m = Math.max(0, Math.round(+minS || 0)) * 1000;
+      return Math.max(0, Math.ceil(m - (+spentMs || 0)));
+    }
+    // PA5: segundos pensados (TT) por jugada de la línea principal; out[i] = jugada i (1..n), null sin dato.
+    function anMoveTimes(sgf) {
+      const re = /;([BW])\[([a-s]{0,2})\]((?:[A-Z]+\[[^\]]*\])*)/g, out = [null];
+      let m;
+      while ((m = re.exec(String(sgf || '')))) {
+        const r = /(?:^|\])TT\[([^\]]*)\]/.exec(m[3]), v = r ? parseFloat(r[1]) : NaN;
+        out.push(Number.isFinite(v) ? v : null);
+      }
+      return out;
+    }
+    function anThinkTxt(s) {
+      if (s == null || !Number.isFinite(+s)) return '';
+      s = +s;
+      if (s >= 60) { const t = Math.round(s); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }
+      return (s < 10 ? String(Math.round(s * 10) / 10) : String(Math.round(s))) + ' s';
+    }
+    // PA4: texto de la estimación del visor (score_white con signo: + ganan blancas).
+    function anEstText(scoreWhite, persp, mine) {
+      const v = Math.round((persp === 'B' ? -1 : 1) * scoreWhite * 10) / 10;
+      const fmt = (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
+      return `Estimación: ${mine ? 'tu ventaja' : 'ventaja ' + (persp === 'B' ? 'negras' : 'blancas')} ${fmt}`;
+    }
+    // PA6: estado del análisis automático de una partida (respuesta de /ai/analysis_status).
+    // icon para el histórico; text para junto al 📈 del visor; title al pasar el ratón.
+    function anStatusText(s) {
+      const st = s && s.state;
+      if (st === 'done') return { icon: '✓', text: '✓', title: 'Analizada: gráfica y errores listos' };
+      if (st === 'queued') return { icon: '⏳', text: '⏳ en cola', title: 'En la cola de análisis del servidor' };
+      if (st === 'running') {
+        const what = s.phase === 'errores' ? 'errores' : 'gráfica';
+        const prog = Number.isFinite(s.done) && Number.isFinite(s.total) ? ` ${s.done}/${s.total}` : '';
+        return { icon: '⏳', text: `⏳ ${what}${prog}`, title: `Analizándose en el servidor: ${what}${prog}` };
+      }
+      return { icon: '', text: '', title: '' };
+    }
+    // ── fin IA3 funciones puras ──
+
+    const AI_GAME_KEY = 'ai_current_game', AI_FORM_KEY = 'ai_form', AI_DELAY_KEY = 'ai_min_delay_ms';
+    const AI_THINK_KEY = 'ai_min_think_s';   // PA3: segundos mínimos pensados antes de poder jugar (0 = sin mínimo)
+    let aiActive = false;     // pestaña Play activa (análogo a gmActive/jsActive)
+    let aiGame = null;        // partida en curso o la última terminada (localStorage)
+    let aiBusy = false;       // esperando al servidor (jugada o recuento)
+    let aiStatusInfo = null;  // respuesta de /ai/status
+    // Etiquetas de los motores extra: las últimas que publicó el servidor, guardadas para verlas sin conexión
+    const AI_LABELS_KEY = 'ai_level_labels';
+    let aiLabels = (() => { try { const o = JSON.parse(lsGet(AI_LABELS_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } })();
+    function aiLevelLabel(level) { return aiLevelName(level, aiLabels); }
+    const AI_STRENGTHS_KEY = 'ai_level_strengths';
+    let aiStrengths = (() => { try { const o = JSON.parse(lsGet(AI_STRENGTHS_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } })();
+    let aiPendingTap = null;  // doble toque (tapConfirm)
+    let aiError = '';         // último error de red, se muestra con el botón Reintentar
+    let aiBusyTok = null;     // dueño de aiBusy: una petición solo libera el ocupado que ella tomó
+    let aiEst = null;         // estimación visible: {n: nº de jugadas cuando se pidió, score, ownership}
+    let aiEstimating = false;
+    function aiSetBusy() { const t = {}; aiBusyTok = t; aiBusy = true; return t; }
+    function aiClearBusy(t) { if (aiBusyTok === t) { aiBusyTok = null; aiBusy = false; } }
+
+    // ── RL2: reloj de entrenamiento (lógica en tc*, funciones puras) ──
+    // En la partida (localStorage): tc (sistema o null), clk (estado al empezar mi turno), tlog[i]
+    // (lo pensado en mi jugada i), turnSpent (ms pensados en el turno sin contar el tramo en marcha),
+    // paused y pending (jugada puesta y aún sin pulsar el reloj; no está en moves, así que no se
+    // envía al servidor). El tiempo se mide siempre; con reloj, además, se pulsa a mano.
+    const AI_CLOCK_KEY = 'ai_clock';
+    const aiClk = { segStart: null, lastE: 0, timer: null, lastSave: 0 };
+    function aiClockOn(g) { return !!(g && g.tc && g.tc.type === 'byoyomi' && g.clk); }
+    function aiClockPrefs() { try { return tcNormalize(JSON.parse(lsGet(AI_CLOCK_KEY) || 'null')); } catch (e) { return { type: 'none' }; } }
+    function aiTurnE(g) { return (g.turnSpent || 0) + (aiClk.segStart != null ? performance.now() - aiClk.segStart : 0); }
+    function aiEstShown(g) { return !!(aiEst && aiEst.n === g.moves.length); }
+    function aiClockShouldRun(g) {
+      return !!g && aiActive && g.status === 'playing' && !aiBusy && aiToPlay(g) === g.my_color
+        && !g.paused && !aiEstShown(g) && document.visibilityState === 'visible';
+    }
+    // Arranca o para el tramo en marcha según el estado; se llama tras cada cambio (aiRenderStatus).
+    function aiClockSync() {
+      const g = aiGame, run = aiClockShouldRun(g);
+      if (run && aiClk.segStart == null) {
+        aiClk.segStart = performance.now(); aiClk.lastE = g.turnSpent || 0; aiClk.lastSave = aiClk.segStart;
+        if (!aiClk.timer) aiClk.timer = setInterval(aiClockTick, 200);
+      } else if (!run && aiClk.segStart != null) {
+        if (g) { g.turnSpent = aiTurnE(g); aiSave(); }
+        aiClk.segStart = null;
+      }
+      if (!run && aiClk.timer) { clearInterval(aiClk.timer); aiClk.timer = null; }
+      aiWakeSync();   // RL3
+    }
+    function aiClockTick() {
+      const g = aiGame;
+      if (!aiClockShouldRun(g) || aiClk.segStart == null) { aiClockSync(); return; }
+      const e = aiTurnE(g);
+      if (aiClockOn(g)) for (const ev of tcEvents(g.tc, g.clk, aiClk.lastE, e)) if (e - ev.t < 1500) aiClockEvent(ev);   // si la app estuvo congelada, no se recitan los atrasados
+      aiClk.lastE = e;
+      const now = performance.now();
+      if (now - aiClk.lastSave > 5000) { g.turnSpent = e; aiClk.segStart = now; aiClk.lastSave = now; aiSave(); }   // por si se cierra la app de golpe
+      const lk = aiThinkMs(g) > 0;   // PA3: cuenta atrás del mínimo y, al llegar a 0, Pasar vuelve a estar disponible
+      if (lk || aiClk.thinkLock) {
+        const was = aiClk.thinkLock; aiClk.thinkLock = lk; aiRenderStatus();
+        if (was && !lk) { aiFlashGo(g); aiGoCue(); }   // PB1: destello (y vibración y tic) al poder jugar
+      }
+      else if (aiClockOn(g)) aiRenderHint();
+    }
+    // ── RL3: avisos (voz del navegador o grabaciones propias, y vibración) ──
+    // Grabaciones: audio/clock/<key>.mp3 (byoyomi, 1…9, quedan_2…, ultimo_periodo, fuera_de_tiempo).
+    // Se comprueba primero byoyomi.mp3: si no está, todo va con voz sin pedir más ficheros. Las que
+    // falten de un juego incompleto también se dicen con voz. El silencio general de ⚙ las calla;
+    // la vibración va siempre.
+    const aiVoice = { probe: null, audio: {}, ok: {}, primed: false, voice: null };
+    function aiClockPreload(g) {
+      if (!aiClockOn(g) || aiVoice.probe === 'missing') return;
+      const load = (key, onDone) => {
+        if (aiVoice.audio[key]) { if (onDone) onDone(aiVoice.ok[key]); return; }
+        const a = new Audio(`audio/clock/${key}.mp3`); a.preload = 'auto';
+        aiVoice.audio[key] = a;
+        a.addEventListener('canplaythrough', () => { aiVoice.ok[key] = true; if (onDone) onDone(true); onDone = null; }, { once: true });
+        a.addEventListener('error', () => { aiVoice.ok[key] = false; if (onDone) onDone(false); onDone = null; }, { once: true });
+        a.load();
+      };
+      const rest = () => tcCueKeys(g.tc).forEach(k => load(k));
+      if (aiVoice.probe === 'ok') { rest(); return; }
+      if (aiVoice.probe === 'loading') return;
+      aiVoice.probe = 'loading';
+      load('byoyomi', (ok) => { aiVoice.probe = ok ? 'ok' : 'missing'; if (ok && aiClockOn(aiGame)) tcCueKeys(aiGame.tc).forEach(k => load(k)); });
+    }
+    function aiSpeak(text) {
+      const ss = window.speechSynthesis; if (!ss || typeof SpeechSynthesisUtterance === 'undefined') return;
+      try {
+        if (!aiVoice.voice) { const vs = ss.getVoices() || []; aiVoice.voice = vs.find(v => v.lang === 'es-ES') || vs.find(v => /^es/i.test(v.lang)) || null; }
+        ss.cancel();   // la cuenta atrás no se acumula: cada número sustituye al anterior
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'es-ES'; if (aiVoice.voice) u.voice = aiVoice.voice;
+        u.rate = 1.15; u.volume = sfxVolume / 100;
+        ss.speak(u);
+      } catch (e) { }
+    }
+    // Algunos móviles solo dejan hablar después de un toque: se "despierta" la voz en uno.
+    function aiSpeechPrime() {
+      if (aiVoice.primed || !window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return;
+      aiVoice.primed = true;
+      try { const u = new SpeechSynthesisUtterance(' '); u.lang = 'es-ES'; u.volume = 0; window.speechSynthesis.speak(u); } catch (e) { }
+    }
+    function aiClockEvent(ev) {
+      const cue = tcEventCue(ev); if (!cue) return;
+      try { if (navigator.vibrate) navigator.vibrate(cue.vib); } catch (e) { }
+      if (!soundEnabled) return;
+      const a = aiVoice.ok[cue.key] ? aiVoice.audio[cue.key] : null;
+      if (a) {
+        try { if (window.speechSynthesis) window.speechSynthesis.cancel(); a.currentTime = 0; a.volume = sfxVolume / 100; a.play().catch(() => aiSpeak(cue.text)); }
+        catch (e) { aiSpeak(cue.text); }
+      } else aiSpeak(cue.text);
+    }
+    // Pantalla encendida mientras haya una partida con reloj en marcha (si se apagara, se pausaría).
+    let aiWake = null, aiWakeReq = false;
+    function aiWakeSync() {
+      const g = aiGame, want = aiClockOn(g) && aiActive && g.status === 'playing' && !g.paused && document.visibilityState === 'visible';
+      if (want && !aiWake && !aiWakeReq && navigator.wakeLock) {
+        aiWakeReq = true;
+        navigator.wakeLock.request('screen').then(l => {
+          aiWakeReq = false; aiWake = l; l.addEventListener('release', () => { if (aiWake === l) aiWake = null; });
+          if (!(aiClockOn(aiGame) && aiActive && aiGame.status === 'playing' && !aiGame.paused)) aiWakeSync();
+        }).catch(() => { aiWakeReq = false; });
+      } else if (!want && aiWake) { const l = aiWake; aiWake = null; l.release().catch(() => { }); }
+    }
+    // Empieza mi turno (aparece la jugada de la IA, o empiezo yo): el contador vuelve a 0.
+    function aiTurnStart(g) { g.turnSpent = 0; g.pending = null; g.thinkSkip = false; aiClk.segStart = null; aiClk.lastE = 0; }
+    // Jugada confirmada (con reloj, al pulsarlo): registra lo pensado y el reloj del turno siguiente.
+    function aiCommit(vertex) {
+      const g = aiGame, e = Math.round(aiTurnE(g));
+      aiClk.segStart = null;
+      if (!Array.isArray(g.tlog)) g.tlog = [];
+      const on = aiClockOn(g);
+      g.tlog[g.moves.length] = Object.assign({ t: e, a: on ? tcAt(g.tc, g.clk, e) : null }, g.thinkSkip ? { s: 1 } : {});
+      if (on) g.clk = tcPress(g.tc, g.clk, e);
+      g.turnSpent = 0; g.pending = null; g.thinkSkip = false;
+      aiPlayMine(vertex);
+    }
+    function aiPress() {
+      const g = aiGame;
+      aiSpeechPrime();   // RL3
+      if (!aiActive || !aiClockOn(g) || !aiIsMyTurn() || g.paused || !g.pending) return;
+      aiCommit(g.pending);
+    }
+    function aiTogglePause() {
+      const g = aiGame;
+      if (!aiActive || !aiClockOn(g) || g.status !== 'playing') return;
+      g.paused = !g.paused;
+      aiSpeechPrime();
+      aiClockSync(); aiSave(); aiRender();
+    }
+    // Pausa automática (pantalla apagada, otra app, otra pestaña de TsumeVault). Sin reloj solo se
+    // detiene la medida y sigue sola al volver.
+    function aiClockAutoPause() {
+      const g = aiGame;
+      if (aiClockOn(g) && g.status === 'playing' && aiToPlay(g) === g.my_color && !g.paused) { g.paused = true; aiSave(); }
+      aiClockSync();
+    }
+    function aiClockText(g) {
+      if (!aiClockOn(g) || g.status !== 'playing') return null;
+      const mine = aiToPlay(g) === g.my_color, a = tcAt(g.tc, g.clk, mine ? aiTurnE(g) : 0);
+      const lbl = a.phase === 'byo' ? 'byoyomi ' + tcLabel(a) : a.phase === 'over' ? tcLabel(a) + ' fuera de tiempo' : tcLabel(a);
+      const dot = g.my_color === 'B' ? '●' : '○';
+      if (!mine) return { txt: (aiBusy ? 'La IA está pensando…' : 'Turno de la IA') + ` · ⏱ ${lbl}`, cls: 'clk' };
+      if (g.paused) return { txt: `⏸ En pausa · ⏱ ${lbl}`, cls: 'clk' };
+      if (aiEstShown(g)) return null;
+      const cls = 'clk ' + (a.phase === 'over' ? 'clk-over' : g.pending ? 'clk-press' : g.my_color === 'B' ? 'board-hint-black' : 'board-hint-white');
+      const lastMv = g.moves[g.moves.length - 1], aiPassed = lastMv && lastMv[1] === 'pass' && lastMv[0] !== g.my_color;
+      const wait = aiThinkMs(g);   // PA3
+      return { txt: `${dot} ${lbl} · ` + (g.pending ? (g.pending === 'pass' ? 'pasas — pulsa el reloj' : 'pulsa el reloj') : wait ? `⏳ piensa ${Math.ceil(wait / 1000)} s` : 'te toca') + (aiPassed ? ' · la IA ha pasado' : ''),
+        cls: wait && !g.pending && a.phase !== 'over' ? 'clk think-wait' : cls };   // PB1: apagada mientras espera
+    }
+    function aiRenderHint() {
+      const hint = document.getElementById('board-hint'), c = aiClockText(aiGame);
+      if (!hint || !c || aiError) return false;
+      hint.textContent = c.txt; hint.className = c.cls;
+      return true;
+    }
+    function aiClockDesc(tc) { return tc && tc.type === 'byoyomi' ? `${tc.main % 60 ? tc.main + ' s' : tc.main / 60 + ' min'} + ${tc.periods} × ${tc.period} s` : 'sin reloj'; }
+
+    function aiMinThinkS() { const v = parseInt(lsGet(AI_THINK_KEY), 10); return v >= 0 && v <= 120 ? v : 10; }
+    // PA3: en mi turno, mientras no haya pensado el mínimo no puedo poner piedra ni pasar. Lo pensado
+    // es aiTurnE: arranca al aparecer la piedra de la IA y se para con la pausa, la estimación y la app oculta.
+    function aiThinkMs(g) { return g && g === aiGame && aiIsMyTurn() ? aiThinkLeft(aiMinThinkS(), aiTurnE(g), g.thinkSkip) : 0; }
+    // Doble toque en la barra "⏳ piensa N s": jugada obvia, se salta la espera de este turno (sin aviso:
+    // ya lo sabe). Queda marcado en la jugada (TS[1]) y se cuenta en el histórico.
+    function aiSkipThink() {
+      const g = aiGame;
+      if (!g || !aiIsMyTurn() || g.thinkSkip || aiThinkMs(g) <= 0) return;
+      g.thinkSkip = true; aiClk.thinkLock = false;
+      aiSave(); aiRender();
+    }
+    // Aviso al terminar sola la espera: vibración corta y un "tic" generado (respeta sonido y volumen).
+    let aiTickCtx = null;
+    function aiTickPrime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return null;
+        if (!aiTickCtx) aiTickCtx = new Ctx();
+        if (aiTickCtx.state === 'suspended') aiTickCtx.resume().catch(() => { });
+        return aiTickCtx;
+      } catch (e) { return null; }
+    }
+    function aiGoCue() {
+      try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) { }
+      if (!soundEnabled || !(sfxVolume > 0)) return;
+      const c = aiTickPrime(); if (!c) return;
+      try {
+        const t = c.currentTime, o = c.createOscillator(), gn = c.createGain();
+        o.type = 'sine'; o.frequency.value = 1320;
+        gn.gain.setValueAtTime(0.0001, t);
+        gn.gain.exponentialRampToValueAtTime(0.3 * sfxVolume / 100, t + 0.005);
+        gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+        o.connect(gn); gn.connect(c.destination); o.start(t); o.stop(t + 0.07);
+      } catch (e) { }
+    }
+    // PB1: destello breve del borde del tablero con el color del jugador cuando ya puede jugar.
+    function aiFlashGo(g) {
+      const bw = document.getElementById('board-wrap'); if (!bw || !g) return;
+      const cls = g.my_color === 'B' ? 'board-go-b' : 'board-go-w';
+      bw.classList.remove('board-go-b', 'board-go-w'); void bw.offsetWidth;   // reinicia la animación
+      bw.classList.add(cls);
+      setTimeout(() => bw.classList.remove(cls), 1100);
+    }
+    function aiDelayMs() { const v = parseInt(lsGet(AI_DELAY_KEY), 10); return v >= 0 && v <= 10000 ? v : 1000; }
+    function aiLoad() { try { const g = JSON.parse(lsGet(AI_GAME_KEY) || 'null'); return g && Array.isArray(g.moves) ? g : null; } catch (e) { return null; } }
+    function aiSave() { if (aiGame) lsSet(AI_GAME_KEY, JSON.stringify(aiGame)); else { try { localStorage.removeItem(AI_GAME_KEY); } catch (e) { } } }
+    function aiNowIso() { return new Date().toISOString().replace(/\.\d+Z$/, 'Z'); }
+    function localAiGameInsert(row) {
+      const cols = ['uuid', 'played_at', 'my_color', 'ai_level', 'model', 'handicap', 'rules', 'komi', 'end_type', 'score', 'sgf', 'deleted', 'updated_at'];
+      dbExec(`INSERT OR IGNORE INTO ai_games (${cols.join(',')},synced) VALUES (${cols.map(() => '?').join(',')},0)`, cols.map(c => row[c]));
+    }
+
+    // Posición actual con reglas reales (captura, ko, sin suicidio).
+    function aiPosition(game) {
+      const g = new WGo.Game(19);
+      for (const v of game.hc_stones) { const p = aiFromGtp(v); g.setStone(p.x, p.y, WGo.B); }
+      for (const [c, v] of game.moves) {
+        const col = c === 'B' ? WGo.B : WGo.W, p = aiFromGtp(v);
+        if (p) g.play(p.x, p.y, col); else g.pass(col);
+      }
+      return g;
+    }
+    // Cuadradito de territorio: negro o blanco según el dueño, más opaco cuanto más seguro.
+    const AI_OWN_HANDLER = {
+      stone: {
+        draw: function (a, board) {
+          const ctx = this, x = board.getX(a.x), y = board.getY(a.y), h = board.stoneRadius * 0.55;
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, Math.abs(a.own)) * 0.85;
+          ctx.fillStyle = a.own > 0 ? '#ffffff' : '#000000';
+          ctx.strokeStyle = a.own > 0 ? '#000000' : '#ffffff';
+          ctx.lineWidth = 0.6;
+          ctx.fillRect(x - h, y - h, h * 2, h * 2);
+          ctx.strokeRect(x - h, y - h, h * 2, h * 2);
+          ctx.restore();
+        }
+      }
+    };
+    function aiIsMyTurn() { return !!aiGame && aiGame.status === 'playing' && !aiBusy && aiToPlay(aiGame) === aiGame.my_color; }
+    function aiRender() {
+      if (!aiGame) return;
+      if (!wgoBoard || boardSize !== 19) initBoard(19);
+      clearBoard();
+      const pend = aiGame.status === 'playing' && aiGame.pending && aiGame.pending !== 'pass' ? aiGame.pending : null;   // RL2
+      const pos = aiPosition(pend ? Object.assign({}, aiGame, { moves: aiGame.moves.concat([[aiGame.my_color, pend]]) }) : aiGame).getPosition();
+      for (let x = 0; x < 19; x++) for (let y = 0; y < 19; y++) {
+        const v = pos.get(x, y);
+        if (v === WGo.B) wgoBoard.addObject({ x, y, c: 1 }); else if (v === WGo.W) wgoBoard.addObject({ x, y, c: -1 });
+      }
+      const last = aiGame.moves[aiGame.moves.length - 1];
+      if (last && aiGame.status === 'playing') { const p = aiFromGtp(last[1]); if (p) wgoBoard.addObject({ x: p.x, y: p.y, type: 'CR' }); }
+      if (pend) { const p = aiFromGtp(pend); wgoBoard.addObject({ x: p.x, y: p.y, type: 'TR' }); }   // puesta, sin pulsar el reloj
+      for (const v of (aiGame.dead || [])) { const p = aiFromGtp(v); if (p) wgoBoard.addObject({ x: p.x, y: p.y, type: 'MA' }); }
+      if (aiEst && aiEst.n === aiGame.moves.length && aiGame.status !== 'scoring' && aiEst.ownership) {   // PA4: también terminada
+        for (let y = 0; y < 19; y++) for (let x = 0; x < 19; x++) {
+          const o = aiEst.ownership[x + 19 * y], st = pos.get(x, y);
+          // vacíos con dueño claro, y piedras que se dan por muertas (dueño contrario a su color)
+          const show = st === 0 ? Math.abs(o) >= 0.15 : (st === WGo.B ? o >= 0.5 : o <= -0.5);
+          if (show) wgoBoard.addObject({ x, y, type: AI_OWN_HANDLER, own: o });
+        }
+      }
+      aiPendingTap = null;
+      aiRenderStatus();
+    }
+    function aiRenderStatus() {
+      const hint = document.getElementById('board-hint'), cb = document.getElementById('comment-box');
+      const g = aiGame; if (!g || !hint) return;
+      aiRenderCurInfo();
+      const toPlay = aiToPlay(g), lastMv = g.moves[g.moves.length - 1];
+      let txt, cls = '';
+      if (g.status === 'done') txt = aiResultText(g);
+      else if (g.status === 'scoring') txt = aiBusy ? 'Contando…' : 'Recuento pendiente';
+      else if (aiBusy) txt = aiEstimating ? 'Estimando…' : 'La IA está pensando…';
+      else if (toPlay === g.my_color) {
+        const wait = aiThinkMs(g);   // PA3
+        txt = (toPlay === 'B' ? '● Negras' : '○ Blancas') + (wait ? ` — ⏳ piensa ${Math.ceil(wait / 1000)} s` : ' — te toca');
+        cls = wait ? 'think-wait' : toPlay === 'B' ? 'board-hint-black' : 'board-hint-white';   // PB1: apagada mientras espera
+      }
+      else txt = 'Turno de la IA';
+      if (g.status === 'playing' && lastMv && lastMv[1] === 'pass') txt += ' · ' + (lastMv[0] === g.my_color ? 'has pasado' : 'la IA ha pasado');
+      if (aiEst && aiEst.n === g.moves.length && g.status !== 'scoring' && !aiBusy) {   // PA4: también terminada
+        const sc = aiEst.score;
+        txt = (g.status === 'done' ? aiResultText(g) + ' · ' : '') + (sc > 0 ? `Estimación: vas ganando por ${sc}` : sc < 0 ? `Estimación: vas perdiendo por ${-sc}` : 'Estimación: igualado');
+        cls = '';
+      }
+      if (aiError && !aiBusy) { txt = '⚠ ' + aiError + ' — pulsa Reintentar'; cls = ''; }
+      hint.textContent = txt;
+      hint.className = cls;
+      aiClockSync();   // RL2: antes de pintar el reloj, para que refleje el estado nuevo
+      if (!(aiError && !aiBusy)) aiRenderHint();
+      const pz = document.getElementById('ai-btn-pause');
+      pz.style.display = aiClockOn(g) && g.status === 'playing' ? '' : 'none';
+      pz.textContent = g.paused ? '▶ Seguir' : '⏸ Pausa';
+      const ov = document.getElementById('pause-overlay');   // en pausa no se ve el tablero (como en los problemas)
+      const showOv = aiActive && aiClockOn(g) && g.status === 'playing' && !!g.paused;
+      if (showOv || ov.dataset.ai === '1') {
+        ov.style.display = showOv ? 'flex' : 'none'; ov.dataset.ai = showOv ? '1' : '';
+        document.getElementById('board-wrap').style.visibility = showOv ? 'hidden' : 'visible';
+      }
+      const bw = document.getElementById('board-wrap');   // borde rojo mientras haya un error de conexión
+      if (bw) {
+        bw.classList.remove('board-ok', 'board-choice'); bw.classList.toggle('board-bad', !!aiError && !aiBusy);
+        bw.classList.toggle('board-wait', !(aiError && !aiBusy) && aiActive && aiThinkMs(g) > 0);   // PB1
+      }
+      const hcTxt = g.handicap > 0 ? `recibes ${g.handicap}` : g.handicap < 0 ? `das ${-g.handicap}` : 'igualada';
+      cb.textContent = `IA ${aiLevelLabel(g.level)} · tú con ${g.my_color === 'B' ? 'negras' : 'blancas'} · ${hcTxt} · komi ${g.komi} · ${g.rules === 'chinese' ? 'chinas' : 'japonesas'} · ${g.moves.length} jugadas` + (aiClockOn(g) ? ` · ⏱ ${aiClockDesc(g.tc)}` : '');
+      const busyOrDone = !aiIsMyTurn();
+      document.getElementById('ai-btn-pass').disabled = busyOrDone || aiThinkMs(g) > 0;   // PA3
+      document.getElementById('ai-btn-resign').disabled = g.status !== 'playing' || aiBusy;
+      document.getElementById('ai-btn-discard').disabled = g.status === 'done';
+      document.getElementById('ai-btn-back').disabled = g.status !== 'playing' || aiBusy || aiUndoLength(g) == null;
+      document.getElementById('ai-btn-est').disabled = g.status === 'scoring' || aiBusy;   // PA4: también con la partida terminada
+      const retry = document.getElementById('ai-btn-retry');
+      retry.style.display = !aiBusy && aiError && (g.status === 'scoring' || (g.status === 'playing' && toPlay !== g.my_color)) ? '' : 'none';
+    }
+    function aiRenderCurInfo() {
+      const info = document.getElementById('ai-cur-info'), g = aiGame;
+      if (!info || !g) return;
+      info.textContent = `IA ${aiLevelLabel(g.level)} · ${g.my_color === 'B' ? 'negras' : 'blancas'} · ${g.moves.length} jugadas` + (g.status === 'scoring' ? ' · recuento pendiente' : '');
+    }
+    function aiResultText(g) {
+      if (g.end_type === 'resign_me') return `Abandonas — derrota (${g.score})`;
+      if (g.end_type === 'resign_ai') return `La IA abandona — victoria (+${g.score})`;
+      return g.score > 0 ? `Ganas por ${g.score}` : g.score < 0 ? `Pierdes por ${-g.score}` : 'Empate';
+    }
+
+    async function aiPost(path, body, timeoutMs) {
+      const r = await syncFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+      return data;
+    }
+    function aiPosBody(g) { return { rules: g.rules, komi: g.komi, handicap_stones: g.hc_stones, moves: g.moves }; }
+
+    async function aiRequestMove() {
+      const g = aiGame;
+      if (!g || g.status !== 'playing' || aiBusy || aiToPlay(g) === g.my_color) return;
+      const tok = aiSetBusy(); aiError = ''; if (aiActive) aiRenderStatus();
+      const t0 = Date.now(), color = aiToPlay(g);
+      try {
+        const data = await aiPost('/ai/move', Object.assign(aiPosBody(g), { level: g.level, to_play: color, handicap: g.handicap }), 120000);
+        const wait = aiDelayMs() - (Date.now() - t0);
+        if (wait > 0) await new Promise(r => setTimeout(r, wait));
+        if (aiGame !== g || g.status !== 'playing') return;   // la partida cambió mientras pensaba
+        g.model = data.model || g.model;
+        aiClearBusy(tok);
+        if (data.move === 'resign') { aiFinish('resign_ai'); return; }
+        let aiCaptured = false;
+        if (data.move !== 'pass') {
+          const p = aiFromGtp(data.move);
+          const r = p ? aiPosition(g).play(p.x, p.y, color === 'B' ? WGo.B : WGo.W) : null;
+          if (!Array.isArray(r)) throw new Error('jugada ilegal de la IA: ' + data.move);
+          aiCaptured = r.length > 0;
+        }
+        g.moves.push([color, data.move]);
+        if (aiToPlay(g) === g.my_color) aiTurnStart(g);   // RL2: mi reloj arranca al aparecer su piedra
+        aiSave();
+        if (aiActive) { aiRender(); if (data.move !== 'pass') playStoneSound(aiCaptured); }
+        if (aiTwoPasses(g)) aiFinish('passes');
+      } catch (e) {
+        aiError = 'sin respuesta de la IA (' + e.message + ')';
+      } finally {
+        aiClearBusy(tok);
+        if (aiActive) aiRenderStatus();
+      }
+    }
+    function aiPlayMine(vertex) {
+      const g = aiGame;
+      const p = vertex !== 'pass' ? aiFromGtp(vertex) : null;
+      const captured = !!p && capturedAny(aiPosition(g).play(p.x, p.y, g.my_color === 'B' ? WGo.B : WGo.W));   // antes de añadirla
+      g.moves.push([g.my_color, vertex]);
+      aiSave();
+      aiRender();
+      if (vertex !== 'pass') playStoneSound(captured);
+      if (aiTwoPasses(g)) aiFinish('passes'); else aiRequestMove();
+    }
+    function aiBoardClick(x, y) {
+      if (!aiActive || !aiIsMyTurn()) return;
+      if (aiThinkMs(aiGame) > 0) return;   // PA3: aún no ha pensado el mínimo (ni piedra, ni fantasma, ni sonido)
+      const c = aiGame.my_color === 'B' ? WGo.B : WGo.W;
+      const placed = aiPosition(aiGame).play(x, y, c);
+      if (!Array.isArray(placed)) return;   // ocupada, suicidio o ko
+      if (aiClockOn(aiGame)) {   // RL2: la piedra queda puesta; se envía al pulsar el reloj (se puede cambiar antes)
+        if (aiGame.paused) return;
+        aiGame.pending = aiToGtp(x, y); aiSave(); aiRender();
+        playStoneSound(placed.length > 0);
+        return;
+      }
+      if (tapConfirm && !(aiPendingTap && aiPendingTap.x === x && aiPendingTap.y === y)) {
+        if (aiPendingTap) wgoBoard.removeObject({ x: aiPendingTap.x, y: aiPendingTap.y, type: 'outline' });
+        aiPendingTap = { x, y };
+        wgoBoard.addObject({ x, y, c: c === WGo.B ? 1 : -1, type: 'outline' });
+        return;
+      }
+      aiCommit(aiToGtp(x, y));
+    }
+    function aiBack() {
+      const g = aiGame;
+      if (!g || g.status !== 'playing' || aiBusy) return;
+      const n = aiUndoLength(g);
+      if (n == null) return;
+      if (!confirm('¿Deshacer tu última jugada (y la respuesta de la IA)?')) return;
+      g.moves.length = n;
+      if (Array.isArray(g.tlog)) g.tlog.length = Math.min(g.tlog.length, n);   // RL2: el tiempo gastado no se devuelve (clk y turnSpent siguen)
+      g.pending = null;
+      aiError = ''; aiEst = null;
+      aiSave();
+      aiRender();
+      aiRequestMove();   // solo actúa si tras deshacer le tocara a la IA (no debería)
+    }
+    async function aiEstimate() {
+      const g = aiGame;
+      if (!g || (g.status !== 'playing' && g.status !== 'done') || aiBusy) return;   // PA4: también terminada
+      if (aiEst && aiEst.n === g.moves.length) { aiEst = null; aiRender(); return; }   // segundo toque: ocultar
+      const tok = aiSetBusy(); aiEstimating = true; aiRenderStatus();
+      try {
+        const data = await aiPost('/ai/score', Object.assign(aiPosBody(g), { mode: 'estimate' }), 30000);
+        if (aiGame === g) aiEst = { n: g.moves.length, score: aiMyScore('passes', data.score_white, g.my_color), ownership: data.ownership || null };
+      } catch (e) {
+        if (aiGame === g) { const cb = document.getElementById('comment-box'); if (cb) cb.textContent = 'No se pudo estimar (' + e.message + ')'; }
+      } finally {
+        aiEstimating = false;
+        aiClearBusy(tok);
+        if (aiActive && aiGame === g) aiRender();
+      }
+    }
+    function aiPass() {
+      if (!aiIsMyTurn() || aiThinkMs(aiGame) > 0) return;   // PA3
+      if (aiClockOn(aiGame)) { if (!aiGame.paused) { aiGame.pending = 'pass'; aiSave(); aiRender(); } return; }   // RL2: pasar + pulsar
+      aiCommit('pass');
+    }
+    function aiResign() {
+      if (!aiGame || aiGame.status !== 'playing' || aiBusy) return;
+      if (!confirm('¿Abandonar la partida? Cuenta como derrota.')) return;
+      aiFinish('resign_me');
+    }
+    // Descartar: la partida en curso desaparece sin registrarse (ni ai_games ni sync). Una respuesta
+    // del servidor que llegue después se ignora: las peticiones comprueban aiGame !== g.
+    function aiDiscard() {
+      if (!aiGame || aiGame.status === 'done') return;
+      if (!confirm('¿Descartar la partida? No contará en el histórico ni en las estadísticas.')) return;
+      aiGame = null; aiBusy = false; aiBusyTok = null; aiError = '';
+      aiClockSync();   // RL2: para el reloj y quita la pausa
+      { const ov = document.getElementById('pause-overlay'); if (ov.dataset.ai === '1') { ov.style.display = 'none'; ov.dataset.ai = ''; } }
+      aiSave();
+      clearBoard();
+      const bw = document.getElementById('board-wrap'); if (bw) { bw.classList.remove('board-bad', 'board-ok', 'board-choice', 'board-wait', 'board-go-b', 'board-go-w'); bw.style.visibility = 'visible'; }   // PB1
+      const hint = document.getElementById('board-hint'); if (hint) { hint.textContent = 'Partida descartada'; hint.className = ''; }
+      document.getElementById('comment-box').textContent = '';
+      aiEst = null;
+      ['ai-btn-pass', 'ai-btn-resign', 'ai-btn-discard', 'ai-btn-back', 'ai-btn-est'].forEach(id => { document.getElementById(id).disabled = true; });
+      document.getElementById('ai-btn-pause').style.display = 'none';
+      document.getElementById('ai-btn-retry').style.display = 'none';
+      aiRenderPanel();
+      switchToPanel();
+    }
+    function aiFinish(endType) {
+      aiGame.status = 'scoring'; aiGame.end_type = endType;
+      aiEst = null;   // PA4: la estimación de antes de terminar no se arrastra al tablero final
+      if (aiClk.segStart != null) aiGame.turnSpent = aiTurnE(aiGame);
+      aiGame.pending = null; aiGame.paused = false;
+      aiClockSync();
+      aiSave();
+      aiScore();
+    }
+    async function aiScore() {
+      const g = aiGame;
+      if (!g || g.status !== 'scoring' || aiBusy) return;
+      const tok = aiSetBusy(); aiError = ''; if (aiActive) aiRenderStatus();
+      try {
+        const mode = g.end_type === 'passes' ? 'final' : 'estimate';
+        const data = await aiPost('/ai/score', Object.assign(aiPosBody(g), { mode }), 120000);
+        if (aiGame !== g) return;
+        const score = aiMyScore(g.end_type, data.score_white, g.my_color), now = aiNowIso();
+        const lvl = aiLevelLabel(g.level);
+        const sgf = aiBuildSgf(g, { endType: g.end_type, score, date: now.slice(0, 10), myName: 'Jugador', aiName: aiIsExtraLevel(g.level) ? lvl : `KataGo ${lvl}` });
+        localAiGameInsert({ uuid: g.uuid, played_at: now, my_color: g.my_color, ai_level: g.level,
+          model: g.model || (g.level.endsWith(':max') ? 'b15c192' : 'humanv0'), handicap: g.handicap, rules: g.rules,
+          komi: g.komi, end_type: g.end_type, score, sgf, deleted: 0, updated_at: now });
+        g.status = 'done'; g.score = score; g.dead = mode === 'final' ? (data.dead || []) : [];
+        aiClearBusy(tok);
+        aiSave();
+        scheduleSaveDB();
+        tryAutoSync(true).catch(() => { });
+        if (aiActive) { aiRender(); playSound(score > 0 ? 'right' : 'wrong'); aiRenderPanel(); }
+        if (document.getElementById('ai-stats-overlay').style.display === 'flex') renderAiStats(); // IA4
+      } catch (e) {
+        aiError = 'no se pudo contar (' + e.message + ')';
+      } finally {
+        aiClearBusy(tok);
+        if (aiActive) aiRenderStatus();
+      }
+    }
+    function aiRetry() { if (!aiGame) return; if (aiGame.status === 'scoring') aiScore(); else aiRequestMove(); }
+
+    // ── panel de la pestaña ──
+    function aiFormPrefs() {
+      try { return Object.assign({ level: 'katago:rank_15k', hc: 0, holder: 'me', color: 'B', rules: 'japanese' }, JSON.parse(lsGet(AI_FORM_KEY) || '{}')); }
+      catch (e) { return { level: 'katago:rank_15k', hc: 0, holder: 'me', color: 'B', rules: 'japanese' }; }
+    }
+    function aiRenderPanel() {
+      const pane = document.getElementById('tab-play'); if (!pane) return;
+      const el = (tag, css, text, cls) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+      const opt = (sel, value, label) => { const o = el('option', null, label); o.value = value; sel.appendChild(o); };
+      pane.textContent = '';
+      const st = el('div', null, null, 'fp-section');
+      const avail = !!(aiStatusInfo && aiStatusInfo.available);
+      st.appendChild(el('div', `font-family:var(--mono);font-size:10px;color:${avail ? 'var(--ok-bright)' : 'var(--dim2)'};`,
+        aiStatusInfo == null ? 'Comprobando el motor…' : avail ? '● Motor disponible' : '○ Motor no disponible (sin conexión o no configurado)'));
+      const stb = el('button', 'margin-top:8px;', '📈 Estadísticas', 'fp-btn');   // IA4
+      stb.addEventListener('click', openAiStats);
+      st.appendChild(stb);
+      pane.appendChild(st);
+      const g = aiGame;
+      if (g && g.status !== 'done') {
+        const sec = el('div', null, null, 'fp-section');
+        sec.appendChild(el('div', null, 'Partida en curso', 'fp-label'));
+        const info = el('div', 'font-family:var(--mono);font-size:10px;color:var(--dim);margin-bottom:6px;');
+        info.id = 'ai-cur-info';   // aiRenderStatus lo mantiene al día en cada jugada
+        sec.appendChild(info);
+        const b = el('button', null, '▶ Ver partida', 'fp-btn');
+        b.addEventListener('click', () => { closeMobilePanel(); initBoard(19); aiRender(); switchToBoard(); if (g.status === 'scoring') aiScore(); else aiRequestMove(); });
+        sec.appendChild(b);
+        sec.appendChild(el('div', 'font-family:var(--mono);font-size:9px;color:var(--dim2);margin-top:6px;', 'Para empezar otra, termina o abandona esta.'));
+        pane.appendChild(sec);
+        aiRenderCurInfo();
+        return;   // una partida a la vez: termínala o abandónala antes de empezar otra
+      }
+      if (g && g.status === 'done') {
+        const sec = el('div', null, null, 'fp-section');
+        sec.appendChild(el('div', null, 'Última partida', 'fp-label'));
+        sec.appendChild(el('div', `font-family:var(--mono);font-size:10px;color:${g.score > 0 ? 'var(--ok-bright)' : 'var(--accent)'};`, `IA ${aiLevelLabel(g.level)} · ${aiResultText(g)}`));
+        const tt = tcHistoryText(tcSgfSummary(aiBuildSgf(g, { endType: g.end_type, score: g.score, date: '', myName: '', aiName: '' }), g.my_color));   // RL4
+        if (tt) sec.appendChild(el('div', 'font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:2px;', tt.long));
+        const b = el('button', 'margin-top:6px;', '👁 Ver tablero final', 'ctrl-btn');
+        b.addEventListener('click', () => { closeMobilePanel(); initBoard(19); aiRender(); switchToBoard(); });
+        sec.appendChild(b);
+        pane.appendChild(sec);
+      }
+      const pr = aiFormPrefs();
+      const f = el('div', null, null, 'fp-section');
+      f.appendChild(el('div', null, 'Nueva partida', 'fp-label'));
+      const row = (label, ctl) => { const d = el('div', 'margin-bottom:6px;'); d.appendChild(el('div', 'font-family:var(--mono);font-size:9px;color:var(--dim2);margin-bottom:2px;', label)); d.appendChild(ctl); f.appendChild(d); return ctl; };
+      const lvSel = row('Nivel de la IA', el('select', 'margin-bottom:0', null, 'fsel'));
+      for (const lv of (avail && aiStatusInfo.levels && aiStatusInfo.levels.length ? aiStatusInfo.levels : aiDefaultLevels())) opt(lvSel, lv, aiLevelLabel(lv));
+      lvSel.value = pr.level; if (!lvSel.value) lvSel.value = 'katago:rank_15k';
+      const hcSel = row('Handicap', el('select', 'margin-bottom:0', null, 'fsel'));
+      opt(hcSel, '0', 'Sin handicap'); for (let i = 1; i <= 9; i++) opt(hcSel, String(i), i === 1 ? '1 (negras sin komi)' : `${i} piedras`);
+      hcSel.value = String(pr.hc);
+      const hoSel = row('Lleva el handicap', el('select', 'margin-bottom:0', null, 'fsel'));
+      opt(hoSel, 'me', 'Yo (recibo)'); opt(hoSel, 'ai', 'La IA (doy)'); hoSel.value = pr.holder;
+      const coSel = row('Mi color', el('select', 'margin-bottom:0', null, 'fsel'));
+      opt(coSel, 'B', '● Negras'); opt(coSel, 'W', '○ Blancas'); coSel.value = pr.color;
+      const ruSel = row('Reglas', el('select', 'margin-bottom:0', null, 'fsel'));
+      opt(ruSel, 'japanese', 'Japonesas'); opt(ruSel, 'chinese', 'Chinas'); ruSel.value = pr.rules;
+      const dl = row('Espera mínima de la IA (ms)', el('input', 'cursor:text;margin-bottom:0', null, 'fsel'));
+      dl.type = 'number'; dl.min = '0'; dl.max = '10000'; dl.step = '250'; dl.value = String(aiDelayMs());
+      dl.addEventListener('change', () => { const v = parseInt(dl.value, 10); if (v >= 0 && v <= 10000) lsSet(AI_DELAY_KEY, String(v)); else dl.value = String(aiDelayMs()); });
+      const th = row('Tiempo mínimo para pensar (s) · 0 = sin mínimo', el('input', 'cursor:text;margin-bottom:0', null, 'fsel'));   // PA3
+      th.type = 'number'; th.min = '0'; th.max = '120'; th.step = '1'; th.value = String(aiMinThinkS());
+      th.addEventListener('change', () => { const v = Number(th.value); if (Number.isInteger(v) && v >= 0 && v <= 120) lsSet(AI_THINK_KEY, String(v)); else th.value = String(aiMinThinkS()); });
+      // RL2: reloj (solo el mío). Se recuerda lo último usado en este dispositivo.
+      const cp = aiClockPrefs(); let last = {}; try { last = JSON.parse(lsGet(AI_CLOCK_KEY) || 'null') || {}; } catch (e) { }
+      const clSel = row('Reloj', el('select', 'margin-bottom:0', null, 'fsel'));
+      opt(clSel, 'none', 'Sin reloj'); opt(clSel, 'byoyomi', 'Byoyomi'); clSel.value = cp.type;
+      const clRow = el('div', 'display:flex;gap:6px;margin-bottom:6px;');
+      const num = (label, value, min, max, step) => {
+        const d = el('div', 'flex:1;min-width:0;'); d.appendChild(el('div', 'font-family:var(--mono);font-size:9px;color:var(--dim2);margin-bottom:2px;', label));
+        const i = el('input', 'cursor:text;margin-bottom:0;width:100%;box-sizing:border-box;', null, 'fsel'); i.type = 'number'; i.min = min; i.max = max; i.step = step; i.value = value;
+        d.appendChild(i); clRow.appendChild(d); return i;
+      };
+      const base = tcNormalize(Object.assign({ main: 600, periods: 5, period: 30 }, last, { type: 'byoyomi' }));
+      const clMain = num('Principal (min)', String(base.main / 60), '0', '180', 'any');
+      const clPer = num('Periodos', String(base.periods), '1', '30', '1');
+      const clSec = num('Segundos', String(base.period), '1', '600', '1');
+      f.appendChild(clRow);
+      const clSync = () => { clRow.style.display = clSel.value === 'byoyomi' ? 'flex' : 'none'; };
+      clSel.addEventListener('change', clSync); clSync();
+      const sync = () => { const h = hcSel.value !== '0'; hoSel.disabled = !h; coSel.disabled = h; hoSel.style.opacity = h ? '' : '.45'; coSel.style.opacity = h ? '.45' : ''; };
+      hcSel.addEventListener('change', sync); sync();
+      const go = el('button', null, '▶ Empezar', 'fp-btn');
+      if (!avail) { go.disabled = true; go.style.opacity = '.45'; }
+      go.addEventListener('click', () => {
+        const p = { level: lvSel.value, hc: parseInt(hcSel.value, 10), holder: hoSel.value, color: coSel.value, rules: ruSel.value };
+        lsSet(AI_FORM_KEY, JSON.stringify(p));
+        const tc = tcNormalize({ type: clSel.value, main: Math.round(parseFloat(clMain.value) * 60), periods: clPer.value, period: clSec.value });
+        lsSet(AI_CLOCK_KEY, JSON.stringify(tc.type === 'none' ? Object.assign({}, base, { type: 'none' }) : tc));   // sin reloj: guarda también los números
+        p.tc = tc;
+        aiStartGame(p);
+      });
+      f.appendChild(go);
+      pane.appendChild(f);
+    }
+    function aiStartGame(p) {
+      aiGame = Object.assign(aiNewGame({ level: p.level, handicap: p.hc, holder: p.holder, myColor: p.color, rules: p.rules }),
+        { uuid: makeUUID(), started_at: aiNowIso() });
+      const tc = p.tc && p.tc.type === 'byoyomi' ? p.tc : null;   // RL2
+      Object.assign(aiGame, { tc, clk: tcStart(tc), tlog: [], turnSpent: 0, paused: false, pending: null });
+      aiClk.segStart = null; aiClk.lastE = 0;
+      if (tc) { aiSpeechPrime(); aiClockPreload(aiGame); }   // RL3: el toque de Empezar despierta la voz
+      aiError = ''; aiBusy = false; aiBusyTok = null; aiEst = null;
+      aiSave();
+      closeMobilePanel();
+      initBoard(19); aiRender(); switchToBoard();
+      aiRenderPanel();
+      aiRequestMove();   // si empieza la IA (negras de la IA o handicap ≥2 con la IA de blancas)
+    }
+    async function aiRefreshStatus() {
+      try {
+        const r = await syncFetch('/ai/status', { signal: AbortSignal.timeout(8000) });
+        aiStatusInfo = r.ok ? await r.json() : { available: false };
+        if (aiStatusInfo.labels && typeof aiStatusInfo.labels === 'object') {
+          aiLabels = Object.assign({}, aiLabels, aiStatusInfo.labels);
+          lsSet(AI_LABELS_KEY, JSON.stringify(aiLabels));
+        }
+        if (aiStatusInfo.strengths && typeof aiStatusInfo.strengths === 'object') {
+          aiStrengths = Object.assign({}, aiStrengths, aiStatusInfo.strengths);
+          lsSet(AI_STRENGTHS_KEY, JSON.stringify(aiStrengths));
+        }
+      } catch (e) { aiStatusInfo = { available: false }; }
+      if (aiActive && !(aiGame && aiGame.status !== 'done')) aiRenderPanel();
+      const so = document.getElementById('ai-stats-overlay');   // estadísticas abiertas antes de llegar el estado: repintar
+      if (so && so.style.display === 'flex') renderAiStats();
+    }
+    function aiEnterTab() {
+      aiGame = aiLoad();
+      aiClk.segStart = null;
+      if (aiClockOn(aiGame) && aiGame.status === 'playing' && aiToPlay(aiGame) === aiGame.my_color) aiGame.paused = true;   // RL2: al volver, en pausa
+      if (aiClockOn(aiGame) && aiGame.status === 'playing') aiClockPreload(aiGame);   // RL3
+      window._boardClickHandler = aiBoardClick;
+      aiRenderPanel();
+      if (aiGame) { initBoard(19); aiRender(); }
+      aiRefreshStatus();
+      // retomar lo que quedó a medias (app cerrada mientras la IA pensaba o contaba)
+      if (aiGame && aiGame.status === 'scoring') aiScore(); else aiRequestMove();
+    }
+    function aiInitControls() {
+      document.getElementById('ai-btn-pass').addEventListener('click', aiPass);
+      document.getElementById('ai-btn-resign').addEventListener('click', aiResign);
+      document.getElementById('ai-btn-discard').addEventListener('click', aiDiscard);
+      document.getElementById('ai-btn-back').addEventListener('click', aiBack);
+      document.getElementById('ai-btn-est').addEventListener('click', aiEstimate);
+      document.getElementById('ai-btn-retry').addEventListener('click', aiRetry);
+      document.getElementById('ai-btn-pause').addEventListener('click', aiTogglePause);   // RL2
+      let aiHintTap = 0;   // doble toque en la barra durante la espera = saltarla (jugada obvia)
+      document.getElementById('board-hint').addEventListener('click', () => {
+        if (!aiActive) return;
+        aiTickPrime();   // algunos móviles solo dejan sonar después de un toque
+        if (aiThinkMs(aiGame) > 0) {
+          aiSpeechPrime();
+          const now = performance.now();
+          if (now - aiHintTap < 400) { aiHintTap = 0; aiSkipThink(); } else aiHintTap = now;
+          return;
+        }
+        aiPress();
+      });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') aiClockAutoPause(); else if (aiActive && aiGame) aiRenderStatus(); });
+    }
+
+    // ══ IA4: ESTADÍSTICAS de partidas contra la IA (ventana #ai-stats-overlay) ══
+    const AI_STATS_KEY = 'ai_stats_cfg';   // solo en este dispositivo: {target, rules}
+    const AI_STATS_OPEN_KEY = 'ai_stats_open';   // PA1: desplegables abiertos {rules, summary} y allRows (rejilla completa)
+    function aiStatsOpen() { try { const o = JSON.parse(lsGet(AI_STATS_OPEN_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+    function aiStatsCfg() {
+      try {
+        const c = JSON.parse(lsGet(AI_STATS_KEY) || '{}');
+        const rules = Array.isArray(c.rules) && c.rules.length === 3 ? c.rules : AI_CLOSE_RULES;
+        return { target: aiRankIdx(c.target) != null ? c.target : 'katago:rank_15k', rules: rules.map(r => ({ n: +r.n, pct: +r.pct, avg: +r.avg })) };
+      } catch (e) { return { target: 'katago:rank_15k', rules: AI_CLOSE_RULES.map(r => Object.assign({}, r)) }; }
+    }
+    function localAiGames() {
+      return dbQuery('SELECT uuid, played_at, my_color, ai_level, model, handicap, rules, komi, end_type, score, sgf, deleted, updated_at FROM ai_games WHERE deleted=0 ORDER BY played_at DESC', []);   // RL4: sgf para los tiempos
+    }
+    function localAiGameDelete(uuid) {
+      const r = dbQueryOne('SELECT updated_at FROM ai_games WHERE uuid=?', [uuid]);
+      if (!r) return;
+      dbExec('UPDATE ai_games SET deleted=1, updated_at=?, synced=0 WHERE uuid=?', [focusStamp(r.updated_at), uuid]);
+    }
+    function aiDownloadSgf(uuid) {
+      const r = dbQueryOne('SELECT sgf, played_at, ai_level FROM ai_games WHERE uuid=?', [uuid]);
+      if (!r) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([r.sgf], { type: 'application/x-go-sgf' }));
+      a.download = `tsumevault_${r.played_at.slice(0, 10)}_${aiLevelLabel(r.ai_level)}.sgf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    // Revisar una partida en el visor de la pestaña Games (sin tocar sus colecciones).
+    function aiReviewGame(uuid) {
+      const r = dbQueryOne('SELECT sgf, played_at, ai_level, handicap, score, my_color FROM ai_games WHERE uuid=?', [uuid]);
+      if (!r) return;
+      closeAiStats();
+      switchTab('games');
+      const d = new Date(r.played_at);
+      gmOpenGame({ id: null, sgf: r.sgf, persp: r.my_color, uuid, // AN2: gráfica desde mi punto de vista; PA6: estado del análisis
+        name: `${localDateStr(d)} · IA ${aiLevelLabel(r.ai_level)} · H${r.handicap > 0 ? '+' : ''}${r.handicap} · ${r.score > 0 ? '+' : ''}${r.score}` });
+    }
+    // PA2: casilla de la rejilla -> confirmación -> partida con ese rival y handicap; el resto de la
+    // configuración, la de por defecto ya guardada (reglas del último formulario, reloj, espera).
+    function aiStartFromCell(level, h) {
+      const cur = aiLoad();
+      if (cur && cur.status !== 'done') { alert('Termina o abandona la partida en curso antes de empezar otra.'); return; }
+      const p = aiCellGameParams(localAiGames(), level, h);
+      const what = h > 0 ? `recibiendo ${h}` : h < 0 ? `dando ${-h}` : `igualada, con ${p.color === 'B' ? 'negras' : 'blancas'}`;
+      if (!confirm(`¿Empezar una partida contra ${aiLevelLabel(p.level)} ${what}?`)) return;
+      const pr = aiFormPrefs();
+      closeAiStats();
+      switchTab('play');
+      aiStartGame({ level: p.level, hc: p.hc, holder: p.holder, color: p.color, rules: pr.rules, tc: aiClockPrefs() });
+    }
+    function openAiStats() {
+      document.getElementById('ai-stats-overlay').style.display = 'flex'; renderAiStats(); aiStatsFetchStatus();
+      if (!aiStatusInfo || !Object.keys(aiStrengths).length) aiRefreshStatus();   // sin fuerzas guardadas: pedirlas (repinta al llegar)
+    }
+    function closeAiStats() { const o = document.getElementById('ai-stats-overlay'); if (o) o.style.display = 'none'; if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; } }
+    // PA6: ✓ / ⏳ en el histórico (estado del análisis automático en el servidor). Una petición con
+    // las partidas de la lista; mientras quede alguna en cola o calculándose, otra cada 10 s. Sin
+    // conexión o con un servidor antiguo no se muestra ningún icono.
+    const aiAnSt = { map: {}, timer: null, inflight: false };
+    async function aiStatsFetchStatus() {
+      if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; }
+      const ov = document.getElementById('ai-stats-overlay');
+      if (aiAnSt.inflight || !ov || ov.style.display !== 'flex' || !db) return;
+      const uuids = localAiGames().map(g => g.uuid).slice(0, 200);
+      if (!uuids.length) return;
+      aiAnSt.inflight = true;
+      try { const d = await aiPost('/ai/analysis_status', { uuids }, 10000); aiAnSt.map = (d && d.status) || {}; }
+      catch (e) { aiAnSt.map = {}; }
+      finally { aiAnSt.inflight = false; }
+      aiStatsPaintStatus();
+      const pending = Object.values(aiAnSt.map).some(s => s && (s.state === 'queued' || s.state === 'running'));
+      if (pending && ov.style.display === 'flex') aiAnSt.timer = setTimeout(aiStatsFetchStatus, 10000);
+    }
+    function aiStatsPaintStatus() {
+      document.querySelectorAll('#ai-stats-body [data-an-uuid]').forEach(sp => {
+        const t = anStatusText(aiAnSt.map[sp.dataset.anUuid]);
+        sp.textContent = t.icon; sp.title = t.title;
+      });
+    }
+    function onAiStatsOverlayClick(e) { if (e.target === document.getElementById('ai-stats-overlay')) closeAiStats(); }
+    function renderAiStats() {
+      const body = document.getElementById('ai-stats-body'); if (!body || !db) return;
+      const el = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; };
+      const title = (t) => el('div', 'font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:16px 0 8px;', t);
+      const cfg = aiStatsCfg(), t = aiRankIdx(cfg.target), games = localAiGames();
+      const cells = aiGrid(games), hc = aiHandicapStatus(cells, t), ladder = aiLadder(games, cfg.rules);
+      const lbl = (i) => aiLevelLabel(aiRankLevel(i));
+      const fmtH = (h) => h > 0 ? `recibiendo ${h}` : h < 0 ? `dando ${-h}` : 'igualada';
+      const scroll = body.scrollTop;
+      body.textContent = '';
+      // PA1: bloques plegables (cerrados por defecto); se recuerda si se dejaron abiertos
+      const openSt = aiStatsOpen();
+      const fold = (key, label, css) => {
+        const d = el('details', css || 'margin-top:10px;'); d.open = !!openSt[key];
+        d.appendChild(el('summary', 'cursor:pointer;font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);user-select:none;', label));
+        d.addEventListener('toggle', () => { const o = aiStatsOpen(); o[key] = d.open; lsSet(AI_STATS_OPEN_KEY, JSON.stringify(o)); });
+        return d;
+      };
+
+      // ── configuración ──
+      const cf = el('div', 'display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;font-family:var(--mono);font-size:10px;color:var(--dim);');
+      const tSel = el('select', 'margin-bottom:0;width:auto;'); tSel.className = 'fsel';
+      for (let i = 0; i <= 28; i++) { const o = el('option', null, lbl(i)); o.value = aiRankLevel(i); tSel.appendChild(o); }
+      tSel.value = cfg.target;
+      const tWrap = el('label', 'display:flex;flex-direction:column;gap:2px;'); tWrap.appendChild(el('span', null, 'Nivel objetivo')); tWrap.appendChild(tSel);
+      cf.appendChild(tWrap);
+      const rcf = el('div', 'display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:8px;');   // PA1
+      const ruleInputs = cfg.rules.map((r, ri) => {
+        const w = el('div', 'display:flex;flex-direction:column;gap:2px;');
+        w.appendChild(el('span', null, ri < 2 ? `Cierre ${ri + 1}: a las N` : 'Cierre 3: desde N'));
+        const row = el('div', 'display:flex;gap:4px;align-items:center;');
+        const mk = (v, min, max, step, suffix) => {
+          const i = el('input', 'width:52px;font-family:var(--mono);font-size:10px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:3px 4px;border-radius:2px;');
+          i.type = 'number'; i.min = min; i.max = max; i.step = step; i.value = v;
+          row.appendChild(i); row.appendChild(el('span', null, suffix)); return i;
+        };
+        const ins = { n: mk(r.n, 1, 99, 1, 'p'), pct: mk(r.pct, 0, 100, 5, '%'), avg: mk(r.avg, -100, 361, 0.5, '>pts') };
+        w.appendChild(row); rcf.appendChild(w); return ins;
+      });
+      const save = () => {
+        const rules = ruleInputs.map(x => ({ n: parseInt(x.n.value, 10), pct: parseFloat(x.pct.value), avg: parseFloat(x.avg.value) }));
+        if (rules.some(r => !(r.n >= 1) || !(r.pct >= 0 && r.pct <= 100) || !Number.isFinite(r.avg))) { alert('Valores de cierre no válidos.'); renderAiStats(); return; }
+        lsSet(AI_STATS_KEY, JSON.stringify({ target: tSel.value, rules }));
+        renderAiStats();
+      };
+      tSel.addEventListener('change', save);
+      ruleInputs.forEach(x => Object.values(x).forEach(i => i.addEventListener('change', save)));
+      const rst = el('button', null, 'Reglas por defecto'); rst.className = 'ctrl-btn';
+      rst.addEventListener('click', () => { lsSet(AI_STATS_KEY, JSON.stringify({ target: tSel.value, rules: AI_CLOSE_RULES })); renderAiStats(); });
+      rcf.appendChild(rst);
+      body.appendChild(cf);
+      const rulesFold = fold('rules', 'Reglas de cierre');   // PA1
+      rulesFold.appendChild(rcf);
+      body.appendChild(rulesFold);
+
+      // ── resumen: qué falta para superar el nivel objetivo ──
+      const sumFold = fold('summary', `Para superar ${lbl(t)}`, 'margin:16px 0 0;');   // PA1
+      const own = ladder.find(r => r.i === t);
+      const sum = el('div', 'font-family:var(--mono);font-size:11px;color:var(--text);line-height:1.8;');
+      sum.appendChild(el('div', `color:${own && own.closed ? 'var(--ok-bright)' : 'var(--gold)'};`,
+        own && own.closed ? `✔ Igualadas a ${lbl(t)}: cerrado (regla ${own.closed.rule + 1}, partida ${own.closed.at})`
+          : `✘ Igualadas a ${lbl(t)}: ${own ? `${own.n} partidas, ${own.winrate}% victorias, media ${own.avg}` : 'ninguna todavía'} · alterna colores`));
+      const pend = hc.filter(r => !r.done);
+      const pendEl = el('div', `color:${pend.length ? 'var(--gold)' : 'var(--ok-bright)'};`,
+        pend.length ? `✘ Handicaps pendientes (${pend.length}): ` + pend.map(r => `${lbl(r.i)}_H${r.hReq > 0 ? '+' : ''}${r.hReq}`).join(' · ')
+          : '✔ Todos los handicaps superados');
+      if (pend.length) pendEl.title = pend.map(r => `${lbl(r.i)} ${fmtH(r.hReq)}`).join('\n');   // forma larga al pasar el ratón
+      sum.appendChild(pendEl);
+      sum.style.marginTop = '8px';
+      sumFold.appendChild(sum);
+      body.appendChild(sumFold);
+
+      // ── rejilla nivel × handicap (como el Excel: +9 … −9) ──
+      const gw = el('div', 'overflow-x:auto;margin-top:16px;');
+      const tb = el('table', 'border-collapse:collapse;font-family:var(--mono);font-size:9px;');
+      const hs = []; for (let h = 9; h >= -9; h--) hs.push(h);
+      const hr = el('tr'); hr.appendChild(el('th', 'padding:2px 6px;color:var(--dim2);font-weight:normal;', 'rival'));
+      for (const h of hs) hr.appendChild(el('th', `padding:2px 3px;color:${h === 0 ? 'var(--gold)' : 'var(--dim2)'};font-weight:normal;min-width:26px;`, (h > 0 ? '+' : '') + h));
+      tb.appendChild(hr);
+      const req = new Map(hc.map(r => [r.i, r]));
+      const hidden = new Set(aiHiddenRows(cells, t, new Set(req.keys())));   // rivales que no interesan
+      const showAll = !!openSt.allRows;
+      // Casilla de la fila "row" (índice de rango o nivel de un motor extra) para el handicap h
+      const cellTd = (row, level, name, h, isReq) => {
+        const c = cells[row + '|' + h];
+        const td = el('td', `padding:2px 3px;text-align:center;border:1px solid ${isReq ? 'var(--gold)' : 'var(--border)'};`);
+        if (c) { td.textContent = c.avg; td.title = `${name} ${fmtH(h)}: ${c.n} partida(s), media ${c.avg}`; td.style.background = c.avg > 0 ? 'rgba(92,184,104,.28)' : 'rgba(212,80,48,.22)'; }
+        else if (aiCellImplied(cells, row, h)) { td.textContent = '–'; td.style.background = 'rgba(92,184,104,.14)'; td.style.color = 'var(--ok-bright)'; td.title = 'Superada (ya ganaste con un handicap más difícil)'; }
+        td.title = (td.title ? td.title + '\n' : '') + `Toca para jugar contra ${name} ${fmtH(h)}`;   // PA2
+        td.style.cursor = 'pointer';
+        td.addEventListener('click', () => aiStartFromCell(level, h));
+        return td;
+      };
+      for (let i = 0; i <= 28; i++) {
+        if (hidden.has(i) && !showAll) continue;
+        const tr = el('tr');
+        const rs = req.get(i);
+        tr.appendChild(el('td', `padding:2px 6px;white-space:nowrap;color:${i === t ? 'var(--gold)' : rs ? (rs.done ? 'var(--ok-bright)' : 'var(--text)') : 'var(--dim2)'};`,
+          lbl(i) + (i === t ? ' ◀' : rs && rs.done ? ' ✔' : '')));
+        for (const h of hs) tr.appendChild(cellTd(i, aiRankLevel(i), lbl(i), h, rs && rs.hReq === h));
+        tb.appendChild(tr);
+      }
+      tb.appendChild(hr.cloneNode(true));   // cabecera también al final: la rejilla es larga
+      // Motores extra (GNU Go, Fuego…): una fila cada uno bajo las de KataGo; no cuentan para superar niveles
+      aiExtraLevels(games, aiStatusInfo && aiStatusInfo.levels).forEach((lv, k) => {
+        const tr = el('tr', k === 0 ? 'border-top:2px solid var(--border2);' : '');
+        const name = el('td', `padding:${k === 0 ? 6 : 2}px 6px 2px;white-space:nowrap;color:var(--text);`, aiLevelLabel(lv));
+        const strength = aiLevelStrength(lv, aiStrengths);
+        if (strength) {   // tooltip (ratón / S Pen) y, al tocar, la fuerza en pequeño junto al nombre
+          name.title = `${aiStrengthText(strength)} (escala del KataGo humano)`;
+          name.style.cursor = 'pointer';
+          const sp = el('span', 'display:none;margin-left:6px;font-size:10px;color:var(--dim);', aiStrengthText(strength));
+          name.appendChild(sp);
+          name.addEventListener('click', () => { sp.style.display = sp.style.display === 'none' ? '' : 'none'; });
+        }
+        tr.appendChild(name);
+        for (const h of hs) tr.appendChild(cellTd(lv, lv, aiLevelLabel(lv), h, false));
+        tb.appendChild(tr);
+      });
+      gw.appendChild(tb); body.appendChild(gw);
+      if (hidden.size) {
+        const tg = el('button', 'margin-top:6px;', showAll ? 'Ocultar los rivales que no interesan' : `Mostrar todos (${hidden.size} ocultos)`);
+        tg.className = 'ctrl-btn';
+        tg.title = 'Ocultos: los que ya ganas dando 9 y los que están a más de 3 rangos de lo más fuerte que has ganado (sin partidas)';
+        tg.addEventListener('click', () => { const o = aiStatsOpen(); o.allRows = !showAll; lsSet(AI_STATS_OPEN_KEY, JSON.stringify(o)); renderAiStats(); });
+        body.appendChild(tg);
+      }
+
+      // ── escalera de igualadas ──
+      body.appendChild(title('Igualadas por nivel'));
+      if (!ladder.length) body.appendChild(el('div', 'font-family:var(--mono);font-size:10px;color:var(--dim2);', 'Sin partidas igualadas todavía.'));
+      else {
+        const lt = el('table', 'border-collapse:collapse;font-family:var(--mono);font-size:10px;');
+        const h2 = el('tr');
+        for (const x of ['Nivel', 'Partidas', 'Victorias', 'Winrate', 'Media', 'Cerrado']) h2.appendChild(el('th', 'padding:3px 8px;color:var(--dim);font-weight:normal;text-align:right;', x));
+        lt.appendChild(h2);
+        for (const r of ladder) {
+          const tr = el('tr', r.i === t ? 'background:rgba(212,168,74,.08);' : '');
+          for (const v of [lbl(r.i), r.n, r.wins, r.winrate + '%', r.avg, r.closed ? '✔' : '—'])
+            tr.appendChild(el('td', `padding:3px 8px;text-align:right;color:${r.closed ? 'var(--ok-bright)' : 'var(--text)'};`, v));
+          lt.appendChild(tr);
+        }
+        body.appendChild(lt);
+      }
+
+      // ── histórico ──
+      body.appendChild(title(`Histórico (${games.length})`));
+      if (!games.length) body.appendChild(el('div', 'font-family:var(--mono);font-size:10px;color:var(--dim2);', 'Todavía no hay partidas.'));
+      for (const g of games) {
+        const d = new Date(g.played_at), row = el('div', 'display:flex;align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--dim);flex-wrap:wrap;');
+        row.appendChild(el('span', 'min-width:118px;', `${localDateStr(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`));
+        row.appendChild(el('span', 'min-width:20px;', g.my_color === 'B' ? '●' : '○'));
+        row.appendChild(el('span', 'min-width:56px;color:var(--text);', aiLevelLabel(g.ai_level)));
+        row.appendChild(el('span', 'min-width:28px;text-align:right;', (g.handicap > 0 ? '+' : '') + g.handicap));
+        row.appendChild(el('span', `min-width:56px;text-align:right;color:${g.score > 0 ? 'var(--ok-bright)' : 'var(--accent)'};`, (g.score > 0 ? '+' : '') + g.score));
+        row.appendChild(el('span', 'color:var(--dim2);', g.end_type === 'resign_me' ? 'abandono' : g.end_type === 'resign_ai' ? 'abandona la IA' : ''));
+        const tt = tcHistoryText(tcSgfSummary(g.sgf, g.my_color));   // RL4
+        const ts = el('span', `flex:1;color:${tt && /⏰/.test(tt.short) ? 'var(--accent)' : 'var(--dim2)'};`, tt ? tt.short : '');
+        if (tt) ts.title = tt.long;
+        row.appendChild(ts);
+        const an = el('span', 'min-width:14px;text-align:center;color:var(--ok-bright);'); an.dataset.anUuid = g.uuid;   // PA6
+        row.appendChild(an);
+        const vw = el('button', null, '👁'); vw.className = 'chap-btn'; vw.title = 'Revisar la partida en el visor de Games';
+        vw.addEventListener('click', () => aiReviewGame(g.uuid));
+        row.appendChild(vw);
+        const dl = el('button', null, '⬇ SGF'); dl.className = 'chap-btn'; dl.addEventListener('click', () => aiDownloadSgf(g.uuid));
+        const rm = el('button', null, '🗑'); rm.className = 'chap-btn'; rm.title = 'Borrar del histórico';
+        rm.addEventListener('click', () => {
+          if (!confirm(`¿Borrar la partida del ${localDateStr(d)} contra ${aiLevelLabel(g.ai_level)}? Deja de contar en las estadísticas.`)) return;
+          localAiGameDelete(g.uuid); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderAiStats();
+        });
+        row.appendChild(dl); row.appendChild(rm);
+        body.appendChild(row);
+      }
+      body.scrollTop = scroll;
+      aiStatsPaintStatus();   // PA6: con lo último consultado (se refresca aparte)
     }
