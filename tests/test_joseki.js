@@ -320,6 +320,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
     check('UI: sonido de piedra al jugar', sounds.filter(s => s === 'stone').length === 2, sounds.join(','));
     play('qf', 'pb', 'qc', 'kc');
     check('UI: final de línea → borde verde + sonido right + texto', els['board-wrap'].classList.contains('board-ok') && sounds[sounds.length - 1] === 'right' && /End of line/.test(hint()), hint());
+    check('UI: la jugada que cierra la línea suena a piedra y luego right (como en problemas)', sounds.slice(-2).join(',') === 'stone,right' && sounds.filter(s => s === 'stone').length === 6, sounds.join(','));
     check('UI: ruta de nombres en la cabecera', /Low Enclosure/.test(hint()), hint());
     check('UI: en kc, fantasmas ¿y si? en R18 (W y B comparten punto → uno) y R12', ghosts().length === 2 && labels().every(l => l.text === '?'));
     click('qb');
@@ -350,13 +351,17 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
     play('pd', 'nc', 'pf', 'pb', 'qc', 'kc');
     const passChip = els['js-choices'].children.find(c => /Pass/.test(c.textContent));
     check('UI: el pase malo aparece como chip ✕', !!passChip && /✕/.test(passChip.textContent), passChip && passChip.textContent);
+    const nBeforePass = sounds.length;
     passChip.listeners.click();
     check('UI: elegir una jugada mala → borde rojo + sonido wrong', els['board-wrap'].classList.contains('board-bad') && sounds[sounds.length - 1] === 'wrong');
+    check('UI: un pase malo solo suena wrong (no hay piedra)', sounds.slice(nBeforePass).join(',') === 'wrong', sounds.slice(nBeforePass).join(','));
     check('UI: un pase no pone piedra ni marca de último movimiento', !board.objs.some(o => o.type === 'CR'));
     A.jsRestart();
     play('pd', 'nc', 'qf', 'pb', 'qc', 'kc', 'qb');
     els['js-pop'].children.find(c => /\(B\)/.test(c.textContent)).listeners.click();   // R18 compartido: elegir la de B
+    const nBeforeOc = sounds.length;
     click('oc');
+    check('UI: una piedra mala (W oc, BM) suena a piedra y luego wrong', els['board-wrap'].classList.contains('board-bad') && sounds.slice(nBeforeOc).join(',') === 'stone,wrong', sounds.slice(nBeforeOc).join(','));
     check('UI: las marcas TR del nodo se dibujan (W oc → TR en pb)', board.objs.some(o => o.type === 'TRh' && o.x === 15 && o.y === 1));
     const before = board.objs.filter(o => !o.type).length;
     A.jsRotate();

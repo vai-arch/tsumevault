@@ -7588,9 +7588,11 @@
       // Señal (J-34)
       const bw = document.getElementById('board-wrap');
       bw.classList.remove('board-ok', 'board-bad', 'board-choice');
+      // Igual que en problemas: toda piedra jugada suena a piedra/captura y, si
+      // cierra la línea o es mala, suena además right/wrong encima.
+      if (signal && signal.moved) playStoneSound(lastCaptured);
       if (signal && signal.bad) { bw.classList.add('board-bad'); playSound('wrong'); }
       else if (signal && signal.end) { bw.classList.add('board-ok'); playSound('right'); }
-      else if (signal && signal.moved) playStoneSound(lastCaptured);
       // Cabecera: fichero + ruta de nombres + estado
       const parts = [jsData.file];
       const names = jsNamePath(jsStack);
