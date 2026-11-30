@@ -238,7 +238,16 @@ async function toggleShow(id, btn) {
 }
 
 // ── Filtros: persistencia ──
+// Enlace desde un capítulo de Collections: ?type=…&col=… fija tipo y curso para esta visita,
+// deja vacíos los demás filtros y NO sobrescribe los filtros guardados.
+function urlFilters(search) {
+  const q = new URLSearchParams(search || '');
+  if (!q.has('col')) return null;
+  return {type: q.get('type') || '', col: q.get('col') || '', name: '', diff: '', studied: ''};
+}
+const URL_FILTERS = urlFilters(location.search);
 function saveFilters() {
+  if (URL_FILTERS) return;
   const state = {
     type: document.getElementById('sel-type').value,
     col: document.getElementById('sel-col').value,
@@ -274,7 +283,7 @@ async function loadData() {
   const data = await res.json();
   allRows = data.rows.filter(Boolean);
   refreshOptions();                       // listas completas
-  const saved = loadSavedFilters();
+  const saved = URL_FILTERS || loadSavedFilters();
   for (const k in SEL) {
     const el = document.getElementById(SEL[k]);
     if (saved[{t:'type',c:'col',n:'name',d:'diff',st:'studied'}[k]] !== undefined &&
