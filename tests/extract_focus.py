@@ -10,7 +10,7 @@ import sys as _sys; _sys.path.insert(0, _HERE)
 from page_source import page_source   # AR3a: la página tal como era (con board_core.js y ai_pure.js dentro)
 _html = page_source(_ROOT)
 src = max(re.findall(r"<script>(.*?)</script>", _html, re.S), key=len)
-lines = src.split("\r\n")
+lines = src.replace("\r\n", "\n").split("\n")   # vale con LF (repo) y con CRLF (checkout de Windows)
 def find_line(startswith, from_line=0):
     for i in range(from_line, len(lines)):
         if lines[i].strip().startswith(startswith):
