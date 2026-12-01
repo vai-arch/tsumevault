@@ -63,7 +63,7 @@ function playStoneSound(captured) {
 }
 // WGo.Game.play devuelve el array de piedras capturadas si la jugada es legal (código numérico si no).
 function capturedAny(r) { return Array.isArray(r) && r.length > 0; }
-// Piedras capturadas por cada bando, en una casilla al final de la barra bajo el tablero (#board-hint).
+// Piedras capturadas por cada bando, en una casilla al principio (izquierda) de la barra bajo el tablero (#board-hint).
 // Componente compartido de Play y del visor de partidas (Games, análisis y archivo). La casilla se crea
 // la primera vez, junto a #board-hint en una fila flexible: el texto de la barra no se toca.
 function capsEl() {
@@ -81,7 +81,7 @@ function capsEl() {
   el.style.cssText = 'display:none;align-items:center;gap:9px;padding:0 10px;height:28px;background:rgba(0,0,0,.6);font-family:var(--mono);font-size:11px;color:var(--text);white-space:nowrap';
   const one = (who, bg) => `<span title="Capturadas por ${who}" style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:${bg}"></span><span class="caps-n">0</span></span>`;
   el.innerHTML = one('negras', 'radial-gradient(circle at 35% 35%,#77736a,#0a0908 70%)') + one('blancas', 'radial-gradient(circle at 35% 35%,#fff,#cdc6b4 75%)');
-  row.appendChild(el);
+  row.insertBefore(el, hint);
   return el;
 }
 // game: WGo.Game en la posición que se ve (getCaptureCount = piedras que ha capturado ese color jugando)

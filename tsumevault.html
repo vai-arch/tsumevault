@@ -450,6 +450,10 @@
 
     /* RL2: la barra es el reloj en las partidas con reloj (tocarla = pulsarlo) */
     #board-hint.clk { cursor: pointer; font-size: 13px; font-weight: 600; user-select: none; -webkit-user-select: none; }
+    /* Barra-reloj en una sola línea: mi reloj siempre a la izquierda y el estado a la derecha (se corta con …) */
+    #board-hint.clk { justify-content: space-between; padding: 0 10px; white-space: nowrap; gap: 12px; }
+    #board-hint .clk-l { flex-shrink: 0; }
+    #board-hint .clk-r { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     #board-hint.clk-press { background: var(--gold); color: #1a1710; }
     #board-hint.clk-over { background: var(--accent); color: #fff; }
     /* PB1: esperando el tiempo mínimo para pensar: barra apagada (al terminar vuelve al color del jugador) */
@@ -7962,22 +7966,25 @@
     }
     function aiClockText(g) {
       if (!aiClockOn(g) || g.status !== 'playing') return null;
-      const mine = aiToPlay(g) === g.my_color, a = tcAt(g.tc, g.clk, mine ? aiTurnE(g) : 0);
-      const lbl = a.phase === 'byo' ? 'byoyomi ' + tcLabel(a) : a.phase === 'over' ? tcLabel(a) + ' fuera de tiempo' : tcLabel(a);
-      const dot = g.my_color === 'B' ? '●' : '○';
-      if (!mine) return { txt: (aiBusy ? 'La IA está pensando…' : 'Turno de la IA') + ` · ⏱ ${lbl}`, cls: 'clk' };
-      if (g.paused) return { txt: `⏸ En pausa · ⏱ ${lbl}`, cls: 'clk' };
+      // Una sola línea que cambia poco entre turnos: mi reloj siempre a la izquierda (clock) y el estado
+      // a la derecha (status). Fuera de tiempo basta la barra roja con el reloj en negativo.
+      const mine = aiToPlay(g) === g.my_color, a = tcAt(g.tc, g.clk, mine ? aiTurnE(g) : 0), over = a.phase === 'over';
+      const clock = `${g.my_color === 'B' ? '●' : '○'} ${tcLabel(a)}`;
+      if (!mine) return { clock, status: aiBusy ? 'IA pensando' : 'Turno de la IA', cls: 'clk' + (over ? ' clk-over' : '') };
+      if (g.paused) return { clock, status: '⏸ Pausa', cls: 'clk' + (over ? ' clk-over' : '') };
       if (aiEstShown(g)) return null;
-      const cls = 'clk ' + (a.phase === 'over' ? 'clk-over' : g.pending ? 'clk-press' : g.my_color === 'B' ? 'board-hint-black' : 'board-hint-white');
+      const cls = 'clk ' + (over ? 'clk-over' : g.pending ? 'clk-press' : g.my_color === 'B' ? 'board-hint-black' : 'board-hint-white');
       const lastMv = g.moves[g.moves.length - 1], aiPassed = lastMv && lastMv[1] === 'pass' && lastMv[0] !== g.my_color;
       const wait = aiThinkMs(g);   // PA3
-      return { txt: `${dot} ${lbl} · ` + (g.pending ? (g.pending === 'pass' ? 'pasas — pulsa el reloj' : 'pulsa el reloj') : wait ? `⏳ piensa ${Math.ceil(wait / 1000)} s` : 'te toca') + (aiPassed ? ' · la IA ha pasado' : ''),
-        cls: wait && !g.pending && a.phase !== 'over' ? 'clk think-wait' : cls };   // PB1: apagada mientras espera
+      return { clock, status: (aiPassed ? 'IA pasa · ' : '') + (g.pending ? (g.pending === 'pass' ? 'pasas · pulsa el reloj' : 'pulsa el reloj') : wait ? `⏳ piensa ${Math.ceil(wait / 1000)} s` : 'te toca'),
+        cls: wait && !g.pending && !over ? 'clk think-wait' : cls };   // PB1: apagada mientras espera
     }
     function aiRenderHint() {
       const hint = document.getElementById('board-hint'), c = aiClockText(aiGame);
       if (!hint || !c || aiError) return false;
-      hint.textContent = c.txt; hint.className = c.cls;
+      const sp = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };
+      const r = sp('clk-r', c.status); r.title = c.status;   // por si el estado no cabe entero
+      hint.textContent = ''; hint.append(sp('clk-l', c.clock), r); hint.className = c.cls;
       return true;
     }
     function aiClockDesc(tc) {
