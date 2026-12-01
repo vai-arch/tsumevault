@@ -62,3 +62,16 @@
     function jsGhostsVisible(opts, showAll) {
       return !!showAll || opts.filter(o => !o.ctx).length >= 2;
     }
+
+// ── function jsNumbers( ──
+    function jsNumbers(stack, onBoard) {
+      const last = new Map();
+      let n = 0;
+      for (const node of stack) {
+        if (node.ctx) continue;
+        n++;
+        if (node.m === 'pass') continue;
+        last.set(node.m, { m: node.m, c: node.c, n });
+      }
+      return [...last.values()].filter(o => onBoard(o.m, o.c));
+    }

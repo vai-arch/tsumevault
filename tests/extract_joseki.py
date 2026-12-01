@@ -36,7 +36,8 @@ def grab(marker):
     i = find_line(marker); block, _ = extract_block(i)
     chunks.append(f"// ── {marker} ──\n" + block)
 for m in ("function jsXform(", "function jsXformInv(", "function jsMarkInfo(", "function jsOptions(",
-          "function jsIsEndpoint(", "function jsSignal(", "function jsNamePath(", "function jsGhostsVisible("):
+          "function jsIsEndpoint(", "function jsSignal(", "function jsNamePath(", "function jsGhostsVisible(",
+          "function jsNumbers("):
     grab(m)
 bundle = "\n\n".join(chunks)
 io.open(os.path.join(_HERE, "joseki_bundle.js"), "w", encoding="utf-8", newline="").write(bundle)

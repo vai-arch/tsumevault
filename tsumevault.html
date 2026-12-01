@@ -1872,6 +1872,7 @@
           <label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-family:var(--mono);font-size:9px;color:var(--dim);" title="Show ghosts even when there is a single continuation">
             <input type="checkbox" id="js-allghosts" checked style="accent-color:var(--gold);cursor:pointer;"> all ghosts
           </label>
+          <button class="ctrl-btn gm-ico" id="js-btn-nums" title="Números de jugada: muestra sobre las piedras de la rama el orden en que se jugaron" aria-label="Números" aria-pressed="false">🔢</button>
           <span id="js-choices" style="display:flex;gap:6px;flex-wrap:wrap;"></span>
         </div>
         <!-- IA3: controles de la partida contra la IA -->
@@ -7532,6 +7533,21 @@
     function jsGhostsVisible(opts, showAll) {
       return !!showAll || opts.filter(o => !o.ctx).length >= 2;
     }
+    // JN: números de jugada de una rama (nodos desde la raíz). Cuentan las
+    // jugadas y los pases (también el implícito); los contextos no. Por punto
+    // vale la última jugada, y solo si su piedra sigue en el tablero:
+    // onBoard(m, c) dice si en m (coordenadas del fichero) hay piedra de color c.
+    function jsNumbers(stack, onBoard) {
+      const last = new Map();
+      let n = 0;
+      for (const node of stack) {
+        if (node.ctx) continue;
+        n++;
+        if (node.m === 'pass') continue;
+        last.set(node.m, { m: node.m, c: node.c, n });
+      }
+      return [...last.values()].filter(o => onBoard(o.m, o.c));
+    }
 
     // ── J3: UI ──
     let jsActive = false;       // true con la pestaña Josekis activa (análogo a gmActive)
@@ -7543,8 +7559,18 @@
     let jsShowWhatif = true;    // mostrar ramas ¿y si?
     let jsShowAll = true;       // J3.1: fantasmas también con una sola continuación
     let jsNotice = '';          // aviso de un solo render (p. ej. tenuki implícito)
+    let jsShowNums = false;     // JN: números de jugada en la rama desplegada
 
     function jsNode() { return jsStack.length ? jsStack[jsStack.length - 1] : jsData.root; }
+    // JN: componente único de números (visor y pista de la práctica): list = [{m, n}]
+    // en coordenadas del fichero, t = orientación; stoneAt(x, y) en coordenadas de
+    // pantalla (1 negra, -1 blanca, 0 vacío) para elegir el color del texto.
+    function jsDrawNumbers(list, t, stoneAt) {
+      for (const o of list) {
+        const p = jsXy(jsXform(o.m, t)), sc = stoneAt(p.x, p.y);
+        wgoBoard.addObject({ x: p.x, y: p.y, type: WGo.Board.drawHandlers['LB'], text: String(o.n), c: sc === 1 ? 'white' : sc === -1 ? 'black' : '#333', _num: true });
+      }
+    }
     // J3.1: preferencias de los checks, por navegador (localStorage protegido)
     function jsPrefGet(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch (e) { return d; } }
     function jsPrefSet(k, v) { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { } }
@@ -7623,8 +7649,9 @@
         else if (v === WGo.W) wgoBoard.addObject({ x, y, c: -1 });
       }
       const stoneAt = (x, y) => { const v = pos.get(x, y); return v === WGo.B ? 1 : v === WGo.W ? -1 : 0; };
-      // Último movimiento (como en Games)
-      if (jsStack.length && node.m !== 'pass' && !node.ctx) { const p = jsXy(jsXform(node.m, jsSym)); wgoBoard.addObject({ x: p.x, y: p.y, type: 'CR' }); }
+      // Último movimiento (como en Games); con los números activos, el número ya lo dice
+      if (jsShowNums) jsDrawNumbers(jsNumbers(jsStack, (m, c) => { const p = jsXy(jsXform(m, jsSym)); return stoneAt(p.x, p.y) === (c === 'B' ? 1 : -1); }), jsSym, stoneAt);
+      else if (jsStack.length && node.m !== 'pass' && !node.ctx) { const p = jsXy(jsXform(node.m, jsSym)); wgoBoard.addObject({ x: p.x, y: p.y, type: 'CR' }); }
       // Marcas del nodo (J-76), rotadas con el tablero. J3.2: LB = [[coord, texto], ...]
       const labelled = new Set();
       for (const [t, list] of Object.entries(node.marks || {})) {
@@ -7773,6 +7800,9 @@
 
     function jsUpdateControls() {
       document.getElementById('js-btn-back').disabled = !jsStack.length;
+      const nb = document.getElementById('js-btn-nums');
+      nb.classList[jsShowNums ? 'add' : 'remove']('active');
+      nb.setAttribute('aria-pressed', jsShowNums ? 'true' : 'false');
     }
 
     function jsInitControls() {
@@ -7786,6 +7816,9 @@
       document.getElementById('js-whatif').checked = jsShowWhatif;
       document.getElementById('js-allghosts').checked = jsShowAll;
       document.getElementById('js-allghosts').addEventListener('change', e => { jsShowAll = e.target.checked; jsPrefSet('joseki_show_all', jsShowAll); if (jsData) jsRender(null); });
+      // JN: números de jugada (recordado como los checks)
+      jsShowNums = jsPrefGet('joseki_show_nums', false);
+      document.getElementById('js-btn-nums').addEventListener('click', () => { jsShowNums = !jsShowNums; jsPrefSet('joseki_show_nums', jsShowNums); if (jsData) jsRender(null); else jsUpdateControls(); });
       // Cierre del menú flotante: pulsar fuera (pointerdown: el clic que lo abre ya pasó) o Escape
       document.addEventListener('pointerdown', e => { const pop = document.getElementById('js-pop'); if (pop && pop.style.display !== 'none' && !pop.contains(e.target)) jsClosePop(); });
       document.addEventListener('keydown', e => { if (e.code === 'Escape') jsClosePop(); });

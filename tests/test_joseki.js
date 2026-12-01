@@ -28,7 +28,7 @@ function check(name, cond, extra = '') {
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(T('joseki_bundle.js'), 'utf8'), ctx);
-const { jsXform, jsXformInv, jsMarkInfo, jsOptions, jsIsEndpoint, jsSignal, jsNamePath, jsGhostsVisible } = ctx;
+const { jsXform, jsXformInv, jsMarkInfo, jsOptions, jsIsEndpoint, jsSignal, jsNamePath, jsGhostsVisible, jsNumbers } = ctx;
 const J = JSON.parse(fs.readFileSync(T('test_joseki_fixture.json'), 'utf8'));
 const JC = JSON.parse(fs.readFileSync(T('test_joseki_fixture_ctx.json'), 'utf8'));   // J3.2
 
@@ -70,6 +70,20 @@ check('símbolo: dudosa ▲', jsMarkInfo({ q: 'doubtful' }).sym === '▲');
 check('símbolo: mala ✕', jsMarkInfo({ q: 'bad' }).sym === '✕');
 check('símbolo: ¿y si? ? (prioridad sobre la calidad)', jsMarkInfo({ it: true, q: 'bad' }).sym === '?');
 check('símbolo: un pase implícito no se marca como ¿y si?', jsMarkInfo({ it: true, implicit: true }).kind === 'good');
+
+// JN: números de jugada (puras)
+{
+  const B = m => ({ m, c: 'B' }), W = m => ({ m, c: 'W' });
+  const fmt = l => l.map(o => `${o.m}=${o.n}`).sort().join(',');
+  const yes = () => true;
+  check('JN: tres jugadas en el tablero → 1, 2, 3 en su punto', fmt(jsNumbers([B('pd'), W('nc'), B('qf')], yes)) === 'nc=2,pd=1,qf=3', fmt(jsNumbers([B('pd'), W('nc'), B('qf')], yes)));
+  check('JN: un pase cuenta como jugada pero no lleva número', fmt(jsNumbers([B('pd'), W('pass'), B('qf')], yes)) === 'pd=1,qf=3');
+  check('JN: un contexto no cuenta', fmt(jsNumbers([B('pd'), { ctx: { B: ['mc'] } }, W('nc')], yes)) === 'nc=2,pd=1');
+  check('JN: una piedra que ya no está (capturada) no lleva número', fmt(jsNumbers([B('pd'), W('nc'), B('qf')], m => m !== 'nc')) === 'pd=1,qf=3');
+  check('JN: onBoard recibe el color de la jugada', fmt(jsNumbers([B('pd'), W('nc')], (m, c) => c === 'W')) === 'nc=2');
+  check('JN: si se juega dos veces en el punto vale la última', fmt(jsNumbers([B('pd'), W('qc'), B('qd'), W('qc')], yes)) === 'pd=1,qc=4,qd=3');
+  check('JN: rama vacía → sin números', jsNumbers([], yes).length === 0);
+}
 
 // Opciones sobre el fichero real
 check('raíz: una opción, B pd buena', JSON.stringify(opts(J.root)) === JSON.stringify(['Bpd●']), opts(J.root).join(','));
@@ -248,6 +262,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
         contains(t) { return t === this || this.children.includes(t); },
         offsetWidth: 150, offsetHeight: 70,
         addEventListener(t, f) { this.listeners[t] = f; },
+        attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); },
         get textContent() { return this._text + this.children.map(c => c.textContent || '').join(''); },
         set textContent(v) { this._text = String(v); this.children = []; },
         set innerHTML(v) { this._text = ''; this.children = []; },
@@ -454,6 +469,31 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
     A.setWhatif(true);
     click('mc');
     check('J3.2 UI: pulsar el tablero nunca elige el contexto', A.stack.length === 2);
+
+    // ── JN: números de jugada en el visor ──
+    const nums = () => board.objs.filter(o => o._num);
+    const nb = els['js-btn-nums'];
+    A.jsRender(null);
+    check('JN UI: por defecto sin números y con la marca de último movimiento', !nb.classList.contains('active') && nums().length === 0 && board.objs.some(o => o.type === 'CR'));
+    nb.listeners.click();
+    const q1 = nums().find(o => o.x === 15 && o.y === 3), q2 = nums().find(o => o.x === 16 && o.y === 2);
+    check('JN UI: al pulsar 🔢 aparecen 1 en Q16 (texto blanco) y 2 en R17 (texto negro)', nums().length === 2 && q1 && q1.text === "1" && q1.c === "white" && q2 && q2.text === "2" && q2.c === "black", JSON.stringify(nums()));
+    check('JN UI: con números no se dibuja la marca de último movimiento', !board.objs.some(o => o.type === 'CR'));
+    check('JN UI: el botón queda activo y se recuerda', nb.classList.contains('active') && nb.attrs['aria-pressed'] === 'true' && lsStore.get('joseki_show_nums') === '1');
+    A.jsRotate();
+    const r1 = nums().find(o => o.text === '1');
+    check('JN UI: los números giran con el tablero', r1 && r1.x === 18 - 15 && r1.y === 3, JSON.stringify(r1));
+    while (A.sym !== 0) A.jsRotate();
+    els['js-choices'].children.find(c => /Context/.test(c.textContent)).listeners.click();
+    check('JN UI: el contexto no recibe número (siguen 1 y 2)', nums().map(o => o.text).sort().join(',') === '1,2', nums().map(o => o.text).join(','));
+    click('qd');
+    check('JN UI: la jugada tras el contexto es la 3', nums().some(o => o.text === '3' && o.x === 16 && o.y === 3), JSON.stringify(nums()));
+    nb.listeners.click();
+    check('JN UI: al volver a pulsar se quitan y vuelve la marca', nums().length === 0 && board.objs.some(o => o.type === 'CR') && lsStore.get('joseki_show_nums') === '0' && !nb.classList.contains('active'));
+    lsStore.set('joseki_show_nums', '1');
+    A.jsInitControls(); A.jsRender(null);
+    check('JN UI: al iniciar se aplica la preferencia guardada', nums().length === 3 && nb.classList.contains('active'));
+    nb.listeners.click();
   }
 
   console.log(`\nRESULTADO JOSEKI: ${fails.length ? `${fails.length} FALLOS: ${fails.join(' | ')}` : 'TODO OK'} (${n} checks)`);

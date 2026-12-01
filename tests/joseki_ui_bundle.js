@@ -67,6 +67,21 @@
     function jsGhostsVisible(opts, showAll) {
       return !!showAll || opts.filter(o => !o.ctx).length >= 2;
     }
+    // JN: números de jugada de una rama (nodos desde la raíz). Cuentan las
+    // jugadas y los pases (también el implícito); los contextos no. Por punto
+    // vale la última jugada, y solo si su piedra sigue en el tablero:
+    // onBoard(m, c) dice si en m (coordenadas del fichero) hay piedra de color c.
+    function jsNumbers(stack, onBoard) {
+      const last = new Map();
+      let n = 0;
+      for (const node of stack) {
+        if (node.ctx) continue;
+        n++;
+        if (node.m === 'pass') continue;
+        last.set(node.m, { m: node.m, c: node.c, n });
+      }
+      return [...last.values()].filter(o => onBoard(o.m, o.c));
+    }
 
     // ── J3: UI ──
     let jsActive = false;       // true con la pestaña Josekis activa (análogo a gmActive)
@@ -78,8 +93,18 @@
     let jsShowWhatif = true;    // mostrar ramas ¿y si?
     let jsShowAll = true;       // J3.1: fantasmas también con una sola continuación
     let jsNotice = '';          // aviso de un solo render (p. ej. tenuki implícito)
+    let jsShowNums = false;     // JN: números de jugada en la rama desplegada
 
     function jsNode() { return jsStack.length ? jsStack[jsStack.length - 1] : jsData.root; }
+    // JN: componente único de números (visor y pista de la práctica): list = [{m, n}]
+    // en coordenadas del fichero, t = orientación; stoneAt(x, y) en coordenadas de
+    // pantalla (1 negra, -1 blanca, 0 vacío) para elegir el color del texto.
+    function jsDrawNumbers(list, t, stoneAt) {
+      for (const o of list) {
+        const p = jsXy(jsXform(o.m, t)), sc = stoneAt(p.x, p.y);
+        wgoBoard.addObject({ x: p.x, y: p.y, type: WGo.Board.drawHandlers['LB'], text: String(o.n), c: sc === 1 ? 'white' : sc === -1 ? 'black' : '#333', _num: true });
+      }
+    }
     // J3.1: preferencias de los checks, por navegador (localStorage protegido)
     function jsPrefGet(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch (e) { return d; } }
     function jsPrefSet(k, v) { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { } }
@@ -158,8 +183,9 @@
         else if (v === WGo.W) wgoBoard.addObject({ x, y, c: -1 });
       }
       const stoneAt = (x, y) => { const v = pos.get(x, y); return v === WGo.B ? 1 : v === WGo.W ? -1 : 0; };
-      // Último movimiento (como en Games)
-      if (jsStack.length && node.m !== 'pass' && !node.ctx) { const p = jsXy(jsXform(node.m, jsSym)); wgoBoard.addObject({ x: p.x, y: p.y, type: 'CR' }); }
+      // Último movimiento (como en Games); con los números activos, el número ya lo dice
+      if (jsShowNums) jsDrawNumbers(jsNumbers(jsStack, (m, c) => { const p = jsXy(jsXform(m, jsSym)); return stoneAt(p.x, p.y) === (c === 'B' ? 1 : -1); }), jsSym, stoneAt);
+      else if (jsStack.length && node.m !== 'pass' && !node.ctx) { const p = jsXy(jsXform(node.m, jsSym)); wgoBoard.addObject({ x: p.x, y: p.y, type: 'CR' }); }
       // Marcas del nodo (J-76), rotadas con el tablero. J3.2: LB = [[coord, texto], ...]
       const labelled = new Set();
       for (const [t, list] of Object.entries(node.marks || {})) {
@@ -308,6 +334,9 @@
 
     function jsUpdateControls() {
       document.getElementById('js-btn-back').disabled = !jsStack.length;
+      const nb = document.getElementById('js-btn-nums');
+      nb.classList[jsShowNums ? 'add' : 'remove']('active');
+      nb.setAttribute('aria-pressed', jsShowNums ? 'true' : 'false');
     }
 
     function jsInitControls() {
@@ -321,6 +350,9 @@
       document.getElementById('js-whatif').checked = jsShowWhatif;
       document.getElementById('js-allghosts').checked = jsShowAll;
       document.getElementById('js-allghosts').addEventListener('change', e => { jsShowAll = e.target.checked; jsPrefSet('joseki_show_all', jsShowAll); if (jsData) jsRender(null); });
+      // JN: números de jugada (recordado como los checks)
+      jsShowNums = jsPrefGet('joseki_show_nums', false);
+      document.getElementById('js-btn-nums').addEventListener('click', () => { jsShowNums = !jsShowNums; jsPrefSet('joseki_show_nums', jsShowNums); if (jsData) jsRender(null); else jsUpdateControls(); });
       // Cierre del menú flotante: pulsar fuera (pointerdown: el clic que lo abre ya pasó) o Escape
       document.addEventListener('pointerdown', e => { const pop = document.getElementById('js-pop'); if (pop && pop.style.display !== 'none' && !pop.contains(e.target)) jsClosePop(); });
       document.addEventListener('keydown', e => { if (e.code === 'Escape') jsClosePop(); });
@@ -360,6 +392,7 @@
     function aiLevelName(level, labels) {
       const s = String(level || '');
       if (labels && Object.prototype.hasOwnProperty.call(labels, s) && labels[s]) return String(labels[s]);
+      if (aiIsHumanLevel(s)) return 'Humano';
       if (aiIsExtraLevel(s)) return s.replace(':', ' ');
       const lv = s.split(':').pop();
       if (lv === 'max') return 'Máximo';
@@ -376,7 +409,18 @@
     // 'motor:nivel' que no sea de KataGo. Un solo nivel cada uno; no cuentan para superar niveles.
     function aiIsExtraLevel(level) {
       const s = String(level || '');
-      return /^[a-z0-9]+:[a-z0-9_]+$/.test(s) && !s.startsWith('katago:');
+      return /^[a-z0-9]+:[a-z0-9_]+$/.test(s) && !s.startsWith('katago:') && !aiIsHumanLevel(s);
+    }
+    // Partida contra otro humano en el mismo tablero: no es un motor, no cuenta en las estadísticas.
+    // Se guarda como si el jugador llevara negras: score con signo desde negras, resign_me = abandonan
+    // negras, resign_ai = abandonan blancas (así RE[] del SGF y el servidor no cambian).
+    const AI_HUMAN_LEVEL = 'human:local';
+    function aiIsHumanLevel(level) { return String(level || '').startsWith('human:'); }
+    function aiHumanResultText(endType, score) {
+      if (endType === 'resign_me') return 'Blancas ganan por abandono';
+      if (endType === 'resign_ai') return 'Negras ganan por abandono';
+      const s = String(Math.abs(score)).replace('.', ',');
+      return score > 0 ? `Negras ganan por ${s}` : score < 0 ? `Blancas ganan por ${s}` : 'Empate';
     }
     // Filas extra de la rejilla: los motores que publica el servidor (en su orden) y después,
     // ordenados, los que solo aparecen en partidas guardadas (motor ya retirado o sin conexión).
@@ -453,7 +497,7 @@
       let s = `(;GM[1]FF[4]CA[UTF-8]AP[TsumeVault]SZ[19]KM[${game.komi}]RU[${game.rules === 'chinese' ? 'Chinese' : 'Japanese'}]`;
       if (game.hc_stones.length) s += `HA[${game.hc_stones.length}]AB` + game.hc_stones.map(v => `[${aiSgfCoord(v)}]`).join('');
       s += `DT[${aiSgfText(date)}]PB[${aiSgfText(pb)}]PW[${aiSgfText(pw)}]RE[${aiResultString(endType, score, game.my_color)}]`;
-      const tc = game.tc && game.tc.type === 'byoyomi' ? game.tc : null;   // RL1: sistema de tiempo y tiempos por jugada
+      const tc = game.tc && game.tc.type !== 'none' ? game.tc : null;   // RL1: sistema de tiempo y tiempos por jugada
       if (tc) s += `TM[${tc.main}]OT[${tcSgfOT(tc)}]`;
       game.moves.forEach(([c, v], i) => {
         s += `;${c}[${v === 'pass' ? '' : aiSgfCoord(v)}]`;
@@ -491,25 +535,27 @@
     // Casilla sin jugar "dada por superada": hay una más difícil de la misma fila en verde
     // (más difícil = recibir menos / dar más = h menor).
     function aiCellImplied(cells, i, h) { for (let x = -9; x < h; x++) if (aiCellGreen(cells, i, x)) return true; return false; }
-    // Filas de KataGo que se ocultan en la rejilla por no interesar: las que ya se ganan dando 9
-    // (casilla −9 en verde) y las que están a más de 3 rangos por encima del rango más fuerte con
-    // alguna casilla en verde, si no tienen partidas. Nunca el nivel objetivo t ni las de keep
-    // (las de borde dorado). Los motores extra no son filas de rango: no entran aquí.
+    // Filas que se ocultan en la rejilla por no interesar: las que ya se ganan dando 9 (casilla −9 en
+    // verde), también las doradas (TVREQ-43: ganar dando 9 ya supera su handicap) y las de motores extra
+    // ('motor:nivel'); y las de KataGo a más de 3 rangos por encima del rango más fuerte con alguna casilla
+    // en verde, si no tienen partidas, salvo las de keep (las de borde dorado). Nunca el nivel objetivo t.
+    // Devuelve índices de rango y, para los motores extra, su nivel.
     function aiHiddenRows(cells, t, keep) {
       let best = -1;
-      const played = new Set();
+      const played = new Set(), extra = [];
       for (const k of Object.keys(cells)) {
         const r = k.slice(0, k.lastIndexOf('|'));
-        if (!/^\d+$/.test(r)) continue;
+        if (!/^\d+$/.test(r)) { if (!extra.includes(r)) extra.push(r); continue; }
         const i = Number(r);
         played.add(i);
         if (cells[k].avg > 0 && i > best) best = i;
       }
       const out = [];
       for (let i = 0; i <= 28; i++) {
-        if (i === t || (keep && keep.has(i))) continue;
-        if (aiCellGreen(cells, i, -9) || (best >= 0 && i > best + 3 && !played.has(i))) out.push(i);
+        if (i === t) continue;
+        if (aiCellGreen(cells, i, -9) || (!(keep && keep.has(i)) && best >= 0 && i > best + 3 && !played.has(i))) out.push(i);
       }
+      for (const lv of extra.sort()) if (aiCellGreen(cells, lv, -9)) out.push(lv);
       return out;
     }
     // Handicap que corresponde contra el rival i para superar el nivel objetivo t (+ recibo).
@@ -584,6 +630,18 @@
         const sign = moves[i][0] === 'B' ? -1 : 1;
         const loss = Math.round((sign * whiteLeads[i] - sign * whiteLeads[i + 1]) * 10) / 10;
         if (loss >= minLoss) out.push({ i: i + 1, color: moves[i][0], loss });
+      }
+      return out;
+    }
+    // Errores repetidos en el mismo punto: un error es "repetido" si la jugada anterior del mismo
+    // color (dos antes) también fue error y KataGo sugería el mismo punto en las dos (en cadena; cada
+    // color por separado; un pase no es un punto). mistakes: salida de anMistakes; best: {nº: vértice}
+    // con las sugerencias conocidas. Devuelve Map nº del error repetido -> nº del error anterior.
+    function anRepeatedMistakes(mistakes, best) {
+      const isErr = new Set(mistakes.map(m => m.i)), out = new Map();
+      for (const m of mistakes) {
+        const p = m.i - 2, b = best && best[m.i];
+        if (p >= 1 && isErr.has(p) && b && b !== 'pass' && best[p] === b) out.set(m.i, p);
       }
       return out;
     }
@@ -704,21 +762,36 @@
       return { level: warn.length ? 'warn' : 'ok', warn, lines };
     }
     // RL1: reloj de entrenamiento (solo del jugador; WORKPLAN_IA.md, sección RL). Tiempos en ms.
-    // Sistema: {type:'none'} | {type:'byoyomi', main (s), periods, period (s)}. El tipo deja sitio
-    // a otros sistemas (canadiense) sin tocar el resto. Estado entre turnos: {mainMs, periods,
-    // overMs, expired}; dentro del turno todo se deriva de e = ms pensados en este turno (sin pausas).
-    const TC_LIMITS = { main: [0, 10800], periods: [1, 30], period: [1, 600] };
+    // Sistema: {type:'none'} | {type:'byoyomi', main (s), periods, period (s)}
+    //        | {type:'canadian', main (s), stones, block (s)}: tras el principal, bloques de `stones`
+    //          piedras en `block` s; el bloque sigue corriendo de un turno a otro y se renueva lleno
+    //          al jugar su última piedra.
+    // Estado entre turnos: byoyomi {mainMs, periods, overMs, expired}; canadiense {mainMs, stones,
+    // blockMs, overMs, expired}. Dentro del turno todo se deriva de e = ms pensados en este turno.
+    const TC_LIMITS = { main: [0, 10800], periods: [1, 30], period: [1, 600], stones: [1, 50], block: [60, 3600] };
     function tcNormalize(c) {
-      if (!c || c.type !== 'byoyomi') return { type: 'none' };
+      if (!c || (c.type !== 'byoyomi' && c.type !== 'canadian')) return { type: 'none' };
       const cl = (v, [lo, hi], def) => { const n = v == null || v === '' ? NaN : Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; };
+      if (c.type === 'canadian') return { type: 'canadian', main: cl(c.main, TC_LIMITS.main, 0), stones: cl(c.stones, TC_LIMITS.stones, 25), block: cl(c.block, TC_LIMITS.block, 600) };
       return { type: 'byoyomi', main: cl(c.main, TC_LIMITS.main, 0), periods: cl(c.periods, TC_LIMITS.periods, 5), period: cl(c.period, TC_LIMITS.period, 30) };
     }
     function tcStart(sys) {
+      if (sys && sys.type === 'canadian') return { mainMs: sys.main * 1000, stones: sys.stones, blockMs: sys.block * 1000, overMs: 0, expired: false };
       return sys && sys.type === 'byoyomi' ? { mainMs: sys.main * 1000, periods: sys.periods, overMs: 0, expired: false } : null;
     }
-    // Reloj tras pensar e ms en el turno que empezó en st. phase: 'main' | 'byo' | 'over'.
+    // Reloj tras pensar e ms en el turno que empezó en st. phase: 'main' | 'byo' | 'can' | 'over'.
     // En byoyomi un periodo se consume entero solo si se agota; al pulsar, el siguiente vuelve lleno.
+    // En canadiense: stones = piedras que faltan del bloque, blockMs = lo que queda del bloque;
+    // block / blockFull = tamaño del bloque (para la renovación al pulsar y el SGF).
     function tcAt(sys, st, e) {
+      if (sys.type === 'canadian') {
+        const N = sys.stones, F = sys.block * 1000, base = { block: N, blockFull: F };
+        if (st.expired) return Object.assign({ phase: 'over', mainMs: 0, stones: 0, blockMs: 0, overMs: st.overMs + e }, base);
+        if (e < st.mainMs) return Object.assign({ phase: 'main', mainMs: st.mainMs - e, stones: st.stones, blockMs: st.blockMs, overMs: 0 }, base);
+        const rest = e - st.mainMs;
+        if (rest < st.blockMs) return Object.assign({ phase: 'can', mainMs: 0, stones: st.stones, blockMs: st.blockMs - rest, overMs: 0 }, base);
+        return Object.assign({ phase: 'over', mainMs: 0, stones: st.stones, blockMs: 0, overMs: rest - st.blockMs }, base);
+      }
       const P = sys.period * 1000;
       if (st.expired) return { phase: 'over', mainMs: 0, periods: 0, periodMs: 0, overMs: st.overMs + e };
       if (e < st.mainMs) return { phase: 'main', mainMs: st.mainMs - e, periods: st.periods, periodMs: P, overMs: 0 };
@@ -730,13 +803,29 @@
     // reloj se queda en negativo y sigue acumulando (solo aviso: la partida no termina).
     function tcPress(sys, st, e) {
       const a = tcAt(sys, st, e);
+      if (sys.type === 'canadian') {   // una piedra menos; con la última, bloque nuevo lleno
+        if (a.phase === 'over') return { mainMs: 0, stones: 0, blockMs: 0, overMs: a.overMs, expired: true };
+        if (a.phase === 'main') return { mainMs: a.mainMs, stones: st.stones, blockMs: st.blockMs, overMs: 0, expired: false };
+        return a.stones > 1 ? { mainMs: 0, stones: a.stones - 1, blockMs: a.blockMs, overMs: 0, expired: false }
+          : { mainMs: 0, stones: a.block, blockMs: a.blockFull, overMs: 0, expired: false };
+      }
       if (a.phase === 'over') return { mainMs: 0, periods: 0, overMs: a.overMs, expired: true };
       return { mainMs: a.mainMs, periods: a.periods, overMs: 0, expired: false };
     }
     // Avisos del turno (instantes desde el inicio del turno): entrada en byoyomi, cuenta atrás de
     // cada periodo (desde min(9, periodo-1) hasta 1), periodo consumido (left = los que quedan)
     // y fin del último periodo. tcEvents devuelve los de (e0, e1], en orden.
+    // Canadiense: entrada en el bloque, "quedan N piedras" al empezar el turno si quedan 5 o menos
+    // (ya dentro del bloque), cuenta atrás de los últimos segundos del bloque y fin del bloque.
     function tcEventTimes(sys, st) {
+      if (sys && sys.type === 'canadian' && !st.expired) {
+        const out = [], end = st.mainMs + st.blockMs;
+        if (st.mainMs > 0) out.push({ t: st.mainMs, kind: 'can_start', stones: st.stones });
+        else if (st.stones <= 5) out.push({ t: 1, kind: 'stones_left', n: st.stones });
+        for (let n = Math.min(9, Math.ceil(st.blockMs / 1000) - 1); n >= 1; n--) out.push({ t: end - n * 1000, kind: 'count', n });
+        out.push({ t: end, kind: 'timeout' });
+        return out;
+      }
       if (!sys || sys.type !== 'byoyomi' || st.expired) return [];
       const P = sys.period * 1000, out = [], t0 = st.mainMs;
       if (t0 > 0) out.push({ t: t0, kind: 'byo_start', periods: st.periods });
@@ -754,14 +843,16 @@
     }
     function tcLabel(a) {
       if (a.phase === 'main') return tcFmt(a.mainMs);
+      if (a.phase === 'can') return `${tcFmt(a.blockMs)} (${a.stones})`;   // como IGS: tiempo del bloque (piedras que faltan)
       if (a.phase === 'byo') return `${a.periods} × ${tcFmt(a.periodMs)}`;
       return '−' + tcFmt(a.overMs, true);
     }
-    function tcSgfOT(sys) { return `${sys.periods}x${sys.period} byo-yomi`; }
+    function tcSgfOT(sys) { return sys.type === 'canadian' ? `${sys.stones}/${sys.block} Canadian` : `${sys.periods}x${sys.period} byo-yomi`; }
     // Propiedades SGF de una jugada mía: TT = segundos pensados (propiedad propia de TsumeVault,
     // se mide también sin reloj); TS[1] = me salté el tiempo mínimo de reflexión (propia también);
     // con reloj, BL/WL = tiempo restante (del periodo en byoyomi) y OB/OW = periodos restantes;
-    // OB[0] = me pasé del último periodo.
+    // en canadiense, BL/WL y OB/OW = tiempo y piedras del bloque tras pulsar (bloque nuevo lleno si
+    // era la última); OB[0] = me pasé del último periodo o del bloque.
     function tcMoveProps(color, rec) {
       const s1 = (ms) => String(Math.round(ms / 100) / 10);
       let s = `TT[${s1(rec.t)}]` + (rec.s ? 'TS[1]' : '');
@@ -769,6 +860,7 @@
       if (a) {
         if (a.phase === 'main') s += `${color}L[${s1(a.mainMs)}]`;
         else if (a.phase === 'byo') s += `${color}L[${s1(a.periodMs)}]O${color}[${a.periods}]`;
+        else if (a.phase === 'can') s += a.stones > 1 ? `${color}L[${s1(a.blockMs)}]O${color}[${a.stones - 1}]` : `${color}L[${s1(a.blockFull)}]O${color}[${a.block}]`;
         else s += `${color}L[0]O${color}[0]`;
       }
       return s;
@@ -800,9 +892,9 @@
       const sec = sm.avgMs / 1000, avg = sec < 60 ? `${sec < 10 ? sec.toFixed(1) : Math.round(sec)} s` : tcFmt(sm.avgMs);
       let short = `⏱ ${avg}/jug`, long = `Media pensada por jugada: ${avg} (${sm.timed} jugadas)`;
       if (sm.ot) {
-        const m = /^(\d+)x(\d+) byo-yomi$/.exec(sm.ot), main = sm.tm || 0;
-        const mainTxt = main % 60 ? `${main} s` : `${main / 60} min`;
-        long += ` · reloj ${m ? `${mainTxt} + ${m[1]} × ${m[2]} s` : sm.ot}`;
+        const m = /^(\d+)x(\d+) byo-yomi$/.exec(sm.ot), c = /^(\d+)\/(\d+) Canadian$/.exec(sm.ot), main = sm.tm || 0;
+        const dur = (s) => s % 60 ? `${s} s` : `${s / 60} min`;
+        long += ` · reloj ${m ? `${dur(main)} + ${m[1]} × ${m[2]} s` : c ? `${dur(main)} + ${c[1]} piedras / ${dur(+c[2])}` : sm.ot}`;
       }
       if (sm.byoMove != null) { short += ` · byo ${sm.byoMove}`; long += ` · entraste en byoyomi en la jugada ${sm.byoMove}`; }
       if (sm.timeoutMove != null) { short += ` · ⏰ ${sm.timeoutMove}`; long += ` · se te acabó el tiempo en la jugada ${sm.timeoutMove}`; }
@@ -819,12 +911,21 @@
         case 'count': return { key: String(ev.n), text: W[ev.n] || String(ev.n), vib: [60] };
         case 'period_used': return ev.left === 1 ? { key: 'ultimo_periodo', text: 'Último periodo', vib: [300, 100, 300] }
           : { key: 'quedan_' + ev.left, text: 'Quedan ' + ev.left, vib: [400] };
+        case 'can_start': return { key: 'canadiense', text: 'Byoyomi canadiense', vib: [300] };
+        case 'stones_left': return ev.n === 1 ? { key: 'piedras_1', text: 'Queda una piedra', vib: [300, 100, 300] }
+          : { key: 'piedras_' + ev.n, text: `Quedan ${ev.n} piedras`, vib: [400] };
         case 'timeout': return { key: 'fuera_de_tiempo', text: 'Fuera de tiempo', vib: [500, 150, 500, 150, 500] };
         default: return null;
       }
     }
     // Grabaciones que puede usar una partida con este sistema (para precargarlas).
     function tcCueKeys(sys) {
+      if (sys && sys.type === 'canadian') {
+        const k = ['canadiense', 'fuera_de_tiempo'];
+        for (let n = 1; n <= Math.min(9, sys.block - 1); n++) k.push(String(n));
+        for (let n = 1; n <= Math.min(5, sys.stones); n++) k.push('piedras_' + n);
+        return k;
+      }
       if (!sys || sys.type !== 'byoyomi') return [];
       const k = ['byoyomi', 'ultimo_periodo', 'fuera_de_tiempo'];
       for (let n = 1; n <= Math.min(9, sys.period - 1); n++) k.push(String(n));
@@ -914,7 +1015,7 @@
     // envía al servidor). El tiempo se mide siempre; con reloj, además, se pulsa a mano.
     const AI_CLOCK_KEY = 'ai_clock';
     const aiClk = { segStart: null, lastE: 0, timer: null, lastSave: 0 };
-    function aiClockOn(g) { return !!(g && g.tc && g.tc.type === 'byoyomi' && g.clk); }
+    function aiClockOn(g) { return !!(g && g.tc && (g.tc.type === 'byoyomi' || g.tc.type === 'canadian') && g.clk); }
     function aiClockPrefs() { try { return tcNormalize(JSON.parse(lsGet(AI_CLOCK_KEY) || 'null')); } catch (e) { return { type: 'none' }; } }
     function aiTurnE(g) { return (g.turnSpent || 0) + (aiClk.segStart != null ? performance.now() - aiClk.segStart : 0); }
     function aiEstShown(g) { return !!(aiEst && aiEst.n === g.moves.length); }
@@ -1017,10 +1118,12 @@
     function aiCommit(vertex) {
       const g = aiGame, e = Math.round(aiTurnE(g));
       aiClk.segStart = null;
-      if (!Array.isArray(g.tlog)) g.tlog = [];
-      const on = aiClockOn(g);
-      g.tlog[g.moves.length] = Object.assign({ t: e, a: on ? tcAt(g.tc, g.clk, e) : null }, g.thinkSkip ? { s: 1 } : {});
-      if (on) g.clk = tcPress(g.tc, g.clk, e);
+      if (!aiIsHumanLevel(g.level)) {   // contra humano no se registran tiempos
+        if (!Array.isArray(g.tlog)) g.tlog = [];
+        const on = aiClockOn(g);
+        g.tlog[g.moves.length] = Object.assign({ t: e, a: on ? tcAt(g.tc, g.clk, e) : null }, g.thinkSkip ? { s: 1 } : {});
+        if (on) g.clk = tcPress(g.tc, g.clk, e);
+      }
       g.turnSpent = 0; g.pending = null; g.thinkSkip = false;
       aiPlayMine(vertex);
     }
@@ -1046,30 +1149,37 @@
     }
     function aiClockText(g) {
       if (!aiClockOn(g) || g.status !== 'playing') return null;
-      const mine = aiToPlay(g) === g.my_color, a = tcAt(g.tc, g.clk, mine ? aiTurnE(g) : 0);
-      const lbl = a.phase === 'byo' ? 'byoyomi ' + tcLabel(a) : a.phase === 'over' ? tcLabel(a) + ' fuera de tiempo' : tcLabel(a);
-      const dot = g.my_color === 'B' ? '●' : '○';
-      if (!mine) return { txt: (aiBusy ? 'La IA está pensando…' : 'Turno de la IA') + ` · ⏱ ${lbl}`, cls: 'clk' };
-      if (g.paused) return { txt: `⏸ En pausa · ⏱ ${lbl}`, cls: 'clk' };
+      // Una sola línea que cambia poco entre turnos: mi reloj siempre a la izquierda (clock) y el estado
+      // a la derecha (status). Fuera de tiempo basta la barra roja con el reloj en negativo.
+      const mine = aiToPlay(g) === g.my_color, a = tcAt(g.tc, g.clk, mine ? aiTurnE(g) : 0), over = a.phase === 'over';
+      const clock = `${g.my_color === 'B' ? '●' : '○'} ${tcLabel(a)}`;
+      if (!mine) return { clock, status: aiBusy ? 'IA pensando' : 'Turno de la IA', cls: 'clk' + (over ? ' clk-over' : '') };
+      if (g.paused) return { clock, status: '⏸ Pausa', cls: 'clk' + (over ? ' clk-over' : '') };
       if (aiEstShown(g)) return null;
-      const cls = 'clk ' + (a.phase === 'over' ? 'clk-over' : g.pending ? 'clk-press' : g.my_color === 'B' ? 'board-hint-black' : 'board-hint-white');
+      const cls = 'clk ' + (over ? 'clk-over' : g.pending ? 'clk-press' : g.my_color === 'B' ? 'board-hint-black' : 'board-hint-white');
       const lastMv = g.moves[g.moves.length - 1], aiPassed = lastMv && lastMv[1] === 'pass' && lastMv[0] !== g.my_color;
       const wait = aiThinkMs(g);   // PA3
-      return { txt: `${dot} ${lbl} · ` + (g.pending ? (g.pending === 'pass' ? 'pasas — pulsa el reloj' : 'pulsa el reloj') : wait ? `⏳ piensa ${Math.ceil(wait / 1000)} s` : 'te toca') + (aiPassed ? ' · la IA ha pasado' : ''),
-        cls: wait && !g.pending && a.phase !== 'over' ? 'clk think-wait' : cls };   // PB1: apagada mientras espera
+      return { clock, status: (aiPassed ? 'IA pasa · ' : '') + (g.pending ? (g.pending === 'pass' ? 'pasas · pulsa el reloj' : 'pulsa el reloj') : wait ? `⏳ piensa ${Math.ceil(wait / 1000)} s` : 'te toca'),
+        cls: wait && !g.pending && !over ? 'clk think-wait' : cls };   // PB1: apagada mientras espera
     }
     function aiRenderHint() {
       const hint = document.getElementById('board-hint'), c = aiClockText(aiGame);
       if (!hint || !c || aiError) return false;
-      hint.textContent = c.txt; hint.className = c.cls;
+      const sp = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };
+      const r = sp('clk-r', c.status); r.title = c.status;   // por si el estado no cabe entero
+      hint.textContent = ''; hint.append(sp('clk-l', c.clock), r); hint.className = c.cls;
       return true;
     }
-    function aiClockDesc(tc) { return tc && tc.type === 'byoyomi' ? `${tc.main % 60 ? tc.main + ' s' : tc.main / 60 + ' min'} + ${tc.periods} × ${tc.period} s` : 'sin reloj'; }
+    function aiClockDesc(tc) {
+      const dur = (s) => s % 60 ? s + ' s' : s / 60 + ' min';
+      return tc && tc.type === 'byoyomi' ? `${dur(tc.main)} + ${tc.periods} × ${tc.period} s`
+        : tc && tc.type === 'canadian' ? `${dur(tc.main)} + ${tc.stones} piedras / ${dur(tc.block)}` : 'sin reloj';
+    }
 
     function aiMinThinkS() { const v = parseInt(lsGet(AI_THINK_KEY), 10); return v >= 0 && v <= 120 ? v : 10; }
     // PA3: en mi turno, mientras no haya pensado el mínimo no puedo poner piedra ni pasar. Lo pensado
     // es aiTurnE: arranca al aparecer la piedra de la IA y se para con la pausa, la estimación y la app oculta.
-    function aiThinkMs(g) { return g && g === aiGame && aiIsMyTurn() ? aiThinkLeft(aiMinThinkS(), aiTurnE(g), g.thinkSkip) : 0; }
+    function aiThinkMs(g) { return g && g === aiGame && !aiIsHumanLevel(g.level) && aiIsMyTurn() ? aiThinkLeft(aiMinThinkS(), aiTurnE(g), g.thinkSkip) : 0; }
     // Doble toque en la barra "⏳ piensa N s": jugada obvia, se salta la espera de este turno (sin aviso:
     // ya lo sabe). Queda marcado en la jugada (TS[1]) y se cuenta en el histórico.
     function aiSkipThink() {
@@ -1144,13 +1254,16 @@
         }
       }
     };
-    function aiIsMyTurn() { return !!aiGame && aiGame.status === 'playing' && !aiBusy && aiToPlay(aiGame) === aiGame.my_color; }
+    // Contra humano, siempre le toca a alguien de aquí (el color al que le toque).
+    function aiIsMyTurn() { return !!aiGame && aiGame.status === 'playing' && !aiBusy && (aiIsHumanLevel(aiGame.level) || aiToPlay(aiGame) === aiGame.my_color); }
     function aiRender() {
-      if (!aiGame) return;
+      if (!aiGame) { capsHide(); return; }
       if (!wgoBoard || boardSize !== 19) initBoard(19);
       clearBoard();
       const pend = aiGame.status === 'playing' && aiGame.pending && aiGame.pending !== 'pass' ? aiGame.pending : null;   // RL2
-      const pos = aiPosition(pend ? Object.assign({}, aiGame, { moves: aiGame.moves.concat([[aiGame.my_color, pend]]) }) : aiGame).getPosition();
+      const shown = aiPosition(pend ? Object.assign({}, aiGame, { moves: aiGame.moves.concat([[aiGame.my_color, pend]]) }) : aiGame);
+      capsShow(shown);   // capturas de la posición dibujada (con la piedra puesta sin pulsar, si la hay)
+      const pos = shown.getPosition();
       for (let x = 0; x < 19; x++) for (let y = 0; y < 19; y++) {
         const v = pos.get(x, y);
         if (v === WGo.B) wgoBoard.addObject({ x, y, c: 1 }); else if (v === WGo.W) wgoBoard.addObject({ x, y, c: -1 });
@@ -1174,21 +1287,23 @@
       const hint = document.getElementById('board-hint'), cb = document.getElementById('comment-box');
       const g = aiGame; if (!g || !hint) return;
       aiRenderCurInfo();
-      const toPlay = aiToPlay(g), lastMv = g.moves[g.moves.length - 1];
+      const toPlay = aiToPlay(g), lastMv = g.moves[g.moves.length - 1], human = aiIsHumanLevel(g.level);
       let txt, cls = '';
       if (g.status === 'done') txt = aiResultText(g);
       else if (g.status === 'scoring') txt = aiBusy ? 'Contando…' : 'Recuento pendiente';
       else if (aiBusy) txt = aiEstimating ? 'Estimando…' : 'La IA está pensando…';
+      else if (human) { txt = (toPlay === 'B' ? '● Negras' : '○ Blancas') + ' — juegan'; cls = toPlay === 'B' ? 'board-hint-black' : 'board-hint-white'; }
       else if (toPlay === g.my_color) {
         const wait = aiThinkMs(g);   // PA3
         txt = (toPlay === 'B' ? '● Negras' : '○ Blancas') + (wait ? ` — ⏳ piensa ${Math.ceil(wait / 1000)} s` : ' — te toca');
         cls = wait ? 'think-wait' : toPlay === 'B' ? 'board-hint-black' : 'board-hint-white';   // PB1: apagada mientras espera
       }
       else txt = 'Turno de la IA';
-      if (g.status === 'playing' && lastMv && lastMv[1] === 'pass') txt += ' · ' + (lastMv[0] === g.my_color ? 'has pasado' : 'la IA ha pasado');
+      if (g.status === 'playing' && lastMv && lastMv[1] === 'pass') txt += ' · ' + (human ? (lastMv[0] === 'B' ? 'negras han pasado' : 'blancas han pasado') : lastMv[0] === g.my_color ? 'has pasado' : 'la IA ha pasado');
       if (aiEst && aiEst.n === g.moves.length && g.status !== 'scoring' && !aiBusy) {   // PA4: también terminada
         const sc = aiEst.score;
-        txt = (g.status === 'done' ? aiResultText(g) + ' · ' : '') + (sc > 0 ? `Estimación: vas ganando por ${sc}` : sc < 0 ? `Estimación: vas perdiendo por ${-sc}` : 'Estimación: igualado');
+        txt = (g.status === 'done' ? aiResultText(g) + ' · ' : '') + (human ? (sc ? `Estimación: ganan ${sc > 0 ? 'negras' : 'blancas'} por ${Math.abs(sc)}` : 'Estimación: igualado')   // humano: score desde negras
+          : sc > 0 ? `Estimación: vas ganando por ${sc}` : sc < 0 ? `Estimación: vas perdiendo por ${-sc}` : 'Estimación: igualado');
         cls = '';
       }
       if (aiError && !aiBusy) { txt = '⚠ ' + aiError + ' — pulsa Reintentar'; cls = ''; }
@@ -1211,12 +1326,13 @@
         bw.classList.toggle('board-wait', !(aiError && !aiBusy) && aiActive && aiThinkMs(g) > 0);   // PB1
       }
       const hcTxt = g.handicap > 0 ? `recibes ${g.handicap}` : g.handicap < 0 ? `das ${-g.handicap}` : 'igualada';
-      cb.textContent = `IA ${aiLevelLabel(g.level)} · tú con ${g.my_color === 'B' ? 'negras' : 'blancas'} · ${hcTxt} · komi ${g.komi} · ${g.rules === 'chinese' ? 'chinas' : 'japonesas'} · ${g.moves.length} jugadas` + (aiClockOn(g) ? ` · ⏱ ${aiClockDesc(g.tc)}` : '');
+      cb.textContent = human ? `Humano · ${g.handicap ? 'H' + g.handicap : 'igualada'} · komi ${g.komi} · ${g.rules === 'chinese' ? 'chinas' : 'japonesas'} · ${g.moves.length} jugadas`
+        : `IA ${aiLevelLabel(g.level)} · tú con ${g.my_color === 'B' ? 'negras' : 'blancas'} · ${hcTxt} · komi ${g.komi} · ${g.rules === 'chinese' ? 'chinas' : 'japonesas'} · ${g.moves.length} jugadas` + (aiClockOn(g) ? ` · ⏱ ${aiClockDesc(g.tc)}` : '');
       const busyOrDone = !aiIsMyTurn();
       document.getElementById('ai-btn-pass').disabled = busyOrDone || aiThinkMs(g) > 0;   // PA3
       document.getElementById('ai-btn-resign').disabled = g.status !== 'playing' || aiBusy;
       document.getElementById('ai-btn-discard').disabled = g.status === 'done';
-      document.getElementById('ai-btn-back').disabled = g.status !== 'playing' || aiBusy || aiUndoLength(g) == null;
+      document.getElementById('ai-btn-back').disabled = g.status !== 'playing' || aiBusy || (human ? !g.moves.length : aiUndoLength(g) == null);
       document.getElementById('ai-btn-est').disabled = g.status === 'scoring' || aiBusy;   // PA4: también con la partida terminada
       const retry = document.getElementById('ai-btn-retry');
       retry.style.display = !aiBusy && aiError && (g.status === 'scoring' || (g.status === 'playing' && toPlay !== g.my_color)) ? '' : 'none';
@@ -1224,9 +1340,10 @@
     function aiRenderCurInfo() {
       const info = document.getElementById('ai-cur-info'), g = aiGame;
       if (!info || !g) return;
-      info.textContent = `IA ${aiLevelLabel(g.level)} · ${g.my_color === 'B' ? 'negras' : 'blancas'} · ${g.moves.length} jugadas` + (g.status === 'scoring' ? ' · recuento pendiente' : '');
+      info.textContent = (aiIsHumanLevel(g.level) ? 'Humano' : `IA ${aiLevelLabel(g.level)} · ${g.my_color === 'B' ? 'negras' : 'blancas'}`) + ` · ${g.moves.length} jugadas` + (g.status === 'scoring' ? ' · recuento pendiente' : '');
     }
     function aiResultText(g) {
+      if (aiIsHumanLevel(g.level)) return aiHumanResultText(g.end_type, g.score);
       if (g.end_type === 'resign_me') return `Abandonas — derrota (${g.score})`;
       if (g.end_type === 'resign_ai') return `La IA abandona — victoria (+${g.score})`;
       return g.score > 0 ? `Ganas por ${g.score}` : g.score < 0 ? `Pierdes por ${-g.score}` : 'Empate';
@@ -1242,7 +1359,7 @@
 
     async function aiRequestMove() {
       const g = aiGame;
-      if (!g || g.status !== 'playing' || aiBusy || aiToPlay(g) === g.my_color) return;
+      if (!g || g.status !== 'playing' || aiBusy || aiIsHumanLevel(g.level) || aiToPlay(g) === g.my_color) return;
       const tok = aiSetBusy(); aiError = ''; if (aiActive) aiRenderStatus();
       const t0 = Date.now(), color = aiToPlay(g);
       try {
@@ -1273,10 +1390,10 @@
       }
     }
     function aiPlayMine(vertex) {
-      const g = aiGame;
+      const g = aiGame, color = aiToPlay(g);   // contra la IA, en mi turno = mi color; contra humano, el que toque
       const p = vertex !== 'pass' ? aiFromGtp(vertex) : null;
-      const captured = !!p && capturedAny(aiPosition(g).play(p.x, p.y, g.my_color === 'B' ? WGo.B : WGo.W));   // antes de añadirla
-      g.moves.push([g.my_color, vertex]);
+      const captured = !!p && capturedAny(aiPosition(g).play(p.x, p.y, color === 'B' ? WGo.B : WGo.W));   // antes de añadirla
+      g.moves.push([color, vertex]);
       aiSave();
       aiRender();
       if (vertex !== 'pass') playStoneSound(captured);
@@ -1285,7 +1402,7 @@
     function aiBoardClick(x, y) {
       if (!aiActive || !aiIsMyTurn()) return;
       if (aiThinkMs(aiGame) > 0) return;   // PA3: aún no ha pensado el mínimo (ni piedra, ni fantasma, ni sonido)
-      const c = aiGame.my_color === 'B' ? WGo.B : WGo.W;
+      const c = aiToPlay(aiGame) === 'B' ? WGo.B : WGo.W;
       const placed = aiPosition(aiGame).play(x, y, c);
       if (!Array.isArray(placed)) return;   // ocupada, suicidio o ko
       if (aiClockOn(aiGame)) {   // RL2: la piedra queda puesta; se envía al pulsar el reloj (se puede cambiar antes)
@@ -1305,9 +1422,10 @@
     function aiBack() {
       const g = aiGame;
       if (!g || g.status !== 'playing' || aiBusy) return;
-      const n = aiUndoLength(g);
+      // contra humano: sin confirmación, quita la última jugada (de cualquier color), sin límite
+      const n = aiIsHumanLevel(g.level) ? (g.moves.length ? g.moves.length - 1 : null) : aiUndoLength(g);
       if (n == null) return;
-      if (!confirm('¿Deshacer tu última jugada (y la respuesta de la IA)?')) return;
+      if (!aiIsHumanLevel(g.level) && !confirm('¿Deshacer tu última jugada (y la respuesta de la IA)?')) return;
       g.moves.length = n;
       if (Array.isArray(g.tlog)) g.tlog.length = Math.min(g.tlog.length, n);   // RL2: el tiempo gastado no se devuelve (clk y turnSpent siguen)
       g.pending = null;
@@ -1339,6 +1457,11 @@
     }
     function aiResign() {
       if (!aiGame || aiGame.status !== 'playing' || aiBusy) return;
+      if (aiIsHumanLevel(aiGame.level)) {   // abandona el color al que le toca (resign_me = negras)
+        const b = aiToPlay(aiGame) === 'B';
+        if (confirm(`¿Abandonan ${b ? 'negras' : 'blancas'}?`)) aiFinish(b ? 'resign_me' : 'resign_ai');
+        return;
+      }
       if (!confirm('¿Abandonar la partida? Cuenta como derrota.')) return;
       aiFinish('resign_me');
     }
@@ -1351,7 +1474,7 @@
       aiClockSync();   // RL2: para el reloj y quita la pausa
       { const ov = document.getElementById('pause-overlay'); if (ov.dataset.ai === '1') { ov.style.display = 'none'; ov.dataset.ai = ''; } }
       aiSave();
-      clearBoard();
+      clearBoard(); capsHide();
       const bw = document.getElementById('board-wrap'); if (bw) { bw.classList.remove('board-bad', 'board-ok', 'board-choice', 'board-wait', 'board-go-b', 'board-go-w'); bw.style.visibility = 'visible'; }   // PB1
       const hint = document.getElementById('board-hint'); if (hint) { hint.textContent = 'Partida descartada'; hint.className = ''; }
       document.getElementById('comment-box').textContent = '';
@@ -1380,17 +1503,17 @@
         const data = await aiPost('/ai/score', Object.assign(aiPosBody(g), { mode }), 120000);
         if (aiGame !== g) return;
         const score = aiMyScore(g.end_type, data.score_white, g.my_color), now = aiNowIso();
-        const lvl = aiLevelLabel(g.level);
-        const sgf = aiBuildSgf(g, { endType: g.end_type, score, date: now.slice(0, 10), myName: 'Jugador', aiName: aiIsExtraLevel(g.level) ? lvl : `KataGo ${lvl}` });
+        const lvl = aiLevelLabel(g.level), human = aiIsHumanLevel(g.level);   // humano: my_color B, score desde negras
+        const sgf = aiBuildSgf(g, { endType: g.end_type, score, date: now.slice(0, 10), myName: human ? 'Negras' : 'Jugador', aiName: human ? 'Blancas' : aiIsExtraLevel(g.level) ? lvl : `KataGo ${lvl}` });
         localAiGameInsert({ uuid: g.uuid, played_at: now, my_color: g.my_color, ai_level: g.level,
-          model: g.model || (g.level.endsWith(':max') ? 'b15c192' : 'humanv0'), handicap: g.handicap, rules: g.rules,
+          model: g.model || (human ? 'human' : g.level.endsWith(':max') ? 'b15c192' : 'humanv0'), handicap: g.handicap, rules: g.rules,
           komi: g.komi, end_type: g.end_type, score, sgf, deleted: 0, updated_at: now });
         g.status = 'done'; g.score = score; g.dead = mode === 'final' ? (data.dead || []) : [];
         aiClearBusy(tok);
         aiSave();
         scheduleSaveDB();
         tryAutoSync(true).catch(() => { });
-        if (aiActive) { aiRender(); playSound(score > 0 ? 'right' : 'wrong'); aiRenderPanel(); }
+        if (aiActive) { aiRender(); if (!human) playSound(score > 0 ? 'right' : 'wrong'); aiRenderPanel(); }
         if (document.getElementById('ai-stats-overlay').style.display === 'flex') renderAiStats(); // IA4
       } catch (e) {
         aiError = 'no se pudo contar (' + e.message + ')';
@@ -1437,7 +1560,7 @@
       if (g && g.status === 'done') {
         const sec = el('div', null, null, 'fp-section');
         sec.appendChild(el('div', null, 'Última partida', 'fp-label'));
-        sec.appendChild(el('div', `font-family:var(--mono);font-size:10px;color:${g.score > 0 ? 'var(--ok-bright)' : 'var(--accent)'};`, `IA ${aiLevelLabel(g.level)} · ${aiResultText(g)}`));
+        sec.appendChild(el('div', `font-family:var(--mono);font-size:10px;color:${aiIsHumanLevel(g.level) ? 'var(--text)' : g.score > 0 ? 'var(--ok-bright)' : 'var(--accent)'};`, `${aiIsHumanLevel(g.level) ? 'Humano' : 'IA ' + aiLevelLabel(g.level)} · ${aiResultText(g)}`));
         const tt = tcHistoryText(tcSgfSummary(aiBuildSgf(g, { endType: g.end_type, score: g.score, date: '', myName: '', aiName: '' }), g.my_color));   // RL4
         if (tt) sec.appendChild(el('div', 'font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:2px;', tt.long));
         const b = el('button', 'margin-top:6px;', '👁 Ver tablero final', 'ctrl-btn');
@@ -1451,6 +1574,7 @@
       const row = (label, ctl) => { const d = el('div', 'margin-bottom:6px;'); d.appendChild(el('div', 'font-family:var(--mono);font-size:9px;color:var(--dim2);margin-bottom:2px;', label)); d.appendChild(ctl); f.appendChild(d); return ctl; };
       const lvSel = row('Nivel de la IA', el('select', 'margin-bottom:0', null, 'fsel'));
       for (const lv of (avail && aiStatusInfo.levels && aiStatusInfo.levels.length ? aiStatusInfo.levels : aiDefaultLevels())) opt(lvSel, lv, aiLevelLabel(lv));
+      opt(lvSel, AI_HUMAN_LEVEL, aiLevelLabel(AI_HUMAN_LEVEL));   // partida contra otro humano en este tablero
       lvSel.value = pr.level; if (!lvSel.value) lvSel.value = 'katago:rank_15k';
       const hcSel = row('Handicap', el('select', 'margin-bottom:0', null, 'fsel'));
       opt(hcSel, '0', 'Sin handicap'); for (let i = 1; i <= 9; i++) opt(hcSel, String(i), i === 1 ? '1 (negras sin komi)' : `${i} piedras`);
@@ -1470,29 +1594,42 @@
       // RL2: reloj (solo el mío). Se recuerda lo último usado en este dispositivo.
       const cp = aiClockPrefs(); let last = {}; try { last = JSON.parse(lsGet(AI_CLOCK_KEY) || 'null') || {}; } catch (e) { }
       const clSel = row('Reloj', el('select', 'margin-bottom:0', null, 'fsel'));
-      opt(clSel, 'none', 'Sin reloj'); opt(clSel, 'byoyomi', 'Byoyomi'); clSel.value = cp.type;
+      opt(clSel, 'none', 'Sin reloj'); opt(clSel, 'byoyomi', 'Byoyomi'); opt(clSel, 'canadian', 'Canadiense'); clSel.value = cp.type;
       const clRow = el('div', 'display:flex;gap:6px;margin-bottom:6px;');
       const num = (label, value, min, max, step) => {
         const d = el('div', 'flex:1;min-width:0;'); d.appendChild(el('div', 'font-family:var(--mono);font-size:9px;color:var(--dim2);margin-bottom:2px;', label));
         const i = el('input', 'cursor:text;margin-bottom:0;width:100%;box-sizing:border-box;', null, 'fsel'); i.type = 'number'; i.min = min; i.max = max; i.step = step; i.value = value;
         d.appendChild(i); clRow.appendChild(d); return i;
       };
+      // Cada tipo recuerda sus números (el principal es común); por defecto 10 min + 5 × 30 s o 25 piedras / 10 min
       const base = tcNormalize(Object.assign({ main: 600, periods: 5, period: 30 }, last, { type: 'byoyomi' }));
+      const baseC = tcNormalize(Object.assign({ main: 600, stones: 25, block: 600 }, last, { type: 'canadian' }));
       const clMain = num('Principal (min)', String(base.main / 60), '0', '180', 'any');
       const clPer = num('Periodos', String(base.periods), '1', '30', '1');
       const clSec = num('Segundos', String(base.period), '1', '600', '1');
+      const clSt = num('Piedras', String(baseC.stones), '1', '50', '1');
+      const clBl = num('Bloque (min)', String(baseC.block / 60), '1', '60', 'any');
       f.appendChild(clRow);
-      const clSync = () => { clRow.style.display = clSel.value === 'byoyomi' ? 'flex' : 'none'; };
-      clSel.addEventListener('change', clSync); clSync();
       const sync = () => { const h = hcSel.value !== '0'; hoSel.disabled = !h; coSel.disabled = h; hoSel.style.opacity = h ? '' : '.45'; coSel.style.opacity = h ? '.45' : ''; };
       hcSel.addEventListener('change', sync); sync();
       const go = el('button', null, '▶ Empezar', 'fp-btn');
-      if (!avail) { go.disabled = true; go.style.opacity = '.45'; }
+      // Humano: sin color propio, espera, tiempo mínimo ni reloj; se puede empezar sin motor
+      const humSync = () => {
+        const hu = aiIsHumanLevel(lvSel.value);
+        for (const c of [hoSel, coSel, dl, th, clSel]) c.parentNode.style.display = hu ? 'none' : '';
+        clRow.style.display = !hu && clSel.value !== 'none' ? 'flex' : 'none';
+        const can = clSel.value === 'canadian';
+        for (const [i, on] of [[clPer, !can], [clSec, !can], [clSt, can], [clBl, can]]) i.parentNode.style.display = on ? '' : 'none';
+        go.disabled = !avail && !hu; go.style.opacity = go.disabled ? '.45' : '';
+      };
+      lvSel.addEventListener('change', humSync); clSel.addEventListener('change', humSync); humSync();
       go.addEventListener('click', () => {
         const p = { level: lvSel.value, hc: parseInt(hcSel.value, 10), holder: hoSel.value, color: coSel.value, rules: ruSel.value };
         lsSet(AI_FORM_KEY, JSON.stringify(p));
-        const tc = tcNormalize({ type: clSel.value, main: Math.round(parseFloat(clMain.value) * 60), periods: clPer.value, period: clSec.value });
-        lsSet(AI_CLOCK_KEY, JSON.stringify(tc.type === 'none' ? Object.assign({}, base, { type: 'none' }) : tc));   // sin reloj: guarda también los números
+        const raw = { main: Math.round(parseFloat(clMain.value) * 60), periods: clPer.value, period: clSec.value, stones: clSt.value, block: Math.round(parseFloat(clBl.value) * 60) };
+        const tc = tcNormalize(Object.assign({ type: clSel.value }, raw));
+        const nb = tcNormalize(Object.assign({}, raw, { type: 'byoyomi' })), nc = tcNormalize(Object.assign({}, raw, { type: 'canadian' }));
+        lsSet(AI_CLOCK_KEY, JSON.stringify({ type: tc.type, main: nb.main, periods: nb.periods, period: nb.period, stones: nc.stones, block: nc.block }));   // los números de los dos tipos
         p.tc = tc;
         aiStartGame(p);
       });
@@ -1500,9 +1637,10 @@
       pane.appendChild(f);
     }
     function aiStartGame(p) {
-      aiGame = Object.assign(aiNewGame({ level: p.level, handicap: p.hc, holder: p.holder, myColor: p.color, rules: p.rules }),
+      const hu = aiIsHumanLevel(p.level);   // contra humano: como si llevara negras, sin reloj
+      aiGame = Object.assign(aiNewGame({ level: p.level, handicap: p.hc, holder: hu ? 'me' : p.holder, myColor: hu ? 'B' : p.color, rules: p.rules }),
         { uuid: makeUUID(), started_at: aiNowIso() });
-      const tc = p.tc && p.tc.type === 'byoyomi' ? p.tc : null;   // RL2
+      const tc = !hu && p.tc && p.tc.type !== 'none' ? p.tc : null;   // RL2
       Object.assign(aiGame, { tc, clk: tcStart(tc), tlog: [], turnSpent: 0, paused: false, pending: null });
       aiClk.segStart = null; aiClk.lastE = 0;
       if (tc) { aiSpeechPrime(); aiClockPreload(aiGame); }   // RL3: el toque de Empezar despierta la voz
@@ -1595,13 +1733,14 @@
     }
     // Revisar una partida en el visor de la pestaña Games (sin tocar sus colecciones).
     function aiReviewGame(uuid) {
-      const r = dbQueryOne('SELECT sgf, played_at, ai_level, handicap, score, my_color FROM ai_games WHERE uuid=?', [uuid]);
+      const r = dbQueryOne('SELECT sgf, played_at, ai_level, handicap, score, my_color, end_type FROM ai_games WHERE uuid=?', [uuid]);
       if (!r) return;
       closeAiStats();
       switchTab('games');
-      const d = new Date(r.played_at);
-      gmOpenGame({ id: null, sgf: r.sgf, persp: r.my_color, uuid, // AN2: gráfica desde mi punto de vista; PA6: estado del análisis
-        name: `${localDateStr(d)} · IA ${aiLevelLabel(r.ai_level)} · H${r.handicap > 0 ? '+' : ''}${r.handicap} · ${r.score > 0 ? '+' : ''}${r.score}` });
+      const d = new Date(r.played_at), hum = aiIsHumanLevel(r.ai_level);   // contra humano: sin perspectiva (errores de los dos)
+      gmOpenGame({ id: null, sgf: r.sgf, persp: hum ? null : r.my_color, uuid, // AN2: gráfica desde mi punto de vista; PA6: estado del análisis
+        name: hum ? `${localDateStr(d)} · Humano · H${r.handicap} · ${aiResultString(r.end_type, r.score, 'B')}`
+          : `${localDateStr(d)} · IA ${aiLevelLabel(r.ai_level)} · H${r.handicap > 0 ? '+' : ''}${r.handicap} · ${r.score > 0 ? '+' : ''}${r.score}` });
     }
     // PA2: casilla de la rejilla -> confirmación -> partida con ese rival y handicap; el resto de la
     // configuración, la de por defecto ya guardada (reglas del último formulario, reloj, espera).
@@ -1750,7 +1889,7 @@
       }
       tb.appendChild(hr.cloneNode(true));   // cabecera también al final: la rejilla es larga
       // Motores extra (GNU Go, Fuego…): una fila cada uno bajo las de KataGo; no cuentan para superar niveles
-      aiExtraLevels(games, aiStatusInfo && aiStatusInfo.levels).forEach((lv, k) => {
+      aiExtraLevels(games, aiStatusInfo && aiStatusInfo.levels).filter(lv => showAll || !hidden.has(lv)).forEach((lv, k) => {   // TVREQ-43
         const tr = el('tr', k === 0 ? 'border-top:2px solid var(--border2);' : '');
         const name = el('td', `padding:${k === 0 ? 6 : 2}px 6px 2px;white-space:nowrap;color:var(--text);`, aiLevelLabel(lv));
         const strength = aiLevelStrength(lv, aiStrengths);
@@ -1769,7 +1908,7 @@
       if (hidden.size) {
         const tg = el('button', 'margin-top:6px;', showAll ? 'Ocultar los rivales que no interesan' : `Mostrar todos (${hidden.size} ocultos)`);
         tg.className = 'ctrl-btn';
-        tg.title = 'Ocultos: los que ya ganas dando 9 y los que están a más de 3 rangos de lo más fuerte que has ganado (sin partidas)';
+        tg.title = 'Ocultos: los rivales que ya ganas dando 9 (también los motores) y los de KataGo a más de 3 rangos de lo más fuerte que has ganado (sin partidas)';
         tg.addEventListener('click', () => { const o = aiStatsOpen(); o.allRows = !showAll; lsSet(AI_STATS_OPEN_KEY, JSON.stringify(o)); renderAiStats(); });
         body.appendChild(tg);
       }
@@ -1797,11 +1936,12 @@
       for (const g of games) {
         const d = new Date(g.played_at), row = el('div', 'display:flex;align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--dim);flex-wrap:wrap;');
         row.appendChild(el('span', 'min-width:118px;', `${localDateStr(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`));
-        row.appendChild(el('span', 'min-width:20px;', g.my_color === 'B' ? '●' : '○'));
+        const hum = aiIsHumanLevel(g.ai_level);   // contra humano: resultado por color, sin ●/○ ni verde/rojo
+        row.appendChild(el('span', 'min-width:20px;', hum ? '' : g.my_color === 'B' ? '●' : '○'));
         row.appendChild(el('span', 'min-width:56px;color:var(--text);', aiLevelLabel(g.ai_level)));
         row.appendChild(el('span', 'min-width:28px;text-align:right;', (g.handicap > 0 ? '+' : '') + g.handicap));
-        row.appendChild(el('span', `min-width:56px;text-align:right;color:${g.score > 0 ? 'var(--ok-bright)' : 'var(--accent)'};`, (g.score > 0 ? '+' : '') + g.score));
-        row.appendChild(el('span', 'color:var(--dim2);', g.end_type === 'resign_me' ? 'abandono' : g.end_type === 'resign_ai' ? 'abandona la IA' : ''));
+        row.appendChild(el('span', `min-width:56px;text-align:right;color:${hum ? 'var(--text)' : g.score > 0 ? 'var(--ok-bright)' : 'var(--accent)'};`, hum ? aiResultString(g.end_type, g.score, 'B') : (g.score > 0 ? '+' : '') + g.score));
+        row.appendChild(el('span', 'color:var(--dim2);', hum ? '' : g.end_type === 'resign_me' ? 'abandono' : g.end_type === 'resign_ai' ? 'abandona la IA' : ''));
         const tt = tcHistoryText(tcSgfSummary(g.sgf, g.my_color));   // RL4
         const ts = el('span', `flex:1;color:${tt && /⏰/.test(tt.short) ? 'var(--accent)' : 'var(--dim2)'};`, tt ? tt.short : '');
         if (tt) ts.title = tt.long;
