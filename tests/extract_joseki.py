@@ -39,7 +39,8 @@ for m in ("function jsXform(", "function jsXformInv(", "function jsMarkInfo(", "
           "function jsIsEndpoint(", "function jsSignal(", "function jsNamePath(", "function jsGhostsVisible(",
           "function jsNumbers(", "function jsXy(", "function jsIsCleanNode(", "function jsIsCleanLeaf(",
           "function jsOppSym(", "function jsBranchPoints(", "function jsOverlaps(", "function jsPrCheck(",
-          "function jsMoveNumberAt(", "function jsPrNextMode("):
+          "function jsMoveNumberAt(", "function jsPrNextMode(", "function jsCleanLeaves(", "function jsSente(",
+          "function jsTenukis(", "function jsCaptured("):
     grab(m)
 bundle = "\n\n".join(chunks)
 io.open(os.path.join(_HERE, "joseki_bundle.js"), "w", encoding="utf-8", newline="").write(bundle)

@@ -128,3 +128,25 @@
 
 // ── function jsPrNextMode( ──
     function jsPrNextMode(mode) { return mode === 'B' ? 'W' : mode === 'W' ? 'BW' : 'B'; }
+
+// ── function jsCleanLeaves( ──
+    function jsCleanLeaves(node, prefix) {
+      const out = [];
+      (function walk(n, st) {
+        if (st.length && jsIsCleanLeaf(st)) out.push(st);
+        for (const k of (n.ch || [])) if (jsIsCleanNode(k)) walk(k, st.concat([k]));
+      })(node, prefix.slice());
+      return out;
+    }
+
+// ── function jsSente( ──
+    function jsSente(stack) {
+      for (let i = stack.length - 1; i >= 0; i--) if (!stack[i].ctx) return stack[i].c === 'B' ? 'W' : 'B';
+      return 'B';
+    }
+
+// ── function jsTenukis( ──
+    function jsTenukis(stack) { return stack.filter(n => !n.ctx && n.m === 'pass').map(n => n.c); }
+
+// ── function jsCaptured( ──
+    function jsCaptured(stack, onBoard) { return jsNumbers(stack, (m, c) => !onBoard(m, c)); }

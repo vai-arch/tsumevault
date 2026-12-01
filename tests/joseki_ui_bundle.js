@@ -127,6 +127,28 @@
       return n;
     }
     function jsPrNextMode(mode) { return mode === 'B' ? 'W' : mode === 'W' ? 'BW' : 'B'; }
+    // JF: ramas limpias completas que salen de la rama prefix (nodo node), en el
+    // orden del árbol. Si prefix ya pasa por algo no limpio, ninguna (lo comprueba
+    // jsIsCleanLeaf; solo se baja por hijos limpios para no recorrer de más).
+    function jsCleanLeaves(node, prefix) {
+      const out = [];
+      (function walk(n, st) {
+        if (st.length && jsIsCleanLeaf(st)) out.push(st);
+        for (const k of (n.ch || [])) if (jsIsCleanNode(k)) walk(k, st.concat([k]));
+      })(node, prefix.slice());
+      return out;
+    }
+    // JF: quién juega a continuación (sente) al acabar la rama: el color contrario
+    // al de la última jugada (los pases cuentan, los contextos no).
+    function jsSente(stack) {
+      for (let i = stack.length - 1; i >= 0; i--) if (!stack[i].ctx) return stack[i].c === 'B' ? 'W' : 'B';
+      return 'B';
+    }
+    // JF: colores que hacen tenuki (pase sin marca) en la rama, en orden.
+    function jsTenukis(stack) { return stack.filter(n => !n.ctx && n.m === 'pass').map(n => n.c); }
+    // JF: piedras capturadas al acabar la rama: la última jugada de cada punto
+    // cuya piedra ya no está (onBoard como en jsNumbers).
+    function jsCaptured(stack, onBoard) { return jsNumbers(stack, (m, c) => !onBoard(m, c)); }
 
     // ── J3: UI ──
     let jsActive = false;       // true con la pestaña Josekis activa (análogo a gmActive)
@@ -143,6 +165,8 @@
     let jsPr = null;            // JP: práctica en curso
     let jsPrTimer = null;       // JP: respuesta pendiente de la app
     let jsPrMode = 'BW';        // JP: color que juega Victor ('B' | 'W' | 'BW')
+    let jsPh = null;            // JF: foto final { list: [ramas], i }
+    let jsShowCaps = false;     // JF: capturadas como fantasmas en la foto
 
     function jsNode() { return jsStack.length ? jsStack[jsStack.length - 1] : jsData.root; }
     // JN: componente único de números (visor y pista de la práctica): list = [{m, n}]
@@ -390,6 +414,10 @@
       const pb = document.getElementById('js-btn-practice'), why = jsData ? jsPracticeBlock(jsStack) : 'Abre un fichero de josekis';
       pb.classList[why ? 'add' : 'remove']('off');
       pb.title = why ? 'Practicar: ' + why : 'Practicar esta rama desde cero en la esquina opuesta';
+      const fb = document.getElementById('js-btn-photo'), nLeaves = jsData ? jsCleanLeaves(jsNode(), jsStack).length : 0;
+      fb.classList[nLeaves ? 'remove' : 'add']('off');
+      fb.title = nLeaves ? 'Foto final: recorre una a una las ' + nLeaves + ' ramas limpias que salen de aquí viendo cómo queda cada una'
+        : 'Foto final: no sale ninguna rama limpia de aquí (sin jugadas malas, dudosas ni ¿y si…?)';
     }
 
     function jsInitControls() {
@@ -423,6 +451,19 @@
       document.getElementById('js-pr-pass').addEventListener('click', () => jsPrMove('pass', null));
       document.getElementById('js-pr-repeat').addEventListener('click', jsPrRepeat);
       document.getElementById('js-pr-exit').addEventListener('click', jsPrExit);
+      // JF: foto final
+      jsShowCaps = jsPrefGet('joseki_ph_caps', false);
+      document.getElementById('js-btn-photo').addEventListener('click', () => { if (jsData) jsPhStart(); });
+      document.getElementById('js-ph-prev').addEventListener('click', () => jsPhGo(-1));
+      document.getElementById('js-ph-next').addEventListener('click', () => jsPhGo(1));
+      document.getElementById('js-ph-practice').addEventListener('click', () => {
+        if (!jsPh) return;
+        const st = jsPh.list[jsPh.i], why = jsPracticeBlock(st);
+        if (why) { jsPhRender(why); return; }
+        jsPrStart(st, 'photo');
+      });
+      document.getElementById('js-ph-caps').addEventListener('click', () => { jsShowCaps = !jsShowCaps; jsPrefSet('joseki_ph_caps', jsShowCaps); if (jsPh) jsPhRender(); });
+      document.getElementById('js-ph-exit').addEventListener('click', jsPhExit);
       // Cierre del menú flotante: pulsar fuera (pointerdown: el clic que lo abre ya pasó) o Escape
       document.addEventListener('pointerdown', e => { const pop = document.getElementById('js-pop'); if (pop && pop.style.display !== 'none' && !pop.contains(e.target)) jsClosePop(); });
       document.addEventListener('keydown', e => { if (e.code === 'Escape') jsClosePop(); });
@@ -436,7 +477,7 @@
     }
 
     // ── JP: modos de la pestaña (visor / práctica) ──
-    const JS_BARS = { view: 'js-controls', practice: 'js-pr-controls' };
+    const JS_BARS = { view: 'js-controls', practice: 'js-pr-controls', photo: 'js-ph-controls' };
     function jsShowBar() {
       for (const [k, id] of Object.entries(JS_BARS)) document.getElementById(id).style.display = (jsActive && k === jsMode) ? 'flex' : 'none';
     }
@@ -449,11 +490,12 @@
     }
     function jsLeaveModes() {
       clearTimeout(jsPrTimer); jsPrTimer = null;
-      jsPr = null; jsMode = 'view';
+      jsPr = null; jsPh = null; jsMode = 'view';
       jsShowBar();
     }
     function jsRedraw() {
       if (jsMode === 'practice' && jsPr) jsPrRun(null);
+      else if (jsMode === 'photo' && jsPh) jsPhRender();
       else jsRender(null);
     }
     function jsPracticeBlock(stack) {   // '' = se puede practicar; si no, el motivo
@@ -536,10 +578,82 @@
       if (!jsPr) return;
       jsPrStart(jsPr.stack, jsPr.from);
     }
+    // Salir de la práctica: vuelve a donde se entró (visor o foto final).
     function jsPrExit() {
       if (!jsPr) return;
+      const from = jsPr.from;
+      clearTimeout(jsPrTimer); jsPrTimer = null;
+      jsPr = null;
+      if (from === 'photo' && jsPh) { jsMode = 'photo'; jsShowBar(); jsPhRender(); return; }
       jsLeaveModes();
       jsRender(null);
+    }
+
+    // ── JF: foto final ──
+    function jsPhStart() {
+      const list = jsCleanLeaves(jsNode(), jsStack);
+      if (!list.length) { jsNotice = 'no sale ninguna rama limpia de aquí'; jsRender(null); return; }
+      jsPh = { list, i: 0 };
+      jsMode = 'photo';
+      jsClosePop();
+      jsShowBar();
+      jsPhRender();
+    }
+    function jsPhGo(d) {
+      if (!jsPh) return;
+      const i = jsPh.i + d;
+      if (i < 0 || i >= jsPh.list.length) return;   // no vuelve a empezar
+      jsPh.i = i;
+      jsPhRender();
+    }
+    // Salir: el visor queda con la rama que se estaba viendo desplegada.
+    function jsPhExit() {
+      if (!jsPh) return;
+      jsStack = jsPh.list[jsPh.i].slice();
+      jsLeaveModes();
+      jsRender(null);
+    }
+    function jsPhRender(notice) {
+      if (!jsPh || !wgoBoard) return;
+      const st = jsPh.list[jsPh.i], t = jsSym;
+      clearBoard();
+      const r = jsReplay(st, t);
+      const at = (x, y) => { const v = r.pos.get(x, y); return v === WGo.B ? 1 : v === WGo.W ? -1 : 0; };
+      for (let x = 0; x < 19; x++) for (let y = 0; y < 19; y++) { const v = at(x, y); if (v) wgoBoard.addObject({ x, y, c: v }); }
+      if (jsShowCaps) {   // capturadas: su última jugada, si el punto ha quedado vacío
+        const onBoard = (m, c) => { const p = jsXy(jsXform(m, t)); return at(p.x, p.y) === (c === 'B' ? 1 : -1); };
+        for (const o of jsCaptured(st, onBoard)) {
+          const p = jsXy(jsXform(o.m, t));
+          if (!at(p.x, p.y)) wgoBoard.addObject({ x: p.x, y: p.y, c: o.c === 'B' ? 1 : -1, type: 'outline', _cap: true });
+        }
+      }
+      document.getElementById('comment-box').textContent = '';
+      document.getElementById('board-wrap').classList.remove('board-ok', 'board-bad', 'board-choice');
+      const parts = [jsData.file];
+      const names = jsNamePath(st);
+      if (names) parts.push(names);
+      parts.push('Final position');
+      if (notice) parts.push(notice);
+      const hint = document.getElementById('board-hint');
+      hint.textContent = parts.join(' · ');
+      hint.className = '';
+      window._boardClickHandler = () => { };   // la foto no se toca
+      // Barra
+      document.getElementById('js-ph-count').textContent = (jsPh.i + 1) + '/' + jsPh.list.length;
+      document.getElementById('js-ph-prev').disabled = jsPh.i === 0;
+      document.getElementById('js-ph-next').disabled = jsPh.i === jsPh.list.length - 1;
+      const sente = jsSente(st), se = document.getElementById('js-ph-sente');
+      se.textContent = '⚑' + (sente === 'B' ? '●' : '○');
+      se.title = 'Sente: al acabar la rama juegan ' + (sente === 'B' ? 'negras' : 'blancas');
+      const tk = jsTenukis(st), te = document.getElementById('js-ph-tenuki');
+      te.textContent = tk.map(c => '⤳' + (c === 'B' ? '●' : '○')).join(' ');
+      te.title = tk.length ? 'Tenuki en esta rama: ' + tk.map(c => (c === 'B' ? 'negras' : 'blancas')).join(', ') : '';
+      const why = jsPracticeBlock(st), pb = document.getElementById('js-ph-practice');
+      pb.classList[why ? 'add' : 'remove']('off');
+      pb.title = why ? 'Practicar: ' + why : 'Practicar esta rama desde cero en la esquina opuesta';
+      const cb = document.getElementById('js-ph-caps');
+      cb.classList[jsShowCaps ? 'add' : 'remove']('active');
+      cb.setAttribute('aria-pressed', jsShowCaps ? 'true' : 'false');
     }
     function jsPrRender(sig) {
       if (!jsPr || !wgoBoard) return;

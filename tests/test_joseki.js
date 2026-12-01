@@ -29,7 +29,8 @@ const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(T('joseki_bundle.js'), 'utf8'), ctx);
 const { jsXform, jsXformInv, jsMarkInfo, jsOptions, jsIsEndpoint, jsSignal, jsNamePath, jsGhostsVisible, jsNumbers,
-  jsIsCleanNode, jsIsCleanLeaf, jsOppSym, jsOverlaps, jsPrCheck, jsMoveNumberAt, jsPrNextMode } = ctx;
+  jsIsCleanNode, jsIsCleanLeaf, jsOppSym, jsOverlaps, jsPrCheck, jsMoveNumberAt, jsPrNextMode,
+  jsCleanLeaves, jsSente, jsTenukis, jsCaptured } = ctx;
 const J = JSON.parse(fs.readFileSync(T('test_joseki_fixture.json'), 'utf8'));
 const JC = JSON.parse(fs.readFileSync(T('test_joseki_fixture_ctx.json'), 'utf8'));   // J3.2
 
@@ -120,6 +121,31 @@ check('símbolo: un pase implícito no se marca como ¿y si?', jsMarkInfo({ it: 
   check('JP: tenuki: ok solo si toca un pase, si no wrong', jsPrCheck([B('pd'), W('pass')], 1, 'pass') === 'ok' && jsPrCheck([B('pd'), W('pass')], 0, 'pass') === 'wrong');
   check('JP: número de jugada en la rama (el contexto no cuenta)', jsMoveNumberAt(ctxLine, 1) === 2 && jsMoveNumberAt(ctxLine, 2) === 0 && jsMoveNumberAt(ctxLine, 3) === 3);
   check('JP: selector de color ● → ○ → ●○ → ●', jsPrNextMode('B') === 'W' && jsPrNextMode('W') === 'BW' && jsPrNextMode('BW') === 'B');
+}
+
+// JF: foto final (puras)
+{
+  const B = m => ({ m, c: 'B' }), W = m => ({ m, c: 'W' });
+  const key = st => st.map(n => n.ctx ? 'ctx' : n.m).join('.');
+  const all = jsCleanLeaves(J.root, []);
+  check('JF: desde la raíz, las 2 ramas limpias del 4-4 de muestra en orden del árbol', all.length === 2 && key(all[0]) === 'pd.nc.qf.pb.qc.kc' && key(all[1]) === 'pd.nc.pf.pb.qc.kc.qj', all.map(key).join(' | '));
+  const nc = walk(['pd', 'nc']);
+  const fromNc = jsCleanLeaves(nc, [walk(['pd']), nc]);
+  check('JF: desde un punto del árbol, solo las que cuelgan de ahí (con el prefijo incluido)', fromNc.length === 2 && key(fromNc[1]) === 'pd.nc.pf.pb.qc.kc.qj');
+  const qfStack = ['pd', 'nc', 'qf'].map((m, i, a) => walk(a.slice(0, i + 1)));
+  check('JF: desde la rama de Q14, solo su rama limpia', jsCleanLeaves(qfStack[2], qfStack).map(key).join() === 'pd.nc.qf.pb.qc.kc');
+  const kcStack = ['pd', 'nc', 'qf', 'pb', 'qc', 'kc'].map((m, i, a) => walk(a.slice(0, i + 1)));
+  check('JF: en el final de una rama limpia, ella misma', jsCleanLeaves(kcStack[5], kcStack).length === 1);
+  const itStack = kcStack.concat([walk(['pd', 'nc', 'qf', 'pb', 'qc', 'kc', 'qb'])]);
+  check('JF: dentro de una rama ¿y si…? ninguna', jsCleanLeaves(itStack[6], itStack).length === 0);
+  const allC = jsCleanLeaves(JC.root, []);
+  check('JF: tu 4-4 real tiene 15 ramas limpias (sin dudosas, malas ni ¿y si…?), la última con contexto', allC.length === 15 && allC[14].some(n => n.ctx) && allC.every(st => st.every(n => !n.it && !n.q)), String(allC.length));
+  check('JF: sente = el contrario de la última jugada', jsSente(kcStack) === 'B' && jsSente([B('pd')]) === 'W');
+  check('JF: sente: un pase cuenta como jugada, un contexto no', jsSente([B('pd'), W('pass')]) === 'B' && jsSente([B('pd'), { ctx: { W: ['qc'] } }]) === 'W' && jsSente([]) === 'B');
+  check('JF: tenukis de la rama por color', jsTenukis([B('pd'), W('pass'), B('qc'), W('nc'), B('pass')]).join() === 'W,B' && jsTenukis(kcStack).length === 0);
+  const cap = jsCaptured([B('pd'), W('qc'), B('qd'), W('rd')], (m) => m !== 'qc');
+  check('JF: capturadas = las que ya no están, con su color', cap.length === 1 && cap[0].m === 'qc' && cap[0].c === 'W');
+  check('JF: sin capturas, ninguna', jsCaptured([B('pd'), W('qc')], () => true).length === 0);
 }
 
 // Opciones sobre el fichero real
@@ -636,6 +662,58 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       check('JP UI: tras el contexto la pista numera la jugada 3', board.objs.filter(o => o._num).map(o => o.text).join(',') === '3');
       await A.jsOpenFile({ file: '4-4 Joseki', json: '4-4 Joseki.json', hash: 'abc', lines: 9 });
       check('JP UI: abrir otro fichero sale de la práctica', A.mode === 'view' && A.pr === null && els['js-controls'].style.display === 'flex');
+    }
+
+    // ── JF: foto final ──
+    {
+      const fb = els['js-btn-photo'];
+      const stoneAt = (x, y) => board.objs.find(o => o.x === x && o.y === y && !o.type);
+      const stones = () => board.objs.filter(o => !o.type).length;
+      check('JF UI: en la raíz hay 2 ramas limpias: botón 🖼 encendido y lo dice el tooltip', !fb.classList.contains('off') && /las 2 ramas limpias/.test(fb.title), fb.title);
+      fb.listeners.click();
+      check('JF UI: entrar → modo foto con su barra, 1/2', A.mode === 'photo' && els['js-ph-controls'].style.display === 'flex' && els['js-controls'].style.display === 'none' && els['js-ph-count'].textContent === '1/2');
+      check('JF UI: se ve la foto final de la primera rama (6 piedras) y la cabecera lo dice', stones() === 6 && stoneAt(10, 2) && /Final position/.test(hint()) && /Low Enclosure/.test(hint()), hint());
+      check('JF UI: sente de negras (última jugada blanca) con tooltip', els['js-ph-sente'].textContent === '⚑●' && /juegan negras/.test(els['js-ph-sente'].title));
+      check('JF UI: sin tenukis, sin icono', els['js-ph-tenuki'].textContent === '');
+      check('JF UI: ◀ apagado en la primera, ▶ encendido', els['js-ph-prev'].disabled && !els['js-ph-next'].disabled);
+      els['js-ph-next'].listeners.click();
+      check('JF UI: ▶ → 2/2, la otra rama (7 piedras) y ▶ se apaga', els['js-ph-count'].textContent === '2/2' && stones() === 7 && stoneAt(16, 9) && els['js-ph-next'].disabled && !els['js-ph-prev'].disabled);
+      check('JF UI: sente de blancas al acabar con negras', els['js-ph-sente'].textContent === '⚑○');
+      els['js-ph-next'].listeners.click();
+      check('JF UI: en la última no vuelve a empezar', els['js-ph-count'].textContent === '2/2');
+      const len = A.stack.length;
+      ui.window._boardClickHandler(10, 10); ui.window._boardClickHandler(15, 3);   // Q16 = la jugada del visor en la raíz
+      check('JF UI: tocar la foto no hace nada (ni juega en el visor de debajo)', stones() === 7 && A.mode === 'photo' && A.stack.length === len);
+      // capturadas
+      const cb = els['js-ph-caps'];
+      check('JF UI: capturadas desactivado por defecto', !cb.classList.contains('active') && !board.objs.some(o => o._cap));
+      cb.listeners.click();
+      check('JF UI: el botón 👻 se activa y se recuerda', cb.classList.contains('active') && cb.attrs['aria-pressed'] === 'true' && lsStore.get('joseki_ph_caps') === '1');
+      cb.listeners.click();
+      // practicar desde la foto y volver
+      els['js-ph-practice'].listeners.click();
+      check('JF UI: 🎯 desde la foto entra en la misma práctica, con esa rama', A.mode === 'practice' && A.pr.from === 'photo' && A.pr.stack.length === 7 && els['js-pr-controls'].style.display === 'flex' && els['js-ph-controls'].style.display === 'none');
+      els['js-pr-exit'].listeners.click();
+      check('JF UI: salir de la práctica vuelve a la foto, en la misma rama', A.mode === 'photo' && els['js-ph-count'].textContent === '2/2' && els['js-ph-controls'].style.display === 'flex' && stones() === 7);
+      A.jsHideBars(); A.jsShowBar(); A.jsRedraw();
+      check('JF UI: salir y volver a la pestaña mantiene la foto', A.mode === 'photo' && els['js-ph-controls'].style.display === 'flex' && els['js-ph-count'].textContent === '2/2' && stones() === 7 && /Final position/.test(hint()));
+      els['js-ph-exit'].listeners.click();
+      check('JF UI: salir de la foto → visor con esa rama desplegada', A.mode === 'view' && A.stack.length === 7 && A.stack[6].m === 'qj' && els['js-controls'].style.display === 'flex' && els['js-ph-controls'].style.display === 'none'
+        && board.objs.some(o => o.type === 'CR' && o.x === 16 && o.y === 9) && /End of line/.test(hint()), hint());
+      // en una rama ¿y si…? no hay fotos
+      A.jsRestart();
+      play('pd', 'nc', 'qf', 'pb', 'qc', 'kc', 'qb'); els['js-pop'].children.find(c => /\(B\)/.test(c.textContent)).listeners.click();
+      check('JF UI: en una rama ¿y si…? el botón 🖼 se apaga con el motivo', fb.classList.contains('off') && /ninguna rama limpia/.test(fb.title), fb.title);
+      fb.listeners.click();
+      check('JF UI: pulsarlo apagado avisa y no entra', A.mode === 'view' && /ninguna rama limpia/.test(hint()), hint());
+      // fichero con contexto: 15 fotos, la del contexto incluye su piedra
+      await A.jsOpenFile({ file: '4-4 Real', json: '4-4 Real.json', hash: 'ctx', lines: 49 });
+      fb.listeners.click();
+      check('JF UI: tu 4-4 real → 15 ramas limpias', els['js-ph-count'].textContent === '1/15');
+      for (let i = 0; i < 14; i++) els['js-ph-next'].listeners.click();
+      check('JF UI: la foto de la rama con contexto incluye la piedra de contexto', els['js-ph-count'].textContent === '15/15' && stoneAt(12, 2)?.c === 1);
+      await A.jsOpenFile({ file: '4-4 Joseki', json: '4-4 Joseki.json', hash: 'abc', lines: 9 });
+      check('JF UI: abrir otro fichero sale de la foto', A.mode === 'view' && els['js-ph-controls'].style.display === 'none' && els['js-controls'].style.display === 'flex');
     }
   }
 
