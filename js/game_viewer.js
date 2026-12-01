@@ -76,6 +76,7 @@ function gmRenderCurrentNode() {
   clearBoard();
   // Dibujar posición actual desde WGo.Game
   gmRebuildGameFromStack();
+  capsShow(gmGame);   // piedras capturadas hasta la jugada que se ve
   const pos = gmGame.getPosition();
   for (let x = 0; x < boardSize; x++) for (let y = 0; y < boardSize; y++) {
     const v = pos.get(x, y);
@@ -634,6 +635,7 @@ function anInitControls() {
 //   tablero:   wgoBoard, boardSize, initBoard(size), clearBoard(), addLastMoveMark(x, y, q),
 //              moveQualityMark(node), switchToBoard()
 //   sonido:    playStoneSound(captured), capturedAny(r)
+//   capturas:  capsShow(game) (casilla de piedras capturadas junto a #board-hint)
 //   ficheros:  sgfUrl(path), lsGet(k), lsSet(k, v)
 //   servidor:  aiPost(path, body), aiToGtp(x, y), aiFromGtp(v), AI_OWN_HANDLER
 //   análisis (funciones puras del bloque IA3): anAnalysisText, anEstText, anGameInfoRows,

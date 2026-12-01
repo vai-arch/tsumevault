@@ -8045,11 +8045,13 @@
     // ⇢ js/board_core.js #15
     function aiIsMyTurn() { return !!aiGame && aiGame.status === 'playing' && !aiBusy && aiToPlay(aiGame) === aiGame.my_color; }
     function aiRender() {
-      if (!aiGame) return;
+      if (!aiGame) { capsHide(); return; }
       if (!wgoBoard || boardSize !== 19) initBoard(19);
       clearBoard();
       const pend = aiGame.status === 'playing' && aiGame.pending && aiGame.pending !== 'pass' ? aiGame.pending : null;   // RL2
-      const pos = aiPosition(pend ? Object.assign({}, aiGame, { moves: aiGame.moves.concat([[aiGame.my_color, pend]]) }) : aiGame).getPosition();
+      const shown = aiPosition(pend ? Object.assign({}, aiGame, { moves: aiGame.moves.concat([[aiGame.my_color, pend]]) }) : aiGame);
+      capsShow(shown);   // capturas de la posición dibujada (con la piedra puesta sin pulsar, si la hay)
+      const pos = shown.getPosition();
       for (let x = 0; x < 19; x++) for (let y = 0; y < 19; y++) {
         const v = pos.get(x, y);
         if (v === WGo.B) wgoBoard.addObject({ x, y, c: 1 }); else if (v === WGo.W) wgoBoard.addObject({ x, y, c: -1 });
@@ -8245,7 +8247,7 @@
       aiClockSync();   // RL2: para el reloj y quita la pausa
       { const ov = document.getElementById('pause-overlay'); if (ov.dataset.ai === '1') { ov.style.display = 'none'; ov.dataset.ai = ''; } }
       aiSave();
-      clearBoard();
+      clearBoard(); capsHide();
       const bw = document.getElementById('board-wrap'); if (bw) { bw.classList.remove('board-bad', 'board-ok', 'board-choice', 'board-wait', 'board-go-b', 'board-go-w'); bw.style.visibility = 'visible'; }   // PB1
       const hint = document.getElementById('board-hint'); if (hint) { hint.textContent = 'Partida descartada'; hint.className = ''; }
       document.getElementById('comment-box').textContent = '';
@@ -8732,6 +8734,9 @@
           requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
         }
       }
+      // Capturas: solo en Play y Games. Play las repinta en aiRender; en Games, las de la partida abierta
+      capsHide();
+      if (name === 'games' && gmGame && gmCurrentNode) capsShow(gmGame);
       if (name === 'games') {
         gmActive = true;
         gmLoadCollections();

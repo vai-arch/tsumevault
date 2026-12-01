@@ -52,7 +52,7 @@ const pageUses = ['gmOpenGame', 'gmInitControls', 'gmStopTimer', 'gmRenderCurren
 check('lo que la página usa del visor está declarado en el visor', pageUses.every(x => V.has(x)), pageUses.filter(x => !V.has(x)).join(', '));
 check('la lista de colecciones de Games se queda en la página', ['gmCollections', 'gmLoadCollections', 'gmLoadGameList'].every(x => P.has(x) && !V.has(x)));
 const host = ['wgoBoard', 'boardSize', 'initBoard', 'clearBoard', 'addLastMoveMark', 'moveQualityMark', 'switchToBoard',
-  'playStoneSound', 'capturedAny', 'sgfUrl', 'lsGet', 'lsSet', 'aiPost', 'aiToGtp', 'aiFromGtp', 'AI_OWN_HANDLER',
+  'playStoneSound', 'capturedAny', 'capsShow', 'sgfUrl', 'lsGet', 'lsSet', 'aiPost', 'aiToGtp', 'aiFromGtp', 'AI_OWN_HANDLER',
   'anAnalysisText', 'anEstText', 'anGameInfoRows', 'anGraphCaption', 'anMistakes', 'anMoveTimes', 'anPosition',
   'anSgfRootProps', 'anStatusText', 'anThinkTxt'];
 const hostMissing = host.filter(x => !P.has(x));
@@ -90,6 +90,7 @@ vm.runInContext(`
   function switchToBoard() { }
   function playStoneSound(c) { __log.sounds.push(!!c); }
   function capturedAny(r) { return Array.isArray(r) && r.length > 0; }
+  function capsShow(g) { __log.caps = [g.getCaptureCount(WGo.B), g.getCaptureCount(WGo.W)]; }
   function sgfUrl(p) { return '/tsumevault/' + p; }
   function lsGet(k) { return localStorage.getItem(k); }
   function lsSet(k, v) { localStorage.setItem(k, v); }
@@ -142,6 +143,9 @@ const stones = () => run('wgoBoard.objs').filter(o => o.c === 1 || o.c === -1).m
     run('__log.sounds.length = 0'); run('gmNext()'); run('gmNext()'); run('gmNext()');
     check('tamaño 9 reinicia el tablero', run('boardSize') === 9);
     check('captura en la esquina: la piedra blanca desaparece y suena captura', stones() === 'B0,1 B1,0' && JSON.stringify(run('__log.sounds')) === '[false,false,true]', stones() + ' ' + JSON.stringify(run('__log.sounds')));
+    check('capturas: negras 1, blancas 0 en la jugada que se ve', JSON.stringify(run('__log.caps')) === '[1,0]', JSON.stringify(run('__log.caps')));
+    run('gmPrev()');
+    check('capturas: al retroceder antes de la captura vuelven a 0', JSON.stringify(run('__log.caps')) === '[0,0]', JSON.stringify(run('__log.caps')));
     run('gmStopTimer()');
   }
   console.log(`\n${N - FAILS}/${N} PASS`);
