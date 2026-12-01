@@ -18,7 +18,7 @@ const at = (s, st, e) => ctx.tcAt(s, st, e);
 
 // Normalización (lo que se recuerda del panel)
 check('sin reloj: null, basura o tipo desconocido -> none',
-  [null, undefined, {}, { type: 'canadian' }, 'x'].every(v => ctx.tcNormalize(v).type === 'none'));
+  [null, undefined, {}, { type: 'fischer' }, 'x'].every(v => ctx.tcNormalize(v).type === 'none'));
 check('byoyomi: valores tal cual', J(sys(600, 5, 30)) === J({ type: 'byoyomi', main: 600, periods: 5, period: 30 }));
 check('byoyomi: tiempo principal 0 permitido', sys(0, 3, 10).main === 0);
 check('byoyomi: recorta a los límites y redondea',
@@ -159,7 +159,7 @@ check('histórico sin reloj: solo la media (con decimal si < 10 s)', ht(shc).sho
 check('histórico: media de minutos', ht({ avgMs: 95000, timed: 4, byoMove: null, timeoutMove: null, ot: null }).short === '⏱ 1:35/jug');
 check('histórico: principal en segundos y OT desconocido tal cual',
   ht({ avgMs: 5000, timed: 1, ot: '5x30 byo-yomi', tm: 90, byoMove: null, timeoutMove: null }).long.includes('reloj 90 s + 5 × 30 s')
-  && ht({ avgMs: 5000, timed: 1, ot: '25/300 Canadian', tm: 600, byoMove: null, timeoutMove: null }).long.includes('reloj 25/300 Canadian'));
+  && ht({ avgMs: 5000, timed: 1, ot: '30 Fischer', tm: 600, byoMove: null, timeoutMove: null }).long.includes('reloj 30 Fischer'));
 check('resumen: lee TM', ctx.tcSgfSummary(sgf, 'B').tm === 60 && ctx.tcSgfSummary(sgfPlain, 'B').tm === null);
 
 // RL3: avisos
@@ -180,6 +180,55 @@ check('grabaciones: cubren todos los avisos de la partida', (() => {
   const S = sys(5, 4, 10), keys = new Set(ctx.tcCueKeys(S));
   return ctx.tcEventTimes(S, ctx.tcStart(S)).every(ev => keys.has(cue(ev).key));
 })());
+
+// ── Byoyomi canadiense: principal + bloques de N piedras en M s ──
+const can = (main, stones, block) => f(`tcNormalize({ type: 'canadian', main: ${main}, stones: ${stones}, block: ${block} })`);
+check('canadiense: normaliza, recorta y valores por defecto', J(can(600, 25, 600)) === J({ type: 'canadian', main: 600, stones: 25, block: 600 })
+  && J(f("tcNormalize({ type: 'canadian', main: 5, stones: 99, block: 1 })")) === J({ type: 'canadian', main: 5, stones: 50, block: 60 })
+  && J(f("tcNormalize({ type: 'canadian', main: 'x' })")) === J({ type: 'canadian', main: 0, stones: 25, block: 600 }));
+const C = can(60, 3, 120);   // 1 min + 3 piedras en 2 min
+let cs = ctx.tcStart(C);
+check('canadiense: inicio', J(cs) === J({ mainMs: 60000, stones: 3, blockMs: 120000, overMs: 0, expired: false }));
+check('canadiense: en el principal', at(C, cs, 10000).phase === 'main' && at(C, cs, 10000).mainMs === 50000);
+check('canadiense: entra en el bloque al agotar el principal', at(C, cs, 70000).phase === 'can' && at(C, cs, 70000).blockMs === 110000 && at(C, cs, 70000).stones === 3);
+cs = ctx.tcPress(C, cs, 70000);
+check('canadiense: pulsar en el bloque gasta una piedra y conserva el tiempo del bloque', J(cs) === J({ mainMs: 0, stones: 2, blockMs: 110000, overMs: 0, expired: false }), J(cs));
+cs = ctx.tcPress(C, cs, 50000);
+check('canadiense: el bloque sigue corriendo entre turnos', cs.stones === 1 && cs.blockMs === 60000, J(cs));
+check('canadiense: etiqueta como IGS "tiempo (piedras)"', ctx.tcLabel(at(C, cs, 1500)) === '0:59 (1)', ctx.tcLabel(at(C, cs, 1500)));
+const before = cs;
+cs = ctx.tcPress(C, cs, 30000);
+check('canadiense: con la última piedra el bloque se renueva lleno', J(cs) === J({ mainMs: 0, stones: 3, blockMs: 120000, overMs: 0, expired: false }), J(cs));
+check('anti-vacío: sin renovar habría quedado sin piedras', before.stones === 1);
+const ov = ctx.tcPress(C, { mainMs: 0, stones: 2, blockMs: 5000, overMs: 0, expired: false }, 8000);
+check('canadiense: pasado el bloque, fuera de tiempo y sigue contando en negativo (solo aviso)', ov.expired && ov.overMs === 3000
+  && at(C, ov, 2000).phase === 'over' && ctx.tcLabel(at(C, ov, 2000)) === '−0:05', J(ov));
+check('canadiense: pulsar en el principal no gasta piedras', J(ctx.tcPress(C, ctx.tcStart(C), 1000)) === J({ mainMs: 59000, stones: 3, blockMs: 120000, overMs: 0, expired: false }));
+const evs = (st) => ctx.tcEventTimes(C, st).map(e => e.kind + (e.n != null ? e.n : '') + '@' + e.t).join(' ');
+check('canadiense: entrada en el bloque, cuenta atrás de 9 a 1 y fin del bloque',
+  evs(ctx.tcStart(C)) === 'can_start@60000 ' + [9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => `count${n}@${180000 - n * 1000}`).join(' ') + ' timeout@180000', evs(ctx.tcStart(C)));
+const st2 = { mainMs: 0, stones: 2, blockMs: 50000, overMs: 0, expired: false };
+check('canadiense: "quedan N piedras" al empezar el turno con 5 o menos', ctx.tcEventTimes(C, st2)[0].kind === 'stones_left'
+  && ctx.tcEventTimes(C, st2)[0].n === 2 && ctx.tcEvents(C, st2, 0, 200).length === 1);
+const C30 = can(0, 25, 600);
+check('canadiense: con más de 5 piedras no se anuncian', !ctx.tcEventTimes(C30, ctx.tcStart(C30)).some(e => e.kind === 'stones_left' || e.kind === 'can_start'));
+check('canadiense: vencido no avisa más', ctx.tcEventTimes(C, ov).length === 0);
+check('canadiense: textos de voz', ctx.tcEventCue({ kind: 'can_start' }).text === 'Byoyomi canadiense' && ctx.tcEventCue({ kind: 'stones_left', n: 3 }).text === 'Quedan 3 piedras'
+  && ctx.tcEventCue({ kind: 'stones_left', n: 1 }).text === 'Queda una piedra');
+check('canadiense: grabaciones a precargar (cubren todos los avisos)', (() => { const k = new Set(ctx.tcCueKeys(C));
+  return [ctx.tcStart(C), st2, { mainMs: 0, stones: 1, blockMs: 50000, overMs: 0, expired: false }].every(s => ctx.tcEventTimes(C, s).every(ev => k.has(ctx.tcEventCue(ev).key))); })());
+check('canadiense: OT del SGF', ctx.tcSgfOT(can(600, 25, 600)) === '25/600 Canadian');
+const pIn = ctx.tcMoveProps('B', { t: 5000, a: at(C, st2 && { mainMs: 0, stones: 3, blockMs: 100000, overMs: 0, expired: false }, 5000) });
+const pLast = ctx.tcMoveProps('W', { t: 5000, a: at(C, { mainMs: 0, stones: 1, blockMs: 100000, overMs: 0, expired: false }, 5000) });
+check('canadiense: SGF con piedras y tiempo tras pulsar; con la última, el bloque nuevo lleno', pIn === 'TT[5]BL[95]OB[2]' && pLast === 'TT[5]WL[120]OW[3]', pIn + ' ' + pLast);
+const gC = { my_color: 'B', komi: 6.5, rules: 'japanese', hc_stones: [], tc: can(600, 25, 600),
+  moves: [['B', 'D4'], ['W', 'Q16'], ['B', 'Q4']],
+  tlog: [{ t: 3000, a: { phase: 'main', mainMs: 2000 } }, null, { t: 4000, a: { phase: 'can', stones: 25, blockMs: 596000, block: 25, blockFull: 600000 } }] };
+const sgfC = ctx.aiBuildSgf(gC, { endType: 'passes', score: 1.5, date: '2026-12-01', myName: 'Yo', aiName: 'IA' });
+check('canadiense: el SGF de la partida lleva TM y OT', /TM\[600\]OT\[25\/600 Canadian\]/.test(sgfC) && /;B\[pp\]TT\[4\]BL\[596\]OB\[24\]\)$/.test(sgfC), sgfC);
+const smC = ctx.tcSgfSummary(sgfC, 'B'), htC = ctx.tcHistoryText(smC);
+check('canadiense: histórico (entrada en el bloque y descripción del reloj)', smC.byoMove === 3 && smC.timeoutMove == null
+  && /reloj 10 min \+ 25 piedras \/ 10 min/.test(htC.long) && /byo 3/.test(htC.short), J(smC) + ' ' + J(htC));
 
 console.log(fails.length ? `\n${fails.length} FAIL` : '\nTODO OK');
 process.exit(fails.length ? 1 : 0);

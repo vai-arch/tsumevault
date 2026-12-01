@@ -7828,7 +7828,7 @@
     // envía al servidor). El tiempo se mide siempre; con reloj, además, se pulsa a mano.
     const AI_CLOCK_KEY = 'ai_clock';
     const aiClk = { segStart: null, lastE: 0, timer: null, lastSave: 0 };
-    function aiClockOn(g) { return !!(g && g.tc && g.tc.type === 'byoyomi' && g.clk); }
+    function aiClockOn(g) { return !!(g && g.tc && (g.tc.type === 'byoyomi' || g.tc.type === 'canadian') && g.clk); }
     function aiClockPrefs() { try { return tcNormalize(JSON.parse(lsGet(AI_CLOCK_KEY) || 'null')); } catch (e) { return { type: 'none' }; } }
     function aiTurnE(g) { return (g.turnSpent || 0) + (aiClk.segStart != null ? performance.now() - aiClk.segStart : 0); }
     function aiEstShown(g) { return !!(aiEst && aiEst.n === g.moves.length); }
@@ -7980,7 +7980,11 @@
       hint.textContent = c.txt; hint.className = c.cls;
       return true;
     }
-    function aiClockDesc(tc) { return tc && tc.type === 'byoyomi' ? `${tc.main % 60 ? tc.main + ' s' : tc.main / 60 + ' min'} + ${tc.periods} × ${tc.period} s` : 'sin reloj'; }
+    function aiClockDesc(tc) {
+      const dur = (s) => s % 60 ? s + ' s' : s / 60 + ' min';
+      return tc && tc.type === 'byoyomi' ? `${dur(tc.main)} + ${tc.periods} × ${tc.period} s`
+        : tc && tc.type === 'canadian' ? `${dur(tc.main)} + ${tc.stones} piedras / ${dur(tc.block)}` : 'sin reloj';
+    }
 
     function aiMinThinkS() { const v = parseInt(lsGet(AI_THINK_KEY), 10); return v >= 0 && v <= 120 ? v : 10; }
     // PA3: en mi turno, mientras no haya pensado el mínimo no puedo poner piedra ni pasar. Lo pensado
@@ -8380,17 +8384,21 @@
       // RL2: reloj (solo el mío). Se recuerda lo último usado en este dispositivo.
       const cp = aiClockPrefs(); let last = {}; try { last = JSON.parse(lsGet(AI_CLOCK_KEY) || 'null') || {}; } catch (e) { }
       const clSel = row('Reloj', el('select', 'margin-bottom:0', null, 'fsel'));
-      opt(clSel, 'none', 'Sin reloj'); opt(clSel, 'byoyomi', 'Byoyomi'); clSel.value = cp.type;
+      opt(clSel, 'none', 'Sin reloj'); opt(clSel, 'byoyomi', 'Byoyomi'); opt(clSel, 'canadian', 'Canadiense'); clSel.value = cp.type;
       const clRow = el('div', 'display:flex;gap:6px;margin-bottom:6px;');
       const num = (label, value, min, max, step) => {
         const d = el('div', 'flex:1;min-width:0;'); d.appendChild(el('div', 'font-family:var(--mono);font-size:9px;color:var(--dim2);margin-bottom:2px;', label));
         const i = el('input', 'cursor:text;margin-bottom:0;width:100%;box-sizing:border-box;', null, 'fsel'); i.type = 'number'; i.min = min; i.max = max; i.step = step; i.value = value;
         d.appendChild(i); clRow.appendChild(d); return i;
       };
+      // Cada tipo recuerda sus números (el principal es común); por defecto 10 min + 5 × 30 s o 25 piedras / 10 min
       const base = tcNormalize(Object.assign({ main: 600, periods: 5, period: 30 }, last, { type: 'byoyomi' }));
+      const baseC = tcNormalize(Object.assign({ main: 600, stones: 25, block: 600 }, last, { type: 'canadian' }));
       const clMain = num('Principal (min)', String(base.main / 60), '0', '180', 'any');
       const clPer = num('Periodos', String(base.periods), '1', '30', '1');
       const clSec = num('Segundos', String(base.period), '1', '600', '1');
+      const clSt = num('Piedras', String(baseC.stones), '1', '50', '1');
+      const clBl = num('Bloque (min)', String(baseC.block / 60), '1', '60', 'any');
       f.appendChild(clRow);
       const sync = () => { const h = hcSel.value !== '0'; hoSel.disabled = !h; coSel.disabled = h; hoSel.style.opacity = h ? '' : '.45'; coSel.style.opacity = h ? '.45' : ''; };
       hcSel.addEventListener('change', sync); sync();
@@ -8399,15 +8407,19 @@
       const humSync = () => {
         const hu = aiIsHumanLevel(lvSel.value);
         for (const c of [hoSel, coSel, dl, th, clSel]) c.parentNode.style.display = hu ? 'none' : '';
-        clRow.style.display = !hu && clSel.value === 'byoyomi' ? 'flex' : 'none';
+        clRow.style.display = !hu && clSel.value !== 'none' ? 'flex' : 'none';
+        const can = clSel.value === 'canadian';
+        for (const [i, on] of [[clPer, !can], [clSec, !can], [clSt, can], [clBl, can]]) i.parentNode.style.display = on ? '' : 'none';
         go.disabled = !avail && !hu; go.style.opacity = go.disabled ? '.45' : '';
       };
       lvSel.addEventListener('change', humSync); clSel.addEventListener('change', humSync); humSync();
       go.addEventListener('click', () => {
         const p = { level: lvSel.value, hc: parseInt(hcSel.value, 10), holder: hoSel.value, color: coSel.value, rules: ruSel.value };
         lsSet(AI_FORM_KEY, JSON.stringify(p));
-        const tc = tcNormalize({ type: clSel.value, main: Math.round(parseFloat(clMain.value) * 60), periods: clPer.value, period: clSec.value });
-        lsSet(AI_CLOCK_KEY, JSON.stringify(tc.type === 'none' ? Object.assign({}, base, { type: 'none' }) : tc));   // sin reloj: guarda también los números
+        const raw = { main: Math.round(parseFloat(clMain.value) * 60), periods: clPer.value, period: clSec.value, stones: clSt.value, block: Math.round(parseFloat(clBl.value) * 60) };
+        const tc = tcNormalize(Object.assign({ type: clSel.value }, raw));
+        const nb = tcNormalize(Object.assign({}, raw, { type: 'byoyomi' })), nc = tcNormalize(Object.assign({}, raw, { type: 'canadian' }));
+        lsSet(AI_CLOCK_KEY, JSON.stringify({ type: tc.type, main: nb.main, periods: nb.periods, period: nb.period, stones: nc.stones, block: nc.block }));   // los números de los dos tipos
         p.tc = tc;
         aiStartGame(p);
       });
@@ -8418,7 +8430,7 @@
       const hu = aiIsHumanLevel(p.level);   // contra humano: como si llevara negras, sin reloj
       aiGame = Object.assign(aiNewGame({ level: p.level, handicap: p.hc, holder: hu ? 'me' : p.holder, myColor: hu ? 'B' : p.color, rules: p.rules }),
         { uuid: makeUUID(), started_at: aiNowIso() });
-      const tc = !hu && p.tc && p.tc.type === 'byoyomi' ? p.tc : null;   // RL2
+      const tc = !hu && p.tc && p.tc.type !== 'none' ? p.tc : null;   // RL2
       Object.assign(aiGame, { tc, clk: tcStart(tc), tlog: [], turnSpent: 0, paused: false, pending: null });
       aiClk.segStart = null; aiClk.lastE = 0;
       if (tc) { aiSpeechPrime(); aiClockPreload(aiGame); }   // RL3: el toque de Empezar despierta la voz

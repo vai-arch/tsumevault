@@ -129,7 +129,7 @@ function aiBuildSgf(game, { endType, score, date, myName, aiName }) {
   let s = `(;GM[1]FF[4]CA[UTF-8]AP[TsumeVault]SZ[19]KM[${game.komi}]RU[${game.rules === 'chinese' ? 'Chinese' : 'Japanese'}]`;
   if (game.hc_stones.length) s += `HA[${game.hc_stones.length}]AB` + game.hc_stones.map(v => `[${aiSgfCoord(v)}]`).join('');
   s += `DT[${aiSgfText(date)}]PB[${aiSgfText(pb)}]PW[${aiSgfText(pw)}]RE[${aiResultString(endType, score, game.my_color)}]`;
-  const tc = game.tc && game.tc.type === 'byoyomi' ? game.tc : null;   // RL1: sistema de tiempo y tiempos por jugada
+  const tc = game.tc && game.tc.type !== 'none' ? game.tc : null;   // RL1: sistema de tiempo y tiempos por jugada
   if (tc) s += `TM[${tc.main}]OT[${tcSgfOT(tc)}]`;
   game.moves.forEach(([c, v], i) => {
     s += `;${c}[${v === 'pass' ? '' : aiSgfCoord(v)}]`;
@@ -382,21 +382,36 @@ function srvStatusSummary(s, ms, nowIso) {
   return { level: warn.length ? 'warn' : 'ok', warn, lines };
 }
 // RL1: reloj de entrenamiento (solo del jugador; WORKPLAN_IA.md, sección RL). Tiempos en ms.
-// Sistema: {type:'none'} | {type:'byoyomi', main (s), periods, period (s)}. El tipo deja sitio
-// a otros sistemas (canadiense) sin tocar el resto. Estado entre turnos: {mainMs, periods,
-// overMs, expired}; dentro del turno todo se deriva de e = ms pensados en este turno (sin pausas).
-const TC_LIMITS = { main: [0, 10800], periods: [1, 30], period: [1, 600] };
+// Sistema: {type:'none'} | {type:'byoyomi', main (s), periods, period (s)}
+//        | {type:'canadian', main (s), stones, block (s)}: tras el principal, bloques de `stones`
+//          piedras en `block` s; el bloque sigue corriendo de un turno a otro y se renueva lleno
+//          al jugar su última piedra.
+// Estado entre turnos: byoyomi {mainMs, periods, overMs, expired}; canadiense {mainMs, stones,
+// blockMs, overMs, expired}. Dentro del turno todo se deriva de e = ms pensados en este turno.
+const TC_LIMITS = { main: [0, 10800], periods: [1, 30], period: [1, 600], stones: [1, 50], block: [60, 3600] };
 function tcNormalize(c) {
-  if (!c || c.type !== 'byoyomi') return { type: 'none' };
+  if (!c || (c.type !== 'byoyomi' && c.type !== 'canadian')) return { type: 'none' };
   const cl = (v, [lo, hi], def) => { const n = v == null || v === '' ? NaN : Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def; };
+  if (c.type === 'canadian') return { type: 'canadian', main: cl(c.main, TC_LIMITS.main, 0), stones: cl(c.stones, TC_LIMITS.stones, 25), block: cl(c.block, TC_LIMITS.block, 600) };
   return { type: 'byoyomi', main: cl(c.main, TC_LIMITS.main, 0), periods: cl(c.periods, TC_LIMITS.periods, 5), period: cl(c.period, TC_LIMITS.period, 30) };
 }
 function tcStart(sys) {
+  if (sys && sys.type === 'canadian') return { mainMs: sys.main * 1000, stones: sys.stones, blockMs: sys.block * 1000, overMs: 0, expired: false };
   return sys && sys.type === 'byoyomi' ? { mainMs: sys.main * 1000, periods: sys.periods, overMs: 0, expired: false } : null;
 }
-// Reloj tras pensar e ms en el turno que empezó en st. phase: 'main' | 'byo' | 'over'.
+// Reloj tras pensar e ms en el turno que empezó en st. phase: 'main' | 'byo' | 'can' | 'over'.
 // En byoyomi un periodo se consume entero solo si se agota; al pulsar, el siguiente vuelve lleno.
+// En canadiense: stones = piedras que faltan del bloque, blockMs = lo que queda del bloque;
+// block / blockFull = tamaño del bloque (para la renovación al pulsar y el SGF).
 function tcAt(sys, st, e) {
+  if (sys.type === 'canadian') {
+    const N = sys.stones, F = sys.block * 1000, base = { block: N, blockFull: F };
+    if (st.expired) return Object.assign({ phase: 'over', mainMs: 0, stones: 0, blockMs: 0, overMs: st.overMs + e }, base);
+    if (e < st.mainMs) return Object.assign({ phase: 'main', mainMs: st.mainMs - e, stones: st.stones, blockMs: st.blockMs, overMs: 0 }, base);
+    const rest = e - st.mainMs;
+    if (rest < st.blockMs) return Object.assign({ phase: 'can', mainMs: 0, stones: st.stones, blockMs: st.blockMs - rest, overMs: 0 }, base);
+    return Object.assign({ phase: 'over', mainMs: 0, stones: st.stones, blockMs: 0, overMs: rest - st.blockMs }, base);
+  }
   const P = sys.period * 1000;
   if (st.expired) return { phase: 'over', mainMs: 0, periods: 0, periodMs: 0, overMs: st.overMs + e };
   if (e < st.mainMs) return { phase: 'main', mainMs: st.mainMs - e, periods: st.periods, periodMs: P, overMs: 0 };
@@ -408,13 +423,29 @@ function tcAt(sys, st, e) {
 // reloj se queda en negativo y sigue acumulando (solo aviso: la partida no termina).
 function tcPress(sys, st, e) {
   const a = tcAt(sys, st, e);
+  if (sys.type === 'canadian') {   // una piedra menos; con la última, bloque nuevo lleno
+    if (a.phase === 'over') return { mainMs: 0, stones: 0, blockMs: 0, overMs: a.overMs, expired: true };
+    if (a.phase === 'main') return { mainMs: a.mainMs, stones: st.stones, blockMs: st.blockMs, overMs: 0, expired: false };
+    return a.stones > 1 ? { mainMs: 0, stones: a.stones - 1, blockMs: a.blockMs, overMs: 0, expired: false }
+      : { mainMs: 0, stones: a.block, blockMs: a.blockFull, overMs: 0, expired: false };
+  }
   if (a.phase === 'over') return { mainMs: 0, periods: 0, overMs: a.overMs, expired: true };
   return { mainMs: a.mainMs, periods: a.periods, overMs: 0, expired: false };
 }
 // Avisos del turno (instantes desde el inicio del turno): entrada en byoyomi, cuenta atrás de
 // cada periodo (desde min(9, periodo-1) hasta 1), periodo consumido (left = los que quedan)
 // y fin del último periodo. tcEvents devuelve los de (e0, e1], en orden.
+// Canadiense: entrada en el bloque, "quedan N piedras" al empezar el turno si quedan 5 o menos
+// (ya dentro del bloque), cuenta atrás de los últimos segundos del bloque y fin del bloque.
 function tcEventTimes(sys, st) {
+  if (sys && sys.type === 'canadian' && !st.expired) {
+    const out = [], end = st.mainMs + st.blockMs;
+    if (st.mainMs > 0) out.push({ t: st.mainMs, kind: 'can_start', stones: st.stones });
+    else if (st.stones <= 5) out.push({ t: 1, kind: 'stones_left', n: st.stones });
+    for (let n = Math.min(9, Math.ceil(st.blockMs / 1000) - 1); n >= 1; n--) out.push({ t: end - n * 1000, kind: 'count', n });
+    out.push({ t: end, kind: 'timeout' });
+    return out;
+  }
   if (!sys || sys.type !== 'byoyomi' || st.expired) return [];
   const P = sys.period * 1000, out = [], t0 = st.mainMs;
   if (t0 > 0) out.push({ t: t0, kind: 'byo_start', periods: st.periods });
@@ -432,14 +463,16 @@ function tcFmt(ms, up) {
 }
 function tcLabel(a) {
   if (a.phase === 'main') return tcFmt(a.mainMs);
+  if (a.phase === 'can') return `${tcFmt(a.blockMs)} (${a.stones})`;   // como IGS: tiempo del bloque (piedras que faltan)
   if (a.phase === 'byo') return `${a.periods} × ${tcFmt(a.periodMs)}`;
   return '−' + tcFmt(a.overMs, true);
 }
-function tcSgfOT(sys) { return `${sys.periods}x${sys.period} byo-yomi`; }
+function tcSgfOT(sys) { return sys.type === 'canadian' ? `${sys.stones}/${sys.block} Canadian` : `${sys.periods}x${sys.period} byo-yomi`; }
 // Propiedades SGF de una jugada mía: TT = segundos pensados (propiedad propia de TsumeVault,
 // se mide también sin reloj); TS[1] = me salté el tiempo mínimo de reflexión (propia también);
 // con reloj, BL/WL = tiempo restante (del periodo en byoyomi) y OB/OW = periodos restantes;
-// OB[0] = me pasé del último periodo.
+// en canadiense, BL/WL y OB/OW = tiempo y piedras del bloque tras pulsar (bloque nuevo lleno si
+// era la última); OB[0] = me pasé del último periodo o del bloque.
 function tcMoveProps(color, rec) {
   const s1 = (ms) => String(Math.round(ms / 100) / 10);
   let s = `TT[${s1(rec.t)}]` + (rec.s ? 'TS[1]' : '');
@@ -447,6 +480,7 @@ function tcMoveProps(color, rec) {
   if (a) {
     if (a.phase === 'main') s += `${color}L[${s1(a.mainMs)}]`;
     else if (a.phase === 'byo') s += `${color}L[${s1(a.periodMs)}]O${color}[${a.periods}]`;
+    else if (a.phase === 'can') s += a.stones > 1 ? `${color}L[${s1(a.blockMs)}]O${color}[${a.stones - 1}]` : `${color}L[${s1(a.blockFull)}]O${color}[${a.block}]`;
     else s += `${color}L[0]O${color}[0]`;
   }
   return s;
@@ -478,9 +512,9 @@ function tcHistoryText(sm) {
   const sec = sm.avgMs / 1000, avg = sec < 60 ? `${sec < 10 ? sec.toFixed(1) : Math.round(sec)} s` : tcFmt(sm.avgMs);
   let short = `⏱ ${avg}/jug`, long = `Media pensada por jugada: ${avg} (${sm.timed} jugadas)`;
   if (sm.ot) {
-    const m = /^(\d+)x(\d+) byo-yomi$/.exec(sm.ot), main = sm.tm || 0;
-    const mainTxt = main % 60 ? `${main} s` : `${main / 60} min`;
-    long += ` · reloj ${m ? `${mainTxt} + ${m[1]} × ${m[2]} s` : sm.ot}`;
+    const m = /^(\d+)x(\d+) byo-yomi$/.exec(sm.ot), c = /^(\d+)\/(\d+) Canadian$/.exec(sm.ot), main = sm.tm || 0;
+    const dur = (s) => s % 60 ? `${s} s` : `${s / 60} min`;
+    long += ` · reloj ${m ? `${dur(main)} + ${m[1]} × ${m[2]} s` : c ? `${dur(main)} + ${c[1]} piedras / ${dur(+c[2])}` : sm.ot}`;
   }
   if (sm.byoMove != null) { short += ` · byo ${sm.byoMove}`; long += ` · entraste en byoyomi en la jugada ${sm.byoMove}`; }
   if (sm.timeoutMove != null) { short += ` · ⏰ ${sm.timeoutMove}`; long += ` · se te acabó el tiempo en la jugada ${sm.timeoutMove}`; }
@@ -497,12 +531,21 @@ function tcEventCue(ev) {
     case 'count': return { key: String(ev.n), text: W[ev.n] || String(ev.n), vib: [60] };
     case 'period_used': return ev.left === 1 ? { key: 'ultimo_periodo', text: 'Último periodo', vib: [300, 100, 300] }
       : { key: 'quedan_' + ev.left, text: 'Quedan ' + ev.left, vib: [400] };
+    case 'can_start': return { key: 'canadiense', text: 'Byoyomi canadiense', vib: [300] };
+    case 'stones_left': return ev.n === 1 ? { key: 'piedras_1', text: 'Queda una piedra', vib: [300, 100, 300] }
+      : { key: 'piedras_' + ev.n, text: `Quedan ${ev.n} piedras`, vib: [400] };
     case 'timeout': return { key: 'fuera_de_tiempo', text: 'Fuera de tiempo', vib: [500, 150, 500, 150, 500] };
     default: return null;
   }
 }
 // Grabaciones que puede usar una partida con este sistema (para precargarlas).
 function tcCueKeys(sys) {
+  if (sys && sys.type === 'canadian') {
+    const k = ['canadiense', 'fuera_de_tiempo'];
+    for (let n = 1; n <= Math.min(9, sys.block - 1); n++) k.push(String(n));
+    for (let n = 1; n <= Math.min(5, sys.stones); n++) k.push('piedras_' + n);
+    return k;
+  }
   if (!sys || sys.type !== 'byoyomi') return [];
   const k = ['byoyomi', 'ultimo_periodo', 'fuera_de_tiempo'];
   for (let n = 1; n <= Math.min(9, sys.period - 1); n++) k.push(String(n));
