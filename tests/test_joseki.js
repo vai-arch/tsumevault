@@ -28,7 +28,8 @@ function check(name, cond, extra = '') {
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(T('joseki_bundle.js'), 'utf8'), ctx);
-const { jsXform, jsXformInv, jsMarkInfo, jsOptions, jsIsEndpoint, jsSignal, jsNamePath, jsGhostsVisible, jsNumbers } = ctx;
+const { jsXform, jsXformInv, jsMarkInfo, jsOptions, jsIsEndpoint, jsSignal, jsNamePath, jsGhostsVisible, jsNumbers,
+  jsIsCleanNode, jsIsCleanLeaf, jsOppSym, jsOverlaps, jsPrCheck, jsMoveNumberAt, jsPrNextMode } = ctx;
 const J = JSON.parse(fs.readFileSync(T('test_joseki_fixture.json'), 'utf8'));
 const JC = JSON.parse(fs.readFileSync(T('test_joseki_fixture_ctx.json'), 'utf8'));   // J3.2
 
@@ -83,6 +84,42 @@ check('símbolo: un pase implícito no se marca como ¿y si?', jsMarkInfo({ it: 
   check('JN: onBoard recibe el color de la jugada', fmt(jsNumbers([B('pd'), W('nc')], (m, c) => c === 'W')) === 'nc=2');
   check('JN: si se juega dos veces en el punto vale la última', fmt(jsNumbers([B('pd'), W('qc'), B('qd'), W('qc')], yes)) === 'pd=1,qc=4,qd=3');
   check('JN: rama vacía → sin números', jsNumbers([], yes).length === 0);
+}
+
+// JP: práctica en la esquina opuesta (puras)
+{
+  const B = m => ({ m, c: 'B' }), W = m => ({ m, c: 'W' });
+  const path = (root, ms) => { const out = []; let n = root; for (const m of ms) { n = n.ch.find(k => (m === 'ctx' ? k.ctx : k.m === m)); out.push(n); } return out; };
+  check('JP: nodo limpio: normal, tesuji, pase sin marca y contexto', jsIsCleanNode({}) && jsIsCleanNode({ te: true }) && jsIsCleanNode({ m: 'pass' }) && jsIsCleanNode({ ctx: {} }));
+  check('JP: nodo no limpio: malo, dudoso, ¿y si? y pase implícito', !jsIsCleanNode({ q: 'bad' }) && !jsIsCleanNode({ q: 'doubtful' }) && !jsIsCleanNode({ it: true }) && !jsIsCleanNode({ it: true, implicit: true }));
+  const kcLine = path(J.root, ['pd', 'nc', 'qf', 'pb', 'qc', 'kc']);
+  check('JP: final de una rama limpia (… K17) → se puede practicar', jsIsCleanLeaf(kcLine));
+  check('JP: a mitad de rama → no', !jsIsCleanLeaf(kcLine.slice(0, 2)));
+  check('JP: sin rama (raíz) → no', !jsIsCleanLeaf([]));
+  check('JP: final de rama con una jugada mala → no', !jsIsCleanLeaf(path(J.root, ['pd', 'nc', 'qf', 'pb', 'qc', 'kc', 'qb', 'oc'])));
+  check('JP: final de rama ¿y si…? → no', !jsIsCleanLeaf(path(J.root, ['pd', 'nc', 'qf', 'pb', 'qc', 'kc', 'pass', 'qh', 'qb'])));
+  const dLine = path(JC.root, ['pd', 'nc', 'oc', 'nd', 'pf', 'jd', 'ld', 'lc', 'kc', 'kd', 'mc', 'lb', 'mb', 'md', 'le', 'nb']);
+  check('JP: final de rama con una jugada dudosa → no (decidido 1-dic)', jsIsEndpoint(dLine[dLine.length - 1]) && !jsIsCleanLeaf(dLine));
+  const ctxLine = path(JC.root, ['pd', 'qc', 'ctx', 'pc', 'qd', 'qe', 're', 'rf', 'qf', 'pe', 'rg', 'rd', 'sf', 'rc']);
+  check('JP: una rama con contexto sí es limpia', jsIsCleanLeaf(ctxLine));
+  check('JP: un contexto suelto al final no es una rama practicable', !jsIsCleanLeaf(ctxLine.slice(0, 3)));
+  let oppOk = true;
+  for (let t = 0; t < 8; t++) for (const m of ['pd', 'nc', 'aa', 'sb', 'jj', 'cq']) {
+    const a = jsXform(m, t), b = jsXform(m, jsOppSym(t));
+    if (b.charCodeAt(0) - 97 !== 18 - (a.charCodeAt(0) - 97) || b.charCodeAt(1) - 97 !== 18 - (a.charCodeAt(1) - 97)) oppOk = false;
+  }
+  check('JP: la esquina de práctica es la diagonalmente opuesta (giro de 180°) en las 8 orientaciones', oppOk);
+  check('JP: una rama normal no choca consigo misma girada', !jsOverlaps(kcLine, 0) && !jsOverlaps(ctxLine, 5));
+  check('JP: una piedra en tengen choca (cae en el mismo punto)', jsOverlaps([B('pd'), W('jj')], 0));
+  check('JP: dos piedras junto al centro chocan en diagonal', jsOverlaps([B('jk'), W('kj')], 0));
+  check('JP: a dos puntos del centro no chocan', !jsOverlaps([B('kk')], 0) && !jsOverlaps([B('kj')], 0));
+  check('JP: las piedras de contexto también cuentan para el choque', jsOverlaps([B('pd'), { ctx: { B: ['jj'] } }], 0));
+  check('JP: comprobar → ok la que toca', jsPrCheck(kcLine, 0, 'pd') === 'ok' && jsPrCheck(kcLine, 5, 'kc') === 'ok');
+  check('JP: comprobar → later si está más adelante', jsPrCheck(kcLine, 0, 'qc') === 'later' && jsPrCheck(kcLine, 1, 'kc') === 'later');
+  check('JP: comprobar → wrong si no está, o si ya pasó', jsPrCheck(kcLine, 0, 'aa') === 'wrong' && jsPrCheck(kcLine, 2, 'pd') === 'wrong');
+  check('JP: tenuki: ok solo si toca un pase, si no wrong', jsPrCheck([B('pd'), W('pass')], 1, 'pass') === 'ok' && jsPrCheck([B('pd'), W('pass')], 0, 'pass') === 'wrong');
+  check('JP: número de jugada en la rama (el contexto no cuenta)', jsMoveNumberAt(ctxLine, 1) === 2 && jsMoveNumberAt(ctxLine, 2) === 0 && jsMoveNumberAt(ctxLine, 3) === 3);
+  check('JP: selector de color ● → ○ → ●○ → ●', jsPrNextMode('B') === 'W' && jsPrNextMode('W') === 'BW' && jsPrNextMode('BW') === 'B');
 }
 
 // Opciones sobre el fichero real
@@ -287,6 +324,8 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
     const fixtureText = fs.readFileSync(T('test_joseki_fixture.json'), 'utf8');
     const fixtureCtxText = fs.readFileSync(T('test_joseki_fixture_ctx.json'), 'utf8');   // J3.2
     let uiOnline = true;
+    const timers = new Map(); let timerSeq = 0;
+    const flush = () => { while (timers.size) { const [id, t] = [...timers][0]; timers.delete(id); t.f(); } };
     const ui = {
       console, Object, JSON, String, Set, Map, encodeURIComponent,
       document: doc, window: { innerWidth: 500, innerHeight: 500 }, Math,
@@ -295,6 +334,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       SGF_BASE: '/tsumevault/', wgoBoard: board, boardSize: 19,
       clearBoard: () => { board.objs = []; }, initBoard: () => {}, switchToBoard: () => {},
       playSound: s => sounds.push(s), alert: m => alerts.push(m),
+      setTimeout: (f, ms) => { const id = ++timerSeq; timers.set(id, { f, ms }); return id; }, clearTimeout: id => { timers.delete(id); },
       // Variedad de sonidos: piedra/captura van por playStoneSound (js/board_core.js); se anotan como antes.
       playStoneSound: c => sounds.push(c ? 'capture' : 'stone'), capturedAny: r => Array.isArray(r) && r.length > 0,
       fetch: async (u) => {
@@ -306,7 +346,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       },
     };
     vm.createContext(ui);
-    vm.runInContext(fs.readFileSync(T('joseki_ui_bundle.js'), 'utf8') + '\n;this.__api = { jsLoadManifest, jsOpenFile, jsBack, jsRestart, jsRotate, jsInitControls, jsRender, get stack() { return jsStack; }, get sym() { return jsSym; }, setActive(v) { jsActive = v; }, setWhatif(v) { jsShowWhatif = v; }, get showAll() { return jsShowAll; }, get whatif() { return jsShowWhatif; } };', ui);
+    vm.runInContext(fs.readFileSync(T('joseki_ui_bundle.js'), 'utf8') + '\n;this.__api = { jsLoadManifest, jsOpenFile, jsBack, jsRestart, jsRotate, jsInitControls, jsRender, get stack() { return jsStack; }, get sym() { return jsSym; }, setActive(v) { jsActive = v; }, setWhatif(v) { jsShowWhatif = v; }, get showAll() { return jsShowAll; }, get whatif() { return jsShowWhatif; }, jsHideBars, jsShowBar, jsRedraw, get mode() { return jsMode; }, get pr() { return jsPr; }, get prMode() { return jsPrMode; } };', ui);
     const A = ui.__api;
     const hint = () => els['board-hint'].textContent;
     const ghosts = () => board.objs.filter(o => o.type === 'outline');
@@ -494,6 +534,109 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
     A.jsInitControls(); A.jsRender(null);
     check('JN UI: al iniciar se aplica la preferencia guardada', nums().length === 3 && nb.classList.contains('active'));
     nb.listeners.click();
+
+    // ── JP: práctica en la esquina opuesta ──
+    {
+      const pb = els['js-btn-practice'];
+      const stoneAt = (x, y) => board.objs.find(o => o.x === x && o.y === y && !o.type);
+      const opp = m => [18 - (m.charCodeAt(0) - 97), 18 - (m.charCodeAt(1) - 97)];   // con sym 0
+      const tapOpp = m => ui.window._boardClickHandler(...opp(m));
+      await A.jsOpenFile({ file: '4-4 Joseki', json: '4-4 Joseki.json', hash: 'abc', lines: 9 });
+      check('JP UI: en la raíz el botón 🎯 está apagado y el tooltip dice por qué', pb.classList.contains('off') && /final de una rama limpia/.test(pb.title), pb.title);
+      play('pd', 'nc');
+      pb.listeners.click();
+      check('JP UI: pulsarlo apagado no entra en la práctica y explica el motivo', A.mode === 'view' && /final de una rama limpia/.test(hint()), hint());
+      play('qf', 'pb', 'qc', 'kc');
+      check('JP UI: al final de una rama limpia el botón se enciende', !pb.classList.contains('off') && /Practicar esta rama/.test(pb.title), pb.title);
+      play('qb'); els['js-pop'].children.find(c => /\(B\)/.test(c.textContent)).listeners.click();
+      check('JP UI: en una rama ¿y si…? se vuelve a apagar', pb.classList.contains('off'));
+      A.jsBack();
+      lsStore.delete('joseki_pr_mode'); A.jsInitControls();
+      const nSounds = sounds.length;
+      pb.listeners.click();
+      check('JP UI: entrar → modo práctica, barra de práctica en lugar de la del visor', A.mode === 'practice' && els['js-pr-controls'].style.display === 'flex' && els['js-controls'].style.display === 'none');
+      check('JP UI: por defecto juegas los dos colores (●○)', A.prMode === 'BW' && els['js-pr-mode'].textContent === '●○');
+      check('JP UI: la referencia completa en su esquina y la opuesta vacía', ['pd', 'nc', 'qf', 'pb', 'qc', 'kc'].every(m => stoneAt(m.charCodeAt(0) - 97, m.charCodeAt(1) - 97)) && !stoneAt(...opp('pd')));
+      check('JP UI: al entrar no suena nada y la cabecera dice Practice', sounds.length === nSounds && /Practice ●○/.test(hint()), hint());
+      tapOpp('pd');
+      check('JP UI: jugada correcta → piedra negra en la esquina opuesta + sonido de piedra', stoneAt(...opp('pd'))?.c === 1 && sounds[sounds.length - 1] === 'stone' && A.pr.idx === 1);
+      check('JP UI: marca de última jugada en la práctica', board.objs.some(o => o.type === 'CR' && o.x === opp('pd')[0] && o.y === opp('pd')[1]));
+      const s1 = sounds.length;
+      tapOpp('qc');
+      check('JP UI: piedra de la rama que va más tarde → aviso suave, sin piedra ni sonido', /va más tarde/.test(hint()) && !stoneAt(...opp('qc')) && sounds.length === s1 && !els['board-wrap'].classList.contains('board-bad') && A.pr.idx === 1, hint());
+      ui.window._boardClickHandler(10, 10);
+      check('JP UI: piedra que no está en la rama → error: borde rojo, sonido wrong, aspa, sin piedra', els['board-wrap'].classList.contains('board-bad') && sounds[sounds.length - 1] === 'wrong'
+        && board.objs.some(o => o.type === 'MA' && o.x === 10 && o.y === 10) && !stoneAt(10, 10) && A.pr.idx === 1);
+      const s4 = sounds.length;
+      ui.window._boardClickHandler(15, 3);
+      check('JP UI: tocar una piedra de la referencia no hace nada', A.pr.idx === 1 && sounds.length === s4 && !board.objs.some(o => o.type === 'MA' && o.x === 15 && o.y === 3));
+      els['js-pr-pass'].listeners.click();
+      check('JP UI: tenuki cuando no toca → error', /no es tenuki/.test(hint()) && els['board-wrap'].classList.contains('board-bad') && A.pr.idx === 1, hint());
+      tapOpp('nc');
+      check('JP UI: reintentar bien quita el error y sigue', !els['board-wrap'].classList.contains('board-bad') && !board.objs.some(o => o.type === 'MA') && stoneAt(...opp('nc'))?.c === -1 && A.pr.idx === 2);
+      // pista progresiva
+      els['js-pr-hint'].listeners.click();
+      let hn = board.objs.filter(o => o._num);
+      check('JP UI: pista → solo el número de la siguiente jugada (3) en la referencia', hn.length === 1 && hn[0].text === '3' && hn[0].x === 16 && hn[0].y === 5, JSON.stringify(hn));
+      els['js-pr-hint'].listeners.click();
+      hn = board.objs.filter(o => o._num);
+      check('JP UI: otra pulsación añade la siguiente (3 y 4)', hn.map(o => o.text).sort().join(',') === '3,4', hn.map(o => o.text).join(','));
+      tapOpp('qf');
+      hn = board.objs.filter(o => o._num);
+      check('JP UI: al jugarla su número desaparece y queda el 4', hn.map(o => o.text).join(',') === '4', hn.map(o => o.text).join(','));
+      tapOpp('pb'); tapOpp('qc');
+      const s2 = sounds.length;
+      tapOpp('kc');
+      check('JP UI: completar → borde verde, piedra y luego right, cabecera Completed', els['board-wrap'].classList.contains('board-ok') && sounds.slice(s2).join(',') === 'stone,right' && /Completed/.test(hint()) && A.pr.done, sounds.slice(s2).join(','));
+      check('JP UI: completada, la esquina se queda (12 piedras) y los botones de pista/tenuki se apagan', board.objs.filter(o => !o.type).length === 12 && els['js-pr-hint'].disabled && els['js-pr-pass'].disabled);
+      const s3 = sounds.length;
+      ui.window._boardClickHandler(10, 10);
+      check('JP UI: completada, los toques no hacen nada', sounds.length === s3);
+      A.jsRedraw();
+      check('JP UI: repintar (volver a la pestaña) no repite el sonido de acierto', sounds.length === s3 && els['board-wrap'].classList.contains('board-ok'));
+      els['js-pr-repeat'].listeners.click();
+      check('JP UI: repetir vacía la esquina y empieza', !A.pr.done && A.pr.idx === 0 && board.objs.filter(o => !o.type).length === 6 && !els['board-wrap'].classList.contains('board-ok'));
+      // un color: la app juega el otro
+      els['js-pr-mode'].listeners.click();
+      check('JP UI: el selector pasa a ● y se recuerda', A.prMode === 'B' && els['js-pr-mode'].textContent === '●' && lsStore.get('joseki_pr_mode') === 'B');
+      els['js-pr-hint'].listeners.click(); els['js-pr-hint'].listeners.click();
+      check('JP UI: con ● dos pistas numeran tus dos negras (1 y 3), no la blanca de la app', board.objs.filter(o => o._num).map(o => o.text).sort().join(',') === '1,3', board.objs.filter(o => o._num).map(o => o.text).join(','));
+      tapOpp('pd');
+      check('JP UI: con ● tras tu jugada la app está pensando (400 ms) y no acepta toques', A.pr.busy && timers.size === 1 && [...timers.values()][0].ms === 400);
+      tapOpp('nc');
+      check('JP UI: durante la espera tocar no juega', A.pr.idx === 1);
+      flush();
+      check('JP UI: la app juega la blanca en la esquina opuesta con sonido', stoneAt(...opp('nc'))?.c === -1 && A.pr.idx === 2 && !A.pr.busy && sounds[sounds.length - 1] === 'stone');
+      tapOpp('qf');
+      A.jsHideBars();
+      check('JP UI: salir de la pestaña cancela la respuesta pendiente', timers.size === 0 && !A.pr.busy && els['js-pr-controls'].style.display === 'none');
+      A.jsShowBar(); A.jsRedraw();
+      check('JP UI: al volver se reanuda (la app vuelve a responder)', els['js-pr-controls'].style.display === 'flex' && timers.size === 1);
+      flush();
+      check('JP UI: …y responde', stoneAt(...opp('pb'))?.c === -1 && A.pr.idx === 4);
+      els['js-pr-mode'].listeners.click();
+      check('JP UI: con ○ cambiar de color reinicia y la app empieza con la negra', A.prMode === 'W' && A.pr.idx === 0 && A.pr.busy);
+      flush();
+      check('JP UI: …la negra aparece y ahora te toca', stoneAt(...opp('pd'))?.c === 1 && !A.pr.busy && A.pr.idx === 1);
+      els['js-pr-hint'].listeners.click();
+      check('JP UI: con ○ la pista numera tu blanca (2)', board.objs.filter(o => o._num).map(o => o.text).join(',') === '2');
+      els['js-pr-mode'].listeners.click();   // vuelve a ●○
+      els['js-pr-exit'].listeners.click();
+      check('JP UI: salir → visor con la misma rama desplegada y su barra', A.mode === 'view' && A.pr === null && A.stack.length === 6 && els['js-controls'].style.display === 'flex' && els['js-pr-controls'].style.display === 'none'
+        && board.objs.filter(o => !o.type).length === 6 && board.objs.some(o => o.type === 'CR'));
+      // contexto: se coloca solo
+      await A.jsOpenFile({ file: '4-4 Real', json: '4-4 Real.json', hash: 'ctx', lines: 49 });
+      play('pd', 'qc');
+      els['js-choices'].children.find(c => /Context/.test(c.textContent)).listeners.click();
+      play('pc', 'qd', 'qe', 're', 'rf', 'qf', 'pe', 'rg', 'rd', 'sf', 'rc');
+      pb.listeners.click();
+      tapOpp('pd'); tapOpp('qc');
+      check('JP UI: el contexto se coloca solo en la esquina de práctica cuando toca', A.pr.idx === 3 && stoneAt(...opp('mc'))?.c === 1);
+      els['js-pr-hint'].listeners.click();
+      check('JP UI: tras el contexto la pista numera la jugada 3', board.objs.filter(o => o._num).map(o => o.text).join(',') === '3');
+      await A.jsOpenFile({ file: '4-4 Joseki', json: '4-4 Joseki.json', hash: 'abc', lines: 9 });
+      check('JP UI: abrir otro fichero sale de la práctica', A.mode === 'view' && A.pr === null && els['js-controls'].style.display === 'flex');
+    }
   }
 
   console.log(`\nRESULTADO JOSEKI: ${fails.length ? `${fails.length} FALLOS: ${fails.join(' | ')}` : 'TODO OK'} (${n} checks)`);

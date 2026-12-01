@@ -75,3 +75,56 @@
       }
       return [...last.values()].filter(o => onBoard(o.m, o.c));
     }
+
+// ── function jsXy( ──
+    function jsXy(m) { return { x: m.charCodeAt(0) - 97, y: m.charCodeAt(1) - 97 }; }
+
+// ── function jsIsCleanNode( ──
+    function jsIsCleanNode(n) { return !n.it && n.q !== 'bad' && n.q !== 'doubtful'; }
+
+// ── function jsIsCleanLeaf( ──
+    function jsIsCleanLeaf(stack) {
+      if (!stack.length) return false;
+      const last = stack[stack.length - 1];
+      return !last.ctx && jsIsEndpoint(last) && stack.every(jsIsCleanNode);
+    }
+
+// ── function jsOppSym( ──
+    function jsOppSym(t) { return t ^ 3; }
+
+// ── function jsBranchPoints( ──
+    function jsBranchPoints(stack) {
+      const out = [];
+      for (const n of stack) {
+        if (n.ctx) { for (const c of ['B', 'W']) for (const m of (n.ctx[c] || [])) out.push(m); }
+        else if (n.m !== 'pass') out.push(n.m);
+      }
+      return out;
+    }
+
+// ── function jsOverlaps( ──
+    function jsOverlaps(stack, t) {
+      const pts = jsBranchPoints(stack);
+      const a = pts.map(m => jsXy(jsXform(m, t))), b = pts.map(m => jsXy(jsXform(m, jsOppSym(t))));
+      return a.some(p => b.some(q => Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1));
+    }
+
+// ── function jsPrCheck( ──
+    function jsPrCheck(stack, idx, m) {
+      const cur = stack[idx];
+      if (cur && !cur.ctx && cur.m === m) return 'ok';
+      if (m === 'pass') return 'wrong';
+      for (let j = idx + 1; j < stack.length; j++) if (!stack[j].ctx && stack[j].m === m) return 'later';
+      return 'wrong';
+    }
+
+// ── function jsMoveNumberAt( ──
+    function jsMoveNumberAt(stack, i) {
+      if (stack[i].ctx) return 0;
+      let n = 0;
+      for (let j = 0; j <= i; j++) if (!stack[j].ctx) n++;
+      return n;
+    }
+
+// ── function jsPrNextMode( ──
+    function jsPrNextMode(mode) { return mode === 'B' ? 'W' : mode === 'W' ? 'BW' : 'B'; }

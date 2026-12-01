@@ -82,6 +82,51 @@
       }
       return [...last.values()].filter(o => onBoard(o.m, o.c));
     }
+    // JP: práctica de una rama en la esquina opuesta (puras). Limpia = ninguna
+    // jugada ¿y si? (IT, también el pase implícito), mala (BM) ni dudosa; los
+    // contextos y los tenukis buenos (pase sin marca) sí cuentan como limpios.
+    function jsIsCleanNode(n) { return !n.it && n.q !== 'bad' && n.q !== 'doubtful'; }
+    function jsIsCleanLeaf(stack) {
+      if (!stack.length) return false;
+      const last = stack[stack.length - 1];
+      return !last.ctx && jsIsEndpoint(last) && stack.every(jsIsCleanNode);
+    }
+    // 180° respecto a lo que se ve: los espejos de t se aplican tras transponer,
+    // así que basta con invertir los dos bits de espejo.
+    function jsOppSym(t) { return t ^ 3; }
+    // Puntos con piedra de una rama (jugadas y piedras de contexto), en el fichero.
+    function jsBranchPoints(stack) {
+      const out = [];
+      for (const n of stack) {
+        if (n.ctx) { for (const c of ['B', 'W']) for (const m of (n.ctx[c] || [])) out.push(m); }
+        else if (n.m !== 'pass') out.push(n.m);
+      }
+      return out;
+    }
+    // ¿Chocaría la práctica (t^3) con la referencia (t)? Mismo punto o vecino,
+    // también en diagonal: las dos zonas nunca se tocan.
+    function jsOverlaps(stack, t) {
+      const pts = jsBranchPoints(stack);
+      const a = pts.map(m => jsXy(jsXform(m, t))), b = pts.map(m => jsXy(jsXform(m, jsOppSym(t))));
+      return a.some(p => b.some(q => Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1));
+    }
+    // Una jugada (o 'pass') en el turno idx: 'ok' si es la que toca; 'later' si
+    // esa piedra está en la rama pero más adelante; 'wrong' si no está.
+    function jsPrCheck(stack, idx, m) {
+      const cur = stack[idx];
+      if (cur && !cur.ctx && cur.m === m) return 'ok';
+      if (m === 'pass') return 'wrong';
+      for (let j = idx + 1; j < stack.length; j++) if (!stack[j].ctx && stack[j].m === m) return 'later';
+      return 'wrong';
+    }
+    // Número de jugada de cada nodo de la rama (como jsNumbers; los contextos, 0).
+    function jsMoveNumberAt(stack, i) {
+      if (stack[i].ctx) return 0;
+      let n = 0;
+      for (let j = 0; j <= i; j++) if (!stack[j].ctx) n++;
+      return n;
+    }
+    function jsPrNextMode(mode) { return mode === 'B' ? 'W' : mode === 'W' ? 'BW' : 'B'; }
 
     // ── J3: UI ──
     let jsActive = false;       // true con la pestaña Josekis activa (análogo a gmActive)
@@ -94,6 +139,10 @@
     let jsShowAll = true;       // J3.1: fantasmas también con una sola continuación
     let jsNotice = '';          // aviso de un solo render (p. ej. tenuki implícito)
     let jsShowNums = false;     // JN: números de jugada en la rama desplegada
+    let jsMode = 'view';        // JP: 'view' (visor) | 'practice'
+    let jsPr = null;            // JP: práctica en curso
+    let jsPrTimer = null;       // JP: respuesta pendiente de la app
+    let jsPrMode = 'BW';        // JP: color que juega Victor ('B' | 'W' | 'BW')
 
     function jsNode() { return jsStack.length ? jsStack[jsStack.length - 1] : jsData.root; }
     // JN: componente único de números (visor y pista de la práctica): list = [{m, n}]
@@ -148,6 +197,7 @@
         const data = await r.json();
         if (!data || data.format !== 1 || !data.root) throw new Error('joseki format');
         jsEntry = entry; jsData = data; jsStack = []; jsSym = 0; jsNotice = '';
+        jsLeaveModes();   // JP: abrir un fichero vuelve al visor
         if (!wgoBoard || boardSize !== 19) initBoard(19);
         jsRender(null);
         switchToBoard();
@@ -337,6 +387,9 @@
       const nb = document.getElementById('js-btn-nums');
       nb.classList[jsShowNums ? 'add' : 'remove']('active');
       nb.setAttribute('aria-pressed', jsShowNums ? 'true' : 'false');
+      const pb = document.getElementById('js-btn-practice'), why = jsData ? jsPracticeBlock(jsStack) : 'Abre un fichero de josekis';
+      pb.classList[why ? 'add' : 'remove']('off');
+      pb.title = why ? 'Practicar: ' + why : 'Practicar esta rama desde cero en la esquina opuesta';
     }
 
     function jsInitControls() {
@@ -353,6 +406,23 @@
       // JN: números de jugada (recordado como los checks)
       jsShowNums = jsPrefGet('joseki_show_nums', false);
       document.getElementById('js-btn-nums').addEventListener('click', () => { jsShowNums = !jsShowNums; jsPrefSet('joseki_show_nums', jsShowNums); if (jsData) jsRender(null); else jsUpdateControls(); });
+      // JP: práctica
+      try { const v = localStorage.getItem('joseki_pr_mode'); if (v === 'B' || v === 'W' || v === 'BW') jsPrMode = v; } catch (e) { }
+      document.getElementById('js-btn-practice').addEventListener('click', () => {
+        if (!jsData) return;
+        const why = jsPracticeBlock(jsStack);
+        if (why) { jsNotice = why; jsRender(null); return; }
+        jsPrStart(jsStack, 'view');
+      });
+      document.getElementById('js-pr-mode').addEventListener('click', () => {
+        jsPrMode = jsPrNextMode(jsPrMode);
+        try { localStorage.setItem('joseki_pr_mode', jsPrMode); } catch (e) { }
+        if (jsPr) jsPrRepeat(); else jsPrUpdateControls();
+      });
+      document.getElementById('js-pr-hint').addEventListener('click', jsPrHint);
+      document.getElementById('js-pr-pass').addEventListener('click', () => jsPrMove('pass', null));
+      document.getElementById('js-pr-repeat').addEventListener('click', jsPrRepeat);
+      document.getElementById('js-pr-exit').addEventListener('click', jsPrExit);
       // Cierre del menú flotante: pulsar fuera (pointerdown: el clic que lo abre ya pasó) o Escape
       document.addEventListener('pointerdown', e => { const pop = document.getElementById('js-pop'); if (pop && pop.style.display !== 'none' && !pop.contains(e.target)) jsClosePop(); });
       document.addEventListener('keydown', e => { if (e.code === 'Escape') jsClosePop(); });
@@ -362,7 +432,163 @@
     // abierto, lo vuelve a pintar (el tablero es compartido con otros modos).
     function jsEnterTab() {
       jsLoadManifest();
-      if (jsData) { if (!wgoBoard || boardSize !== 19) initBoard(19); jsRender(null); }
+      if (jsData) { if (!wgoBoard || boardSize !== 19) initBoard(19); jsRedraw(); }
+    }
+
+    // ── JP: modos de la pestaña (visor / práctica) ──
+    const JS_BARS = { view: 'js-controls', practice: 'js-pr-controls' };
+    function jsShowBar() {
+      for (const [k, id] of Object.entries(JS_BARS)) document.getElementById(id).style.display = (jsActive && k === jsMode) ? 'flex' : 'none';
+    }
+    // Al salir de la pestaña: barras ocultas y la respuesta pendiente de la app
+    // cancelada (el tablero es compartido); al volver, jsRedraw la reanuda.
+    function jsHideBars() {
+      for (const id of Object.values(JS_BARS)) document.getElementById(id).style.display = 'none';
+      clearTimeout(jsPrTimer); jsPrTimer = null;
+      if (jsPr) jsPr.busy = false;
+    }
+    function jsLeaveModes() {
+      clearTimeout(jsPrTimer); jsPrTimer = null;
+      jsPr = null; jsMode = 'view';
+      jsShowBar();
+    }
+    function jsRedraw() {
+      if (jsMode === 'practice' && jsPr) jsPrRun(null);
+      else jsRender(null);
+    }
+    function jsPracticeBlock(stack) {   // '' = se puede practicar; si no, el motivo
+      if (!jsIsCleanLeaf(stack)) return 'solo al final de una rama limpia (sin jugadas malas, dudosas ni ¿y si…?)';
+      if (jsOverlaps(stack, jsSym)) return 'rama demasiado grande: en la esquina opuesta chocaría con la referencia';
+      return '';
+    }
+    // Posición de una rama en la orientación t (WGo.Game aplica las capturas).
+    function jsReplay(stack, t) {
+      const game = new WGo.Game(19, 'NONE', true, false);
+      let lastCaptured = false;
+      for (const n of stack) {
+        lastCaptured = false;
+        if (n.ctx) {
+          for (const c of ['B', 'W']) for (const m of (n.ctx[c] || [])) { const p = jsXy(jsXform(m, t)); game.setStone(p.x, p.y, c === 'B' ? WGo.B : WGo.W); }
+          continue;
+        }
+        if (n.m === 'pass') continue;
+        const p = jsXy(jsXform(n.m, t));
+        lastCaptured = capturedAny(game.play(p.x, p.y, n.c === 'B' ? WGo.B : WGo.W));
+      }
+      return { pos: game.getPosition(), lastCaptured };
+    }
+    function jsPrStart(stack, from) {
+      jsPr = { stack: stack.slice(), idx: 0, hint: 0, done: false, busy: false, bad: false, wrongAt: null, notice: '', from };
+      jsMode = 'practice';
+      jsClosePop();
+      jsShowBar();
+      jsPrRun(null);
+    }
+    function jsPrMine(c) { return jsPrMode.includes(c); }
+    // Avanza lo que no le toca a Victor: los contextos se colocan solos al
+    // instante y las jugadas del otro color las hace la app tras 400 ms (como el
+    // oponente en los problemas). Se para en su turno o al completar la rama.
+    function jsPrRun(sig) {
+      clearTimeout(jsPrTimer); jsPrTimer = null;
+      const st = jsPr.stack;
+      while (jsPr.idx < st.length && st[jsPr.idx].ctx) jsPr.idx++;
+      if (jsPr.idx >= st.length) {
+        if (!jsPr.done) { jsPr.done = true; sig = Object.assign({}, sig, { end: true }); }
+        jsPr.busy = false;
+        jsPrRender(sig);
+        return;
+      }
+      const n = st[jsPr.idx];
+      if (jsPrMine(n.c)) { jsPr.busy = false; jsPrRender(sig); return; }
+      jsPr.busy = true;
+      jsPrRender(sig);
+      jsPrTimer = setTimeout(() => {
+        jsPrTimer = null;
+        if (!jsPr || jsMode !== 'practice') return;
+        jsPr.busy = false; jsPr.idx++;
+        if (n.m === 'pass') jsPr.notice = 'tenuki ' + (n.c === 'B' ? '●' : '○');
+        jsPrRun({ moved: n.m !== 'pass' });
+      }, 400);
+    }
+    // Jugada de Victor en la esquina de práctica (m en coordenadas del fichero,
+    // o 'pass' con el botón de tenuki). at = {x, y} en pantalla para la marca de error.
+    function jsPrMove(m, at) {
+      if (!jsPr || jsMode !== 'practice' || jsPr.done || jsPr.busy) return;
+      const r = jsPrCheck(jsPr.stack, jsPr.idx, m);
+      if (r === 'ok') { jsPr.bad = false; jsPr.wrongAt = null; jsPr.idx++; jsPrRun({ moved: m !== 'pass' }); return; }
+      if (r === 'later') { jsPr.bad = false; jsPr.wrongAt = null; jsPr.notice = 'esa va más tarde'; jsPrRender(null); return; }
+      jsPr.bad = true; jsPr.wrongAt = at;
+      jsPr.notice = m === 'pass' ? 'ahora no es tenuki' : 'esa no está en la rama';
+      jsPrRender({ bad: true });
+    }
+    // Pista progresiva: cada pulsación numera una jugada más de Victor en la referencia.
+    function jsPrHint() {
+      if (!jsPr || jsMode !== 'practice' || jsPr.done) return;
+      const st = jsPr.stack;
+      let j = Math.max(jsPr.hint, jsPr.idx);
+      while (j < st.length && (st[j].ctx || !jsPrMine(st[j].c))) j++;
+      if (j >= st.length) return;
+      jsPr.hint = j + 1;
+      if (st[j].m === 'pass') jsPr.notice = 'pista: la jugada ' + jsMoveNumberAt(st, j) + ' es tenuki';
+      jsPrRender(null);
+    }
+    function jsPrRepeat() {
+      if (!jsPr) return;
+      jsPrStart(jsPr.stack, jsPr.from);
+    }
+    function jsPrExit() {
+      if (!jsPr) return;
+      jsLeaveModes();
+      jsRender(null);
+    }
+    function jsPrRender(sig) {
+      if (!jsPr || !wgoBoard) return;
+      const t = jsSym, tp = jsOppSym(jsSym), st = jsPr.stack;
+      clearBoard();
+      const ref = jsReplay(st, t), pr = jsReplay(st.slice(0, jsPr.idx), tp);
+      const at = (x, y) => { const v = ref.pos.get(x, y) || pr.pos.get(x, y); return v === WGo.B ? 1 : v === WGo.W ? -1 : 0; };
+      for (let x = 0; x < 19; x++) for (let y = 0; y < 19; y++) { const v = at(x, y); if (v) wgoBoard.addObject({ x, y, c: v }); }
+      // Última jugada hecha en la esquina de práctica
+      let last = null;
+      for (let i = 0; i < jsPr.idx; i++) if (!st[i].ctx) last = st[i];
+      if (last && last.m !== 'pass') { const p = jsXy(jsXform(last.m, tp)); wgoBoard.addObject({ x: p.x, y: p.y, type: 'CR' }); }
+      // Pista: números (mismo componente que el visor) sobre la referencia
+      const hints = [];
+      for (let i = jsPr.idx; i < Math.min(jsPr.hint, st.length); i++) {
+        const n = st[i];
+        if (!n.ctx && n.m !== 'pass' && jsPrMine(n.c)) hints.push({ m: n.m, n: jsMoveNumberAt(st, i) });
+      }
+      jsDrawNumbers(hints, t, at);
+      if (jsPr.wrongAt) wgoBoard.addObject({ x: jsPr.wrongAt.x, y: jsPr.wrongAt.y, type: 'MA', c: '#d45030' });
+      document.getElementById('comment-box').textContent = '';
+      const bw = document.getElementById('board-wrap');
+      bw.classList.remove('board-ok', 'board-bad', 'board-choice');
+      if (sig && sig.moved) playStoneSound(pr.lastCaptured);
+      if (jsPr.bad) bw.classList.add('board-bad');
+      else if (jsPr.done) bw.classList.add('board-ok');
+      if (sig && sig.bad) playSound('wrong');
+      else if (sig && sig.end) playSound('right');
+      const parts = [jsData.file, 'Practice ' + (jsPrMode === 'B' ? '●' : jsPrMode === 'W' ? '○' : '●○')];
+      const names = jsNamePath(st);
+      if (names) parts.push(names);
+      if (jsPr.done) parts.push('Completed');
+      if (jsPr.notice) parts.push(jsPr.notice);
+      const hint = document.getElementById('board-hint');
+      hint.textContent = parts.join(' · ');
+      hint.className = '';
+      jsPr.notice = '';
+      window._boardClickHandler = (x, y) => {
+        if (!jsActive || jsMode !== 'practice' || !jsPr || jsPr.done || jsPr.busy) return;
+        if (at(x, y)) return;   // punto ocupado (referencia o práctica): nada
+        jsPrMove(jsXformInv(String.fromCharCode(97 + x) + String.fromCharCode(97 + y), tp), { x, y });
+      };
+      jsPrUpdateControls();
+    }
+    function jsPrUpdateControls() {
+      document.getElementById('js-pr-mode').textContent = jsPrMode === 'B' ? '●' : jsPrMode === 'W' ? '○' : '●○';
+      const idle = !!jsPr && !jsPr.done;
+      document.getElementById('js-pr-hint').disabled = !idle;
+      document.getElementById('js-pr-pass').disabled = !idle;
     }
 
     // ══ IA3: JUGAR CONTRA LA IA (WORKPLAN_IA.md) ══
