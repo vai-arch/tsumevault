@@ -74,11 +74,11 @@ input[type=file]{display:none;}
 .cbtn{background:none;border:none;color:var(--dim);cursor:pointer;font-size:14px;line-height:1;padding:0;transition:color .2s,transform .1s;display:flex;align-items:center;justify-content:center;}
 .cbtn:hover{color:var(--gold);}
 .cbtn:active{transform:scale(.88);}
-.cbtn.round{width:32px;height:32px;border-radius:50%;border:1px solid var(--border2);font-size:12px;}
+.cbtn.round{flex-shrink:0;width:32px;height:32px;border-radius:50%;border:1px solid var(--border2);font-size:12px;}
 .cbtn.round:hover{border-color:var(--gold-dim);}
 .time-disp{font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:.08em;flex:1;}
 .time-disp .cur{color:var(--text);}
-.speed-btn{font-family:var(--mono);font-size:9px;letter-spacing:.1em;padding:3px 7px;background:transparent;border:1px solid var(--border2);color:var(--dim);cursor:pointer;border-radius:2px;transition:all .2s;}
+.speed-btn{flex-shrink:0;font-family:var(--mono);font-size:9px;letter-spacing:.1em;padding:3px 7px;background:transparent;border:1px solid var(--border2);color:var(--dim);cursor:pointer;border-radius:2px;transition:all .2s;}
 .speed-btn:hover{border-color:var(--gold-dim);color:var(--gold);}
 .speed-btn.active{border-color:var(--gold-dim);color:var(--gold);}
 .vol-row{display:flex;align-items:center;gap:7px;}
@@ -100,6 +100,8 @@ input[type=range].vol::-webkit-slider-thumb{-webkit-appearance:none;width:9px;he
   #app{height:auto;min-height:100dvh;grid-template-columns:1fr;grid-template-rows:42px 54px auto auto auto;grid-template-areas:"hdr""nav""main""xprt""side";}
   #main{overflow:visible;padding:8px 0;}
   #xprt{height:auto;min-height:76px;}
+  .ctrl-row{gap:8px;}
+  .vol-row{display:none;}   /* en el móvil el volumen va con los botones del teléfono */
   #sidebar{border-left:none;border-top:1px solid var(--border);max-height:38vh;overflow-y:auto;}
 }
 </style>
@@ -198,12 +200,14 @@ input[type=range].vol::-webkit-slider-thumb{-webkit-appearance:none;width:9px;he
     </div>
     <div class="ctrl-row">
       <button class="cbtn" id="btn-prev" title="Lección anterior">⏮</button>
+      <button class="cbtn" id="btn-back5" title="Retroceder 5 s" aria-label="Retroceder 5 s"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12a7 7 0 1 0 7-7H8"/><path d="M10.5 2.5 8 5l2.5 2.5"/><text x="12" y="15.3" text-anchor="middle" font-size="7.5" font-family="var(--mono)" fill="currentColor" stroke="none">5</text></svg></button>
       <button class="cbtn round" id="btn-play" title="Play/Pausa">▶</button>
+      <button class="cbtn" id="btn-fwd5" title="Avanzar 5 s" aria-label="Avanzar 5 s"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-7-7h4"/><path d="M13.5 2.5 16 5l-2.5 2.5"/><text x="12" y="15.3" text-anchor="middle" font-size="7.5" font-family="var(--mono)" fill="currentColor" stroke="none">5</text></svg></button>
       <button class="cbtn" id="btn-next" title="Lección siguiente">⏭</button>
       <div class="time-disp"><span class="cur" id="t-cur">0:00</span> / <span id="t-tot">0:00</span></div>
       <button class="speed-btn" id="btn-slow">0.75×</button>
-      <button class="speed-btn active" id="btn-norm">1×</button>
-      <button class="speed-btn" id="btn-fast">1.5×</button>
+      <button class="speed-btn" id="btn-norm">1×</button>
+      <button class="speed-btn" id="btn-fast">1.25×</button>
       <div class="vol-row">
         <span style="font-size:11px;color:var(--dim)">♪</span>
         <input type="range" class="vol" id="vol" min="0" max="1" step="0.05" value="0.85">
@@ -896,28 +900,41 @@ function stepLesson(dir) {
 }
 document.getElementById('btn-prev').addEventListener('click', () => stepLesson(-1));
 document.getElementById('btn-next').addEventListener('click', () => stepLesson(1));
-document.getElementById('prog-wrap').addEventListener('click', e => {
+// Salta a t (s): tablero, puntero, subtítulos y dibujo quedan sincronizados; no cambia play/pausa
+function seekTo(t) {
   if (!isReady) return;
-  const rect=e.currentTarget.getBoundingClientRect();
-  const t = ((e.clientX-rect.left)/rect.width)*(audio.duration||0);
+  t = Math.max(0, Math.min(audio.duration || 0, t));
   currentIdx = -1;
   audio.currentTime = t;
   syncToAudio(t);
+}
+function skip(sec) { seekTo(audio.currentTime + sec); }
+document.getElementById('prog-wrap').addEventListener('click', e => {
+  const rect=e.currentTarget.getBoundingClientRect();
+  seekTo(((e.clientX-rect.left)/rect.width)*(audio.duration||0));
 });
-[{id:'btn-slow',v:0.75},{id:'btn-norm',v:1.0},{id:'btn-fast',v:1.5}].forEach(({id,v}) => {
-  document.getElementById(id).addEventListener('click', () => {
-    audio.playbackRate=v;
-    document.querySelectorAll('.speed-btn').forEach(b=>b.classList.remove('active'));
-    document.getElementById(id).classList.add('active');
-  });
-});
+document.getElementById('btn-back5').addEventListener('click', () => skip(-5));
+document.getElementById('btn-fwd5').addEventListener('click', () => skip(5));
+// Velocidad: se recuerda en este dispositivo. defaultPlaybackRate hace que audio.load()
+// (cambio de lección) no la devuelva a 1×.
+const SPEEDS = [{id:'btn-slow',v:0.75},{id:'btn-norm',v:1},{id:'btn-fast',v:1.25}];
+function speedLoad() {
+  try { const v = parseFloat(localStorage.getItem('player_speed')); return SPEEDS.some(s => s.v === v) ? v : 1; } catch { return 1; }
+}
+function setSpeed(v, save) {
+  audio.defaultPlaybackRate = v; audio.playbackRate = v;
+  for (const s of SPEEDS) document.getElementById(s.id).classList.toggle('active', s.v === v);
+  if (save) try { localStorage.setItem('player_speed', String(v)); } catch { }
+}
+SPEEDS.forEach(({id,v}) => document.getElementById(id).addEventListener('click', () => setSpeed(v, true)));
+setSpeed(speedLoad());
 document.getElementById('vol').addEventListener('input', e => { audio.volume=parseFloat(e.target.value); });
 
 // Keyboard
 window.addEventListener('keydown', e => {
   if (e.code==='Space')      { e.preventDefault(); document.getElementById('btn-play').click(); }
-  if (e.code==='ArrowLeft')  { audio.currentTime=Math.max(0,audio.currentTime-10); syncToAudio(); }
-  if (e.code==='ArrowRight') { audio.currentTime=Math.min(audio.duration||0,audio.currentTime+10); syncToAudio(); }
+  if (e.code==='ArrowLeft')  skip(-5);
+  if (e.code==='ArrowRight') skip(5);
   if (e.code==='ArrowUp')    seekPrev();
   if (e.code==='ArrowDown')  seekNext();
 });
@@ -1456,6 +1473,7 @@ async function recRunNext() {
 	};
 
     mediaRecorder.start();
+    window.playerAudio.playbackRate = 1;   // el vídeo se graba siempre a 1×, elija lo que elija el usuario
     window.playerAudio.currentTime = 0;
     window.playerAudio.play();
 
