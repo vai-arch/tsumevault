@@ -24,6 +24,7 @@ function aiHandicapStones(n) { return (AI_HC_STONES[n] || []).slice(); }
 function aiLevelName(level, labels) {
   const s = String(level || '');
   if (labels && Object.prototype.hasOwnProperty.call(labels, s) && labels[s]) return String(labels[s]);
+  if (aiIsHumanLevel(s)) return 'Humano';
   if (aiIsExtraLevel(s)) return s.replace(':', ' ');
   const lv = s.split(':').pop();
   if (lv === 'max') return 'Máximo';
@@ -40,7 +41,18 @@ function aiStrengthText(strength) { return strength ? '≈ ' + String(strength).
 // 'motor:nivel' que no sea de KataGo. Un solo nivel cada uno; no cuentan para superar niveles.
 function aiIsExtraLevel(level) {
   const s = String(level || '');
-  return /^[a-z0-9]+:[a-z0-9_]+$/.test(s) && !s.startsWith('katago:');
+  return /^[a-z0-9]+:[a-z0-9_]+$/.test(s) && !s.startsWith('katago:') && !aiIsHumanLevel(s);
+}
+// Partida contra otro humano en el mismo tablero: no es un motor, no cuenta en las estadísticas.
+// Se guarda como si el jugador llevara negras: score con signo desde negras, resign_me = abandonan
+// negras, resign_ai = abandonan blancas (así RE[] del SGF y el servidor no cambian).
+const AI_HUMAN_LEVEL = 'human:local';
+function aiIsHumanLevel(level) { return String(level || '').startsWith('human:'); }
+function aiHumanResultText(endType, score) {
+  if (endType === 'resign_me') return 'Blancas ganan por abandono';
+  if (endType === 'resign_ai') return 'Negras ganan por abandono';
+  const s = String(Math.abs(score)).replace('.', ',');
+  return score > 0 ? `Negras ganan por ${s}` : score < 0 ? `Blancas ganan por ${s}` : 'Empate';
 }
 // Filas extra de la rejilla: los motores que publica el servidor (en su orden) y después,
 // ordenados, los que solo aparecen en partidas guardadas (motor ya retirado o sin conexión).

@@ -2928,6 +2928,14 @@ def handle_sync_ai_games_push(body):
     return {"ok": True, "applied": applied}
 
 
+def _ai_game_mine(level, my_color):
+    """Color cuyos errores prepara el análisis automático. Partidas contra otro humano
+    (ai_level 'human:*'): los dos colores (None)."""
+    if str(level or "").startswith("human:"):
+        return None
+    return my_color if my_color in ("B", "W") else None
+
+
 def _ai_game_label(t):
     return f"{t[_AI_GAME_COLS.index('played_at')][:10]} · {t[_AI_GAME_COLS.index('ai_level')].split(':')[-1]}"
 
@@ -2939,8 +2947,8 @@ def _ai_enqueue_games(rows):
         return
     for t in rows:
         try:
-            AI_SERVICE.enqueue_sgf(t[_AI_GAME_COLS.index("sgf")], _ai_game_label(t),
-                                   mine=t[_AI_GAME_COLS.index("my_color")])   # solo mis errores
+            AI_SERVICE.enqueue_sgf(t[_AI_GAME_COLS.index("sgf")], _ai_game_label(t),   # solo mis errores
+                                   mine=_ai_game_mine(t[_AI_GAME_COLS.index("ai_level")], t[_AI_GAME_COLS.index("my_color")]))
         except Exception:  # noqa: BLE001
             logging.getLogger("tsumevault").exception("[ai] encolar partida")
 
@@ -3065,8 +3073,8 @@ def handle_ai_analysis_status(body):  # PA6
     if uuids:
         with DB_LOCK, db_connect() as con:
             if _audit_has_table(con, "ai_games"):
-                q = "SELECT uuid, sgf, my_color FROM ai_games WHERE deleted=0 AND uuid IN (%s)" % ",".join("?" * len(uuids))
-                rows = [tuple(r) for r in con.execute(q, uuids).fetchall()]
+                q = "SELECT uuid, sgf, my_color, ai_level FROM ai_games WHERE deleted=0 AND uuid IN (%s)" % ",".join("?" * len(uuids))
+                rows = [(u, s, _ai_game_mine(lv, c)) for u, s, c, lv in con.execute(q, uuids).fetchall()]
     try:
         found = AI_SERVICE.analysis_status(rows)
     except Exception:  # noqa: BLE001 — el indicador nunca debe dar un 500

@@ -310,5 +310,23 @@ check('PA6 calculándose: fase y progreso', S6({ state: 'running', phase: 'error
   && S6({ state: 'running', phase: 'grafica', done: 120, total: 251 }).text === '⏳ gráfica 120/251' && S6({ state: 'running', phase: 'errores', done: 12, total: 30 }).icon === '⏳');
 check('PA6 sin análisis, desconocido o sin respuesta -> nada', S6({ state: 'none' }).icon === '' && S6(null).text === '' && S6(undefined).icon === '' && S6({ state: 'x' }).text === '');
 
+// Partida contra otro humano en el mismo tablero ('human:local')
+check('humano: nombre, no es motor extra ni nivel de KataGo', f("aiLevelName(AI_HUMAN_LEVEL)") === 'Humano' && f("aiIsHumanLevel('human:local')")
+  && !f("aiIsHumanLevel('katago:rank_15k')") && !f("aiIsExtraLevel(AI_HUMAN_LEVEL)") && f("aiRankIdx(AI_HUMAN_LEVEL)") === null);
+check('humano: el nivel cabe en el formato que valida el servidor', /^[a-z0-9]+:[a-z0-9_]+$/.test(f('AI_HUMAN_LEVEL')));
+ctx.__hum = [{ ai_level: 'human:local', handicap: 0, score: 5, deleted: 0, my_color: 'B', played_at: '2026-12-01', rules: 'japanese' },
+  { ai_level: 'human:local', handicap: 3, score: -2, deleted: 0, my_color: 'B', played_at: '2026-12-02', rules: 'japanese' }];
+check('humano: fuera de la rejilla, de las filas de motores y de la escalera',
+  Object.keys(f('aiGrid(__hum)')).length === 0 && f('aiExtraLevels(__hum, [])').length === 0 && J(f("aiLadder(__hum, [])")) === J(f("aiLadder([], [])")),
+  J(f('aiGrid(__hum)')));
+check('anti-vacío: una partida de KataGo sí entra en la rejilla', Object.keys(f("aiGrid([{ ai_level: 'katago:rank_15k', handicap: 0, score: 5, deleted: 0 }])")).length > 0);
+check('humano: resultado por color', f("aiHumanResultText('passes', 3.5)") === 'Negras ganan por 3,5' && f("aiHumanResultText('passes', -0.5)") === 'Blancas ganan por 0,5'
+  && f("aiHumanResultText('passes', 0)") === 'Empate' && f("aiHumanResultText('resign_me', -0.5)") === 'Blancas ganan por abandono'
+  && f("aiHumanResultText('resign_ai', 0.5)") === 'Negras ganan por abandono');
+check('humano: RE del SGF desde negras (resign_me = abandonan negras)', f("aiResultString('resign_me', -0.5, 'B')") === 'W+R' && f("aiResultString('resign_ai', 0.5, 'B')") === 'B+R'
+  && f("aiResultString('passes', -3.5, 'B')") === 'W+3.5');
+check('humano: partida nueva con handicap la llevan negras', (() => { const g = f("aiNewGame({ level: AI_HUMAN_LEVEL, handicap: 3, holder: 'me', myColor: 'B', rules: 'japanese' })");
+  return g.my_color === 'B' && g.handicap === 3 && g.hc_stones.length === 3 && f('aiToPlay')(g) === 'W'; })());
+
 console.log('\nRESULTADO AI:', fails.length ? `${fails.length} FALLOS: ${fails.join(' | ')}` : 'TODO OK');
 process.exit(fails.length ? 1 : 0);

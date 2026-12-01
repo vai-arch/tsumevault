@@ -665,6 +665,15 @@ try:
     check("IA2: push no-lista -> 400", st == 400, f"st={st}")
     st, _, _ = req("/sync/ai_games/push", "POST", {"ai_games": []}, origin="https://evil.example")
     check("IA2: push con Origin ajeno -> 403", st == 403, f"st={st}")
+    # partida contra otro humano: nivel 'human:local', model 'human'; el servidor la acepta sin cambios de esquema
+    gh = dict(g1, uuid="hum-1", ai_level="human:local", model="human", handicap=3, end_type="resign_ai", score=0.5,
+              sgf="(;GM[1]SZ[19]PB[Negras]PW[Blancas]RE[B+R];B[pd])")
+    st, body, _ = req("/sync/ai_games/push", "POST", {"ai_games": [gh]})
+    con = sqlite3.connect(DB)
+    rh = con.execute("SELECT ai_level, model, end_type FROM ai_games WHERE uuid='hum-1'").fetchone()
+    con.close()
+    check("HUM: push de una partida contra humano se acepta y se guarda", st == 200 and body.get("applied") == 1
+          and rh == ("human:local", "human", "resign_ai"), f"st={st} body={body} row={rh}")
     con = sqlite3.connect(DB)
     con.execute("DELETE FROM ai_games")   # limpieza: no contaminar audit (Fase C)
     con.commit(); con.close()
@@ -1432,6 +1441,10 @@ finally:
 sys.path.insert(0, SERVER)
 import importlib, threading as _th2
 _ae = importlib.import_module("ai_engines")
+_ts = importlib.import_module("tsumevault_server")
+check("HUM: el análisis de las partidas contra humano prepara los errores de los dos colores",
+      _ts._ai_game_mine("human:local", "B") is None and _ts._ai_game_mine("katago:rank_15k", "W") == "W"
+      and _ts._ai_game_mine("gnugo:10", "B") == "B" and _ts._ai_game_mine("katago:max", "X") is None)
 _svc = _ae.AiService(env={})
 _svc._waiting = 1
 _done = []
