@@ -1203,6 +1203,29 @@ class AiService:
             out[uuid] = {"state": "done" if any(k in hit for k in ks) else "none"}
         return out
 
+    def mistake_best(self, body):
+        """Jugada sugerida por KataGo antes de cada error, leída SOLO de la caché (la que deja el
+        análisis previo de errores o 🔍, mismos parámetros): nunca usa el motor. body: posición +
+        mistakes = [nº de jugada, 1..n]. Devuelve {best: {"nº": "Q16"}} solo con las que estén."""
+        pos = self._position(body)
+        n, idx = len(pos["moves"]), body.get("mistakes")
+        if not isinstance(idx, list) or len(idx) > AN_PRE_MAX or any(isinstance(i, bool) or not isinstance(i, int) or not 1 <= i <= n for i in idx):
+            raise AiError(400, f"mistakes must be a list of at most {AN_PRE_MAX} move numbers in 1..{n}")
+        if not self.cache or not idx:
+            return {"best": {}}
+        model, keys = self._model_id(), {}
+        for i in dict.fromkeys(idx):
+            color, vertex = pos["moves"][i - 1]
+            before = dict(pos, moves=pos["moves"][:i - 1])
+            keys[i] = cache_key(model, "analyze", before, before["moves"], {"visits": AN_VISITS_DEFAULT, "to_play": color, "played": vertex})
+        hit = self.cache.get_many(list(keys.values()))
+        best = {}
+        for i, k in keys.items():
+            cs = (hit.get(k) or {}).get("candidates") or []
+            if cs and cs[0].get("move"):
+                best[str(i)] = cs[0]["move"]
+        return {"best": best}
+
     def analyze(self, body):
         pos = self._position(body)
         to_play = body.get("to_play")

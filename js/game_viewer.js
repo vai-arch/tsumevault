@@ -242,7 +242,7 @@ let anState = { graph: null, graphOn: false, resByNode: new Map(), pvOn: false, 
 function anReset() {
   // filtro de errores: en tus partidas contra la IA, solo los tuyos; en las demás, todos
   anState = { graph: null, graphOn: false, graphLoading: false, resByNode: new Map(), pvOn: false, busy: false, errColor: (gmCurrentGame && gmCurrentGame.persp) || 'all',
-    est: null, times: undefined };   // PA4: estimación de la posición vista · PA5: tiempos pensados (se leen al dibujar)
+    est: null, times: undefined, best: {} };   // PA4: estimación de la posición vista · PA5: tiempos pensados (se leen al dibujar) · best: sugerencia de KataGo en cada error (nº -> vértice)
   anRenderInfo();
   { const s = document.getElementById('gm-an-status'); if (s) { s.style.display = 'none'; s.textContent = ''; } }
   if (gmCurrentGame && gmCurrentGame.uuid) anStatusPoll(anState);   // PA6
@@ -342,6 +342,21 @@ async function anToggleGraph() {
   document.getElementById('gm-graph').style.display = '';
   if (!anState.graph || !anState.graph.complete) { anLoadGraph(); return; }
   anDrawGraph(); anUpdateButtons();
+  anFetchBest(anState);   // por si el servidor ha terminado de analizar más errores
+}
+// Errores repetidos: pide al servidor la jugada sugerida de cada error (solo la que tenga en caché,
+// sin usar el motor) y repinta. Se llama al completarse la gráfica y al volver a mostrarla.
+async function anFetchBest(st) {
+  if (!st.graph || !st.graph.complete) return;
+  const want = anMistakes(st.graph.leads, st.graph.moves, AN_MISTAKE).map(m => m.i).filter(i => !st.best[i]);
+  if (!want.length) return;
+  const body = anBody(anMainLine()); if (!body) return;
+  try {
+    const d = await aiPost('/ai/mistake_best', Object.assign(body, { mistakes: want.slice(0, 200) }), 15000);
+    if (anState !== st || !d || !d.best) return;
+    Object.assign(st.best, d.best);
+    if (st.graphOn) anDrawGraph();
+  } catch (e) { }   // servidor antiguo o sin conexión: los errores se ven todos como nuevos
 }
 // AN3: la gráfica se pide por tramos (búsqueda corta por posición, ~1 s cada una; el servidor
 // guarda lo calculado y lo ya visto sale al instante) y se dibuja según llega. Si se abre otra
@@ -366,7 +381,7 @@ async function anLoadGraph() {
     fill(await cachedOnly());
     if (anState !== st) return;
     anDrawGraph(); anUpdateButtons();
-    if (st.graph.complete) { done(); return; }
+    if (st.graph.complete) { done(); anFetchBest(st); return; }
     let job = null;
     try { job = await aiPost('/ai/graph_job', Object.assign({}, body, { label: (gmCurrentGame && gmCurrentGame.name || '').replace(/\.sgf$/i, '').slice(0, 80) }, gmCurrentGame && gmCurrentGame.persp ? { mine: gmCurrentGame.persp } : {}), 15000); /* partidas contra la IA: mine = el servidor prepara solo mis errores */ } catch (e) { job = null; }
     if (anState !== st) return;
@@ -381,7 +396,7 @@ async function anLoadGraph() {
         if (anState !== st) return;
         anDrawGraph(); anUpdateButtons();
       }
-      if (st.graph.complete) done();
+      if (st.graph.complete) { done(); anFetchBest(st); }
       return;   // oculta: el servidor sigue; al volver a mostrarla se retoma la consulta
     }
     await anLoadGraphChunks(st, body, n);
@@ -434,10 +449,12 @@ function anDrawGraph() {
     svg.appendChild(mk('polygon', { points: `${X(0)},${H / 2} ${pts} ${X(done)},${H / 2}`, fill: 'rgba(212,168,74,.18)' }));
     svg.appendChild(mk('polyline', { points: pts, fill: 'none', stroke: 'var(--gold)', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' }));
   }
-  for (const m of anMistakes(leads, moves, AN_MISTAKE)) {
-    const c = mk('circle', { cx: X(m.i), cy: Y(vals[m.i]), r: m.loss >= AN_BLUNDER ? 4 : 3, fill: m.loss >= AN_BLUNDER ? 'var(--accent)' : '#e0a030',
-      opacity: anState.errColor === 'all' || m.color === anState.errColor ? 1 : 0.25 });
-    const t = mk('title', {}); t.textContent = `Jugada ${m.i} (${m.color === 'B' ? 'negras' : 'blancas'}): −${m.loss}`; c.appendChild(t);
+  const mistakes = anMistakes(leads, moves, AN_MISTAKE), rep = anRepeatedMistakes(mistakes, anState.best);
+  for (const m of mistakes) {   // relleno = error nuevo; hueco = KataGo sugería el mismo punto que en el error anterior de ese color
+    const col = m.loss >= AN_BLUNDER ? 'var(--accent)' : '#e0a030', r = m.loss >= AN_BLUNDER ? 4 : 3, prev = rep.get(m.i);
+    const c = mk('circle', Object.assign({ cx: X(m.i), cy: Y(vals[m.i]), opacity: anState.errColor === 'all' || m.color === anState.errColor ? 1 : 0.25 },
+      prev ? { r: r - 0.75, fill: 'var(--panel)', stroke: col, 'stroke-width': 1.5 } : { r, fill: col }));
+    const t = mk('title', {}); t.textContent = `Jugada ${m.i} (${m.color === 'B' ? 'negras' : 'blancas'}): −${m.loss}` + (prev ? ` · mismo punto que en la jugada ${prev}` : ''); c.appendChild(t);
     svg.appendChild(c);
   }
   if (tms) {   // PA5: una barra por jugada con tiempo (las mías); naranja/rojo si fue error
@@ -495,7 +512,7 @@ function anGoToMove(i) {
 // Modelo 1: se analiza la ÚLTIMA jugada del tablero (la que se ve marcada): la posición de
 // antes, con esa jugada como "played". En el inicio (sin jugadas) se analiza la primera jugada.
 async function anAnalyze() {
-  const node = gmCurrentNode, moves = anCurrentMoves(), st = anState;
+  const node = gmCurrentNode, moves = anCurrentMoves(), st = anState, onMain = anOnMainLine();
   if (st.resByNode.has(node)) {   // PB3: ya analizada: el 🔍 la oculta o la vuelve a mostrar (sin recalcular)
     st.anHidden = st.anHidden === node ? null : node;
     gmRenderCurrentNode(); return;
@@ -514,6 +531,7 @@ async function anAnalyze() {
     if (anState !== st) return;   // se abrió otra partida
     // Se guarda aunque se haya cambiado de jugada mientras tanto: se verá al volver a ella.
     st.resByNode.set(node, { node, data, moveNo: last ? moves.length : null });
+    if (onMain && last && data.candidates && data.candidates[0]) { st.best[moves.length] = data.candidates[0].move; if (st.graphOn && st.graph) anDrawGraph(); }   // errores repetidos
     if (gmCurrentNode === node) {
       st.pvOn = false;
       anMsg((gmCurrentGame && gmCurrentGame.name || '').replace(/\.sgf$/i, ''));
@@ -639,7 +657,7 @@ function anInitControls() {
 //   ficheros:  sgfUrl(path), lsGet(k), lsSet(k, v)
 //   servidor:  aiPost(path, body), aiToGtp(x, y), aiFromGtp(v), AI_OWN_HANDLER
 //   análisis (funciones puras del bloque IA3): anAnalysisText, anEstText, anGameInfoRows,
-//              anGraphCaption, anMistakes, anMoveTimes, anPosition, anSgfRootProps,
+//              anGraphCaption, anMistakes, anMoveTimes, anPosition, anRepeatedMistakes, anSgfRootProps,
 //              anStatusText, anThinkTxt
 //   DOM:       los controles #gm-controls (gm-btn-*, gm-timer-sel, gm-an-*), #board-hint, #comment-box
 // Y la página usa de aquí: gmOpenGame, gmInitControls, gmStopTimer, gmRenderCurrentNode,

@@ -265,6 +265,18 @@ function anMistakes(whiteLeads, moves, minLoss) {
   }
   return out;
 }
+// Errores repetidos en el mismo punto: un error es "repetido" si la jugada anterior del mismo
+// color (dos antes) también fue error y KataGo sugería el mismo punto en las dos (en cadena; cada
+// color por separado; un pase no es un punto). mistakes: salida de anMistakes; best: {nº: vértice}
+// con las sugerencias conocidas. Devuelve Map nº del error repetido -> nº del error anterior.
+function anRepeatedMistakes(mistakes, best) {
+  const isErr = new Set(mistakes.map(m => m.i)), out = new Map();
+  for (const m of mistakes) {
+    const p = m.i - 2, b = best && best[m.i];
+    if (p >= 1 && isErr.has(p) && b && b !== 'pass' && best[p] === b) out.set(m.i, p);
+  }
+  return out;
+}
 // Texto bajo la gráfica para la jugada actual cur (null = fuera de la línea principal):
 // lo que ganó o perdió quien la hizo y la ventaja tras ella, desde persp ('B' negras o el jugador).
 function anGraphCaption(whiteLeads, moves, persp, cur) {

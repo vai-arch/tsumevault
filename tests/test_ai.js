@@ -328,5 +328,16 @@ check('humano: RE del SGF desde negras (resign_me = abandonan negras)', f("aiRes
 check('humano: partida nueva con handicap la llevan negras', (() => { const g = f("aiNewGame({ level: AI_HUMAN_LEVEL, handicap: 3, holder: 'me', myColor: 'B', rules: 'japanese' })");
   return g.my_color === 'B' && g.handicap === 3 && g.hc_stones.length === 3 && f('aiToPlay')(g) === 'W'; })());
 
+// Errores repetidos en el mismo punto (gráfica del analizador)
+const RM = (ms, best) => [...ctx.anRepeatedMistakes(ms, best).entries()].map(([a, b]) => `${a}<${b}`).join(' ');
+const ERR = (is) => is.map(i => ({ i, color: i % 2 ? 'B' : 'W', loss: 7 }));
+check('repetidos: cadena del mismo color con el mismo punto sugerido', RM(ERR([5, 7, 9]), { 5: 'C3', 7: 'C3', 9: 'C3' }) === '7<5 9<7');
+check('repetidos: si cambia el punto, el error vuelve a ser nuevo', RM(ERR([5, 7, 9]), { 5: 'C3', 7: 'D4', 9: 'D4' }) === '9<7');
+check('repetidos: la jugada anterior del mismo color no fue error -> nuevo (aunque se analizara con 🔍)', RM(ERR([5, 9]), { 5: 'C3', 7: 'C3', 9: 'C3' }) === '');
+check('repetidos: cada color por separado (el error del rival en medio no cuenta)', RM(ERR([5, 6, 7]), { 5: 'C3', 6: 'C3', 7: 'C3' }) === '7<5');
+check('repetidos: sin sugerencia conocida -> nuevo; un pase no es un punto', RM(ERR([5, 7, 9]), { 5: 'C3', 9: 'C3' }) === ''
+  && RM(ERR([5, 7]), { 5: 'pass', 7: 'pass' }) === '' && RM(ERR([5, 7]), null) === '');
+check('anti-vacío: con sugerencias iguales sí marca', RM(ERR([1, 3]), { 1: 'Q16', 3: 'Q16' }) === '3<1');
+
 console.log('\nRESULTADO AI:', fails.length ? `${fails.length} FALLOS: ${fails.join(' | ')}` : 'TODO OK');
 process.exit(fails.length ? 1 : 0);

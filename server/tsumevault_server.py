@@ -47,6 +47,7 @@ Endpoints:
                      con from/to: tramo con búsqueda corta y caché; con cached_only: solo lo guardado (AN3/AN4)
     POST /ai/graph_job {rules, komi, handicap_stones, moves, label} -> encola la gráfica en segundo plano (AN4)
     POST /ai/analysis_status {uuids: [...]} -> {status: {uuid: {state: done|running|queued|none, ...}}} (PA6)
+    POST /ai/mistake_best {rules, komi, handicap_stones, moves, mistakes: [nº]} -> {best: {nº: vértice}} solo de la caché
     GET  /server/status -> estado del servidor para ⚙ (ST1)
 
     AR2 (archivo de partidas; solo lectura de archive/archive.db, en archive_api.py, SIN DB_LOCK):
@@ -3055,6 +3056,10 @@ def handle_ai_graph_job(body):  # AN4
     return _ai_call("graph_job", body)
 
 
+def handle_ai_mistake_best(body):  # errores repetidos en la gráfica: jugada sugerida de cada error (caché)
+    return _ai_call("mistake_best", body)
+
+
 AI_STATUS_MAX_UUIDS = 200
 
 
@@ -3140,6 +3145,7 @@ AI_POST_ROUTES = {
     "/ai/analyze": handle_ai_analyze,  # AN1
     "/ai/graph_job": handle_ai_graph_job,  # AN4
     "/ai/analysis_status": handle_ai_analysis_status,  # PA6
+    "/ai/mistake_best": handle_ai_mistake_best,
 }
 
 

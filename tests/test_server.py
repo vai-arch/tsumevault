@@ -1481,6 +1481,21 @@ _svc3.cache.put(_svc3.worker.done_key(_pos3, None), "graph_done", {}, {"at": "x"
 check("PA6: la marca de una partida analizada para los dos colores vale para mine=B",
       _svc3.analysis_status([("u1", _sgf3, "B"), ("u2", "(;GM[1]SZ[13];B[aa])", "B"), ("u3", "no es sgf", "W")])
       == {"u1": {"state": "done"}, "u2": {"state": "none"}, "u3": {"state": "none"}})
+# Errores repetidos: jugada sugerida de cada error, solo desde la caché (nunca el motor)
+_pos5 = _svc3._position(dict(_ae.sgf_to_position(_sgf3)))
+_k5 = lambda i: _ae.cache_key(_svc3._model_id(), "analyze", dict(_pos5, moves=_pos5["moves"][:i - 1]), _pos5["moves"][:i - 1],
+                               {"visits": _ae.AN_VISITS_DEFAULT, "to_play": _pos5["moves"][i - 1][0], "played": _pos5["moves"][i - 1][1]})
+_svc3.cache.put(_k5(3), "analyze", {}, {"candidates": [{"move": "C3"}, {"move": "D4"}]})
+_body5 = dict(_ae.sgf_to_position(_sgf3))   # moves como listas, igual que las manda la app
+check("REP: devuelve la sugerencia guardada y omite la que falta (sin motor)",
+      _svc3.mistake_best(dict(_body5, mistakes=[2, 3])) == {"best": {"3": "C3"}}, str(_svc3.mistake_best(dict(_body5, mistakes=[2, 3]))))
+check("REP anti-vacío: la clave es la misma que usa el análisis previo de errores", _svc3.cache.get(_k5(3)) is not None)
+for _bad in ([0], [4], ["3"], [True], "3", list(range(1, 4)) * 70):
+    try:
+        _svc3.mistake_best(dict(_body5, mistakes=_bad)); _ok = False
+    except _ae.AiError as _e:
+        _ok = _e.code == 400
+    check(f"REP: mistakes inválidos -> 400 ({str(_bad)[:20]})", _ok)
 _svc4 = _ae.AiService(env={"KATAGO_BACKGROUND": "0"}, cache=_MemCache())
 _svc4.cache.put(_svc4.worker.done_key(_pos3, "W"), "graph_done", {}, {"at": "x"})
 check("PA6: la marca de 'solo blancas' no vale para negras", _svc4.analysis_status([("u1", _sgf3, "B")]) == {"u1": {"state": "none"}}

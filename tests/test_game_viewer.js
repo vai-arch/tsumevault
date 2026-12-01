@@ -53,7 +53,7 @@ check('lo que la página usa del visor está declarado en el visor', pageUses.ev
 check('la lista de colecciones de Games se queda en la página', ['gmCollections', 'gmLoadCollections', 'gmLoadGameList'].every(x => P.has(x) && !V.has(x)));
 const host = ['wgoBoard', 'boardSize', 'initBoard', 'clearBoard', 'addLastMoveMark', 'moveQualityMark', 'switchToBoard',
   'playStoneSound', 'capturedAny', 'capsShow', 'sgfUrl', 'lsGet', 'lsSet', 'aiPost', 'aiToGtp', 'aiFromGtp', 'AI_OWN_HANDLER',
-  'anAnalysisText', 'anEstText', 'anGameInfoRows', 'anGraphCaption', 'anMistakes', 'anMoveTimes', 'anPosition',
+  'anAnalysisText', 'anEstText', 'anGameInfoRows', 'anGraphCaption', 'anMistakes', 'anMoveTimes', 'anPosition', 'anRepeatedMistakes',
   'anSgfRootProps', 'anStatusText', 'anThinkTxt'];
 const hostMissing = host.filter(x => !P.has(x));
 check('el contrato con la página está completo (tsumevault.html + board_core.js + ai_pure.js)', hostMissing.length === 0, hostMissing.join(', '));
@@ -99,7 +99,7 @@ vm.runInContext(`
   const AI_OWN_HANDLER = 'own';
   function anAnalysisText() { return ''; } function anEstText() { return ''; } function anGameInfoRows() { return []; }
   function anGraphCaption() { return ''; } function anMistakes() { return []; } function anMoveTimes() { return null; }
-  function anPosition() { return null; } function anSgfRootProps() { return {}; } function anStatusText() { return ''; } function anThinkTxt() { return ''; }
+  function anPosition() { return null; } function anRepeatedMistakes() { return new Map(); } function anSgfRootProps() { return {}; } function anStatusText() { return ''; } function anThinkTxt() { return ''; }
 `, ctx, { filename: 'host_stub.js' });
 let loadErr = null;
 try { vm.runInContext(viewer, ctx, { filename: 'game_viewer.js' }); } catch (e) { loadErr = e; }
