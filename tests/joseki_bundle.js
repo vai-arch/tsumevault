@@ -55,7 +55,7 @@
 
 // ── function jsNamePath( ──
     function jsNamePath(stack) {
-      return stack.filter(n => n.name).map(n => n.name).join(' · ');
+      return stack.filter(n => n.name).map(n => n.name);
     }
 
 // ── function jsGhostsVisible( ──
@@ -86,7 +86,7 @@
     function jsIsCleanLeaf(stack) {
       if (!stack.length) return false;
       const last = stack[stack.length - 1];
-      return !last.ctx && jsIsEndpoint(last) && stack.every(jsIsCleanNode);
+      return !last.ctx && jsIsEndpoint(last) && stack.every(jsIsCleanNode) && jsTenukis(stack).length <= 1;   // JA: con 2+ tenukis no es realista
     }
 
 // ── function jsOppSym( ──
@@ -150,3 +150,12 @@
 
 // ── function jsCaptured( ──
     function jsCaptured(stack, onBoard) { return jsNumbers(stack, (m, c) => !onBoard(m, c)); }
+
+// ── function jsHintText( ──
+    function jsHintText(file, names, tail, budget) {
+      const full = names.concat(tail).join(' · ') || file;
+      let kept = names.slice();
+      while (kept.length > 1 && kept.join(' · ').length > budget) kept.shift();
+      const head = kept.length < names.length ? ['…'].concat(kept) : kept;
+      return { text: head.concat(tail).join(' · ') || file, full };
+    }

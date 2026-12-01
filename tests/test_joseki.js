@@ -30,7 +30,7 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(T('joseki_bundle.js'), 'utf8'), ctx);
 const { jsXform, jsXformInv, jsMarkInfo, jsOptions, jsIsEndpoint, jsSignal, jsNamePath, jsGhostsVisible, jsNumbers,
   jsIsCleanNode, jsIsCleanLeaf, jsOppSym, jsOverlaps, jsPrCheck, jsMoveNumberAt, jsPrNextMode,
-  jsCleanLeaves, jsSente, jsTenukis, jsCaptured } = ctx;
+  jsCleanLeaves, jsSente, jsTenukis, jsCaptured, jsHintText } = ctx;
 const J = JSON.parse(fs.readFileSync(T('test_joseki_fixture.json'), 'utf8'));
 const JC = JSON.parse(fs.readFileSync(T('test_joseki_fixture_ctx.json'), 'utf8'));   // J3.2
 
@@ -148,6 +148,20 @@ check('símbolo: un pase implícito no se marca como ¿y si?', jsMarkInfo({ it: 
   check('JF: sin capturas, ninguna', jsCaptured([B('pd'), W('qc')], () => true).length === 0);
 }
 
+// JA: ajustes (puras)
+{
+  const B = m => ({ m, c: 'B' }), W = m => ({ m, c: 'W' });
+  check('JA: rama con un tenuki → limpia', jsIsCleanLeaf([B('pd'), W('pass'), B('qc')]));
+  check('JA: rama con dos tenukis (aunque sean de distinto color) → no limpia', !jsIsCleanLeaf([B('pd'), W('pass'), B('qc'), W('nc'), B('pass'), W('qd')]));
+  check('JA: franja: si cabe, todo', jsHintText('F', ['A', 'B'], ['End of line'], 56).text === 'A · B · End of line');
+  const long = ['Primera variante larga', 'Segunda variante larga', 'Tercera variante larga', 'Cuarta'];
+  const r = jsHintText('F', long, ['Practice ●○', 'esa va más tarde'], 40);
+  check('JA: franja: nombres largos se recortan por el principio con «…» y los avisos siguen', r.text === '… · Tercera variante larga · Cuarta · Practice ●○ · esa va más tarde', r.text);
+  check('JA: franja: el tooltip lleva la ruta completa', r.full === long.join(' · ') + ' · Practice ●○ · esa va más tarde');
+  check('JA: franja: un único nombre larguísimo no se quita', jsHintText('F', ['x'.repeat(80)], [], 56).text === 'x'.repeat(80));
+  check('JA: franja: sin nombres ni estado, el fichero', jsHintText('F', [], [], 56).text === 'F' && jsHintText('F', [], ['End of line'], 56).text === 'End of line');
+}
+
 // Opciones sobre el fichero real
 check('raíz: una opción, B pd buena', JSON.stringify(opts(J.root)) === JSON.stringify(['Bpd●']), opts(J.root).join(','));
 const nc = walk(['pd', 'nc']);
@@ -180,8 +194,8 @@ check('señal: jugada intermedia buena → ni bad ni end', JSON.stringify(jsSign
 
 // Ruta de nombres
 const stack = [walk(['pd']), walk(['pd', 'nc']), walk(['pd', 'nc', 'qf'])];
-check('ruta de nombres: solo los nodos con nombre', jsNamePath(stack) === 'Low Enclosure', jsNamePath(stack));
-check('ruta de nombres: vacía en la raíz', jsNamePath([]) === '');
+check('ruta de nombres: solo los nodos con nombre', jsNamePath(stack).join(' · ') === 'Low Enclosure', jsNamePath(stack).join(' · '));
+check('ruta de nombres: vacía en la raíz', jsNamePath([]).length === 0);
 
 // J3.1: fantasmas visibles
 check('J3.1 fantasmas: con "all ghosts" siempre, aunque haya una sola opción', jsGhostsVisible([1], true) === true);
@@ -238,7 +252,7 @@ check('J3.2 fantasmas: un contexto no cuenta como alternativa (contexto + 1 juga
 const ctxN = walk(['pd', 'qc', 'ctx-Bmc'], JC.root);
 check('J3.2: el contexto no es final de línea y su señal no es ni mala ni final', jsIsEndpoint(ctxN) === false
   && JSON.stringify(jsSignal(ctxN)) === JSON.stringify({ bad: false, end: false }));
-check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Keima Extension/.test(jsNamePath([walk(['pd'], JC.root), qcC, ctxN])));
+check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Keima Extension/.test(jsNamePath([walk(['pd'], JC.root), qcC, ctxN]).join(' · ')));
 
 // ── Parte 2: sw.js ──
 (async () => {
@@ -581,6 +595,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       const nSounds = sounds.length;
       pb.listeners.click();
       check('JP UI: entrar → modo práctica, barra de práctica en lugar de la del visor', A.mode === 'practice' && els['js-pr-controls'].style.display === 'flex' && els['js-controls'].style.display === 'none');
+      check('JA UI: entrando desde el visor no hay ◀ ▶ de ramas', els['js-pr-prev'].style.display === 'none' && els['js-pr-count'].style.display === 'none' && els['js-pr-next'].style.display === 'none');
       check('JP UI: por defecto juegas los dos colores (●○)', A.prMode === 'BW' && els['js-pr-mode'].textContent === '●○');
       check('JP UI: la referencia completa en su esquina y la opuesta vacía', ['pd', 'nc', 'qf', 'pb', 'qc', 'kc'].every(m => stoneAt(m.charCodeAt(0) - 97, m.charCodeAt(1) - 97)) && !stoneAt(...opp('pd')));
       check('JP UI: al entrar no suena nada y la cabecera dice Practice', sounds.length === nSounds && /Practice ●○/.test(hint()), hint());
@@ -673,8 +688,18 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       fb.listeners.click();
       check('JF UI: entrar → modo foto con su barra, 1/2', A.mode === 'photo' && els['js-ph-controls'].style.display === 'flex' && els['js-controls'].style.display === 'none' && els['js-ph-count'].textContent === '1/2');
       check('JF UI: se ve la foto final de la primera rama (6 piedras) y la cabecera lo dice', stones() === 6 && stoneAt(10, 2) && /Final position/.test(hint()) && /Low Enclosure/.test(hint()), hint());
-      check('JF UI: sente de negras (última jugada blanca) con tooltip', els['js-ph-sente'].textContent === '⚑●' && /juegan negras/.test(els['js-ph-sente'].title));
-      check('JF UI: sin tenukis, sin icono', els['js-ph-tenuki'].textContent === '');
+      check('JF UI: sente de negras (última jugada blanca) con tooltip explicado', els['js-ph-sente'].textContent === '⚑●' && /Sente: negras/.test(els['js-ph-sente'].title) && /última jugada de la rama fue de blancas/.test(els['js-ph-sente'].title) && /iniciativa/.test(els['js-ph-sente'].title), els['js-ph-sente'].title);
+      check('JF UI: sin tenukis, sin icono (botón oculto)', els['js-ph-tenuki'].textContent === '' && els['js-ph-tenuki'].style.display === 'none');
+      // JA: franja de estado
+      check('JA UI: la franja usa el estilo de josekis (crece hasta 3 líneas), sin nombre de fichero y con la ruta completa en el tooltip',
+        els['board-hint'].className === 'js-hint' && !/4-4 Joseki/.test(hint()) && els['board-hint'].title === 'Low Enclosure · Final position', els['board-hint'].className + ' | ' + hint() + ' | ' + els['board-hint'].title);
+      // JA: números en la foto
+      const phn = els['js-ph-nums'];
+      phn.listeners.click();
+      check('JA UI: 🔢 en la foto numera las piedras de la rama (1..6)', board.objs.filter(o => o._num).map(o => o.text).sort().join(',') === '1,2,3,4,5,6' && phn.classList.contains('active'), board.objs.filter(o => o._num).map(o => o.text).join(','));
+      check('JA UI: comparte la preferencia con el visor', lsStore.get('joseki_show_nums') === '1');
+      phn.listeners.click();
+      check('JA UI: al quitarlo desaparecen', !board.objs.some(o => o._num) && lsStore.get('joseki_show_nums') === '0');
       check('JF UI: ◀ apagado en la primera, ▶ encendido', els['js-ph-prev'].disabled && !els['js-ph-next'].disabled);
       els['js-ph-next'].listeners.click();
       check('JF UI: ▶ → 2/2, la otra rama (7 piedras) y ▶ se apaga', els['js-ph-count'].textContent === '2/2' && stones() === 7 && stoneAt(16, 9) && els['js-ph-next'].disabled && !els['js-ph-prev'].disabled);
@@ -693,9 +718,16 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       // practicar desde la foto y volver
       els['js-ph-practice'].listeners.click();
       check('JF UI: 🎯 desde la foto entra en la misma práctica, con esa rama', A.mode === 'practice' && A.pr.from === 'photo' && A.pr.stack.length === 7 && els['js-pr-controls'].style.display === 'flex' && els['js-ph-controls'].style.display === 'none');
+      check('JA UI: viniendo de la foto, la práctica muestra ◀ 2/2 ▶ (▶ apagado en la última)', els['js-pr-count'].style.display === '' && els['js-pr-count'].textContent === '2/2' && els['js-pr-next'].disabled && !els['js-pr-prev'].disabled);
+      els['js-pr-prev'].listeners.click();
+      check('JA UI: ◀ en la práctica pasa a practicar la rama anterior desde cero, sin salir a la foto', A.mode === 'practice' && A.pr.from === 'photo' && A.pr.stack.length === 6 && A.pr.idx === 0 && els['js-pr-count'].textContent === '1/2' && els['js-pr-prev'].disabled);
+      els['js-pr-next'].listeners.click();
+      check('JA UI: ▶ vuelve a la otra', A.pr.stack.length === 7 && els['js-pr-count'].textContent === '2/2');
       els['js-pr-exit'].listeners.click();
       check('JF UI: salir de la práctica vuelve a la foto, en la misma rama', A.mode === 'photo' && els['js-ph-count'].textContent === '2/2' && els['js-ph-controls'].style.display === 'flex' && stones() === 7);
-      A.jsHideBars(); A.jsShowBar(); A.jsRedraw();
+      A.jsHideBars();
+      check('JA UI: al salir de la pestaña la franja vuelve a su estilo normal', els['board-hint'].className === '' && els['board-hint'].title === '');
+      A.jsShowBar(); A.jsRedraw();
       check('JF UI: salir y volver a la pestaña mantiene la foto', A.mode === 'photo' && els['js-ph-controls'].style.display === 'flex' && els['js-ph-count'].textContent === '2/2' && stones() === 7 && /Final position/.test(hint()));
       els['js-ph-exit'].listeners.click();
       check('JF UI: salir de la foto → visor con esa rama desplegada', A.mode === 'view' && A.stack.length === 7 && A.stack[6].m === 'qj' && els['js-controls'].style.display === 'flex' && els['js-ph-controls'].style.display === 'none'
