@@ -176,6 +176,22 @@ check('todos los avisos posibles tienen texto y vibración',
 check('grabaciones a precargar: 3 fijas + cuenta + quedan_2..periodos-1',
   J(ctx.tcCueKeys(sys(0, 4, 5))) === J(['byoyomi', 'ultimo_periodo', 'fuera_de_tiempo', '1', '2', '3', '4', 'quedan_2', 'quedan_3']));
 check('grabaciones: sin reloj ninguna', ctx.tcCueKeys({ type: 'none' }).length === 0);
+// Cuenta hablada configurable (0–9): los números por encima solo vibran; el resto de avisos no cambia
+const cueN = (ev, n) => ctx.tcEventCue(ev, n);
+check('cuenta hablada 3: el 4 vibra sin voz y el 3 se dice',
+  cueN({ kind: 'count', n: 4 }, 3).quiet === true && cueN({ kind: 'count', n: 4 }, 3).vib.length === 1
+  && !cueN({ kind: 'count', n: 3 }, 3).quiet && cueN({ kind: 'count', n: 3 }, 3).text === 'tres');
+check('cuenta hablada 0: ningún número se dice, todos vibran',
+  [1, 2, 3, 4, 5, 6, 7, 8, 9].every(n => cueN({ kind: 'count', n }, 0).quiet === true && cueN({ kind: 'count', n }, 0).vib.length));
+check('cuenta hablada por defecto (9): se dicen todos',
+  [1, 5, 9].every(n => !cue({ kind: 'count', n }).quiet && !cueN({ kind: 'count', n }, 9).quiet));
+check('cuenta hablada 0: "Último periodo", "Quedan 3", "Byoyomi" y "Fuera de tiempo" se siguen diciendo',
+  [{ kind: 'period_used', left: 1 }, { kind: 'period_used', left: 3 }, { kind: 'byo_start', periods: 5 }, { kind: 'timeout' }, { kind: 'stones_left', n: 2 }]
+    .every(ev => !cueN(ev, 0).quiet && cueN(ev, 0).text));
+check('cuenta hablada 3: solo se precargan las grabaciones 1–3',
+  J(ctx.tcCueKeys(sys(0, 4, 30), 3)) === J(['byoyomi', 'ultimo_periodo', 'fuera_de_tiempo', '1', '2', '3', 'quedan_2', 'quedan_3'])
+  && J(ctx.tcCueKeys(f("tcNormalize({ type: 'canadian', main: 0, stones: 3, block: 120 })"), 0)) === J(['canadiense', 'fuera_de_tiempo', 'piedras_1', 'piedras_2', 'piedras_3']));
+check('anti-vacío: la cuenta atrás de un periodo de 30 s llega al 9', ctx.tcEventTimes(sys(0, 2, 30), ctx.tcStart(sys(0, 2, 30))).some(e => e.kind === 'count' && e.n === 9));
 check('grabaciones: cubren todos los avisos de la partida', (() => {
   const S = sys(5, 4, 10), keys = new Set(ctx.tcCueKeys(S));
   return ctx.tcEventTimes(S, ctx.tcStart(S)).every(ev => keys.has(cue(ev).key));

@@ -1410,6 +1410,12 @@
                   style="flex:1;accent-color:var(--gold);cursor:pointer;">
                 <span id="cfg-sfx-volume-val" style="font-family:var(--mono);font-size:10px;color:var(--dim2);width:32px;text-align:right;">100%</span>
               </div>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;" title="Últimos segundos del byoyomi que se dicen en voz; 0 = ninguno. La vibración sigue desde el 9">
+                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Cuenta hablada:</span>
+                <input id="cfg-spoken-count" type="number" min="0" max="9" step="1"
+                  style="width:48px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
+                <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">s</span>
+              </div>
               <label
                 style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:10px;">
                 <input type="checkbox" id="cfg-tap-confirm" style="accent-color:var(--gold);cursor:pointer;">
@@ -4358,6 +4364,7 @@
       document.getElementById('cfg-sound-enabled').checked = soundEnabled;
       document.getElementById('cfg-sfx-volume').value = sfxVolume;
       document.getElementById('cfg-sfx-volume-val').textContent = sfxVolume + '%';
+      document.getElementById('cfg-spoken-count').value = aiSpokenCountS();
       document.getElementById('cfg-tap-confirm').checked = tapConfirm;
       document.getElementById('cfg-second-chance').checked = secondChance;
       document.getElementById('cfg-music-enabled').checked = musicEnabled;
@@ -5006,6 +5013,11 @@
       sfxVolume = parseInt(e.target.value);
       document.getElementById('cfg-sfx-volume-val').textContent = sfxVolume + '%';
       localStorage.setItem(SFX_VOLUME_KEY, sfxVolume);
+    });
+    document.getElementById('cfg-spoken-count').addEventListener('change', e => {
+      const v = Math.max(0, Math.min(9, Math.round(Number(e.target.value)) || 0));
+      e.target.value = v;
+      lsSet(AI_SPOKEN_KEY, String(v));
     });
     document.getElementById('cfg-second-chance').addEventListener('change', e => {
       secondChance = e.target.checked;
@@ -8269,6 +8281,7 @@
 
     const AI_GAME_KEY = 'ai_current_game', AI_FORM_KEY = 'ai_form', AI_DELAY_KEY = 'ai_min_delay_ms';
     const AI_THINK_KEY = 'ai_min_think_s';   // PA3: segundos mínimos pensados antes de poder jugar (0 = sin mínimo)
+    const AI_SPOKEN_KEY = 'ai_spoken_count_s';   // últimos segundos de la cuenta atrás dichos en voz (0–9, por defecto 9)
     let aiActive = false;     // pestaña Play activa (análogo a gmActive/jsActive)
     let aiGame = null;        // partida en curso o la última terminada (localStorage)
     let aiBusy = false;       // esperando al servidor (jugada o recuento)
@@ -8346,11 +8359,11 @@
         a.addEventListener('error', () => { aiVoice.ok[key] = false; if (onDone) onDone(false); onDone = null; }, { once: true });
         a.load();
       };
-      const rest = () => tcCueKeys(g.tc).forEach(k => load(k));
+      const rest = () => tcCueKeys(g.tc, aiSpokenCountS()).forEach(k => load(k));
       if (aiVoice.probe === 'ok') { rest(); return; }
       if (aiVoice.probe === 'loading') return;
       aiVoice.probe = 'loading';
-      load('byoyomi', (ok) => { aiVoice.probe = ok ? 'ok' : 'missing'; if (ok && aiClockOn(aiGame)) tcCueKeys(aiGame.tc).forEach(k => load(k)); });
+      load('byoyomi', (ok) => { aiVoice.probe = ok ? 'ok' : 'missing'; if (ok && aiClockOn(aiGame)) tcCueKeys(aiGame.tc, aiSpokenCountS()).forEach(k => load(k)); });
     }
     function aiSpeak(text) {
       const ss = window.speechSynthesis; if (!ss || typeof SpeechSynthesisUtterance === 'undefined') return;
@@ -8370,9 +8383,9 @@
       try { const u = new SpeechSynthesisUtterance(' '); u.lang = 'es-ES'; u.volume = 0; window.speechSynthesis.speak(u); } catch (e) { }
     }
     function aiClockEvent(ev) {
-      const cue = tcEventCue(ev); if (!cue) return;
+      const cue = tcEventCue(ev, aiSpokenCountS()); if (!cue) return;
       try { if (navigator.vibrate) navigator.vibrate(cue.vib); } catch (e) { }
-      if (!soundEnabled) return;
+      if (!soundEnabled || cue.quiet) return;
       const a = aiVoice.ok[cue.key] ? aiVoice.audio[cue.key] : null;
       if (a) {
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); a.currentTime = 0; a.volume = sfxVolume / 100; a.play().catch(() => aiSpeak(cue.text)); }
@@ -8455,6 +8468,7 @@
         : tc && tc.type === 'canadian' ? `${dur(tc.main)} + ${tc.stones} piedras / ${dur(tc.block)}` : 'sin reloj';
     }
 
+    function aiSpokenCountS() { const v = parseInt(lsGet(AI_SPOKEN_KEY), 10); return v >= 0 && v <= 9 ? v : 9; }
     function aiMinThinkS() { const v = parseInt(lsGet(AI_THINK_KEY), 10); return v >= 0 && v <= 120 ? v : 10; }
     // PA3: en mi turno, mientras no haya pensado el mínimo no puedo poner piedra ni pasar. Lo pensado
     // es aiTurnE: arranca al aparecer la piedra de la IA y se para con la pausa, la estimación y la app oculta.

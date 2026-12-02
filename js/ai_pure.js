@@ -535,12 +535,14 @@ function tcHistoryText(sm) {
 }
 // RL3: qué decir y cómo vibrar en cada aviso del reloj. key = nombre de la grabación propia
 // (audio/clock/<key>.mp3); si no existe, se dice text con la voz del navegador.
-function tcEventCue(ev) {
+// spoken: últimos segundos de la cuenta atrás que se dicen en voz (0–9; sin valor, 9). Los demás
+// números solo vibran (quiet).
+function tcEventCue(ev, spoken = 9) {
   const W = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
   switch (ev.kind) {
     case 'byo_start': return ev.periods === 1 ? { key: 'ultimo_periodo', text: 'Byoyomi. Último periodo', vib: [300, 100, 300] }
       : { key: 'byoyomi', text: 'Byoyomi', vib: [300] };
-    case 'count': return { key: String(ev.n), text: W[ev.n] || String(ev.n), vib: [60] };
+    case 'count': return Object.assign({ key: String(ev.n), text: W[ev.n] || String(ev.n), vib: [60] }, ev.n > spoken ? { quiet: true } : {});
     case 'period_used': return ev.left === 1 ? { key: 'ultimo_periodo', text: 'Último periodo', vib: [300, 100, 300] }
       : { key: 'quedan_' + ev.left, text: 'Quedan ' + ev.left, vib: [400] };
     case 'can_start': return { key: 'canadiense', text: 'Byoyomi canadiense', vib: [300] };
@@ -551,16 +553,16 @@ function tcEventCue(ev) {
   }
 }
 // Grabaciones que puede usar una partida con este sistema (para precargarlas).
-function tcCueKeys(sys) {
+function tcCueKeys(sys, spoken = 9) {
   if (sys && sys.type === 'canadian') {
     const k = ['canadiense', 'fuera_de_tiempo'];
-    for (let n = 1; n <= Math.min(9, sys.block - 1); n++) k.push(String(n));
+    for (let n = 1; n <= Math.min(spoken, sys.block - 1); n++) k.push(String(n));
     for (let n = 1; n <= Math.min(5, sys.stones); n++) k.push('piedras_' + n);
     return k;
   }
   if (!sys || sys.type !== 'byoyomi') return [];
   const k = ['byoyomi', 'ultimo_periodo', 'fuera_de_tiempo'];
-  for (let n = 1; n <= Math.min(9, sys.period - 1); n++) k.push(String(n));
+  for (let n = 1; n <= Math.min(spoken, sys.period - 1); n++) k.push(String(n));
   for (let n = 2; n < sys.periods; n++) k.push('quedan_' + n);
   return k;
 }
