@@ -1357,7 +1357,7 @@
                 </div>
                 <div style="margin-top:10px">
                   <select class="fsel" id="stones-theme-sel">
-                    <option value="">Realistic</option>
+                    <option value="Shell">Shell</option>
                   </select>
                 </div>
                 <label id="bs-jitter-row" title="Each stone slightly off-centre, always the same (flat and image stones)">
@@ -4137,7 +4137,8 @@
       label.classList.toggle('selected', sel);
     }
 
-    // carrusel de piedras: Realistic y Flat (vista previa dibujada aquí) y luego los juegos de stones.json
+    // carrusel de piedras: los estilos de WGo y Flat (vista previa dibujada aquí con su propio dibujo) y luego los
+    // juegos de stones.json
     let bsPreviewCache = null;
     function bsPreviews() {
       if (bsPreviewCache) return bsPreviewCache;
@@ -4146,16 +4147,16 @@
         ctx.beginPath(); ctx.arc(32, 32, 28, 0, 2 * Math.PI); ctx.fillStyle = fill; ctx.fill();
         if (stroke) { ctx.lineWidth = 2; ctx.strokeStyle = stroke; ctx.stroke(); }
       };
-      const real = (c0, c1) => ctx => {
-        const g = ctx.createRadialGradient(24, 22, 3, 32, 32, 30); g.addColorStop(0, c0); g.addColorStop(1, c1);
-        ctx.beginPath(); ctx.arc(32, 32, 30, 0, 2 * Math.PI); ctx.fillStyle = g; ctx.fill();
-      };
-      return bsPreviewCache = { realistic: [mk(real('#5a5a5a', '#000')), mk(real('#fff', '#b8b8b8'))], flat: [mk(flat('#0d0d0d', '#6b6b6b')), mk(flat('#fff', '#1a1a1a'))] };
+      // tablero mínimo para que el handler de WGo dibuje una piedra centrada en el lienzo
+      const fake = { size: 19, ls: 0, stoneRadius: 29, theme: WGo.Board.themes.default, getX: () => 32, getY: () => 32 };
+      const wgo = (name, c) => ctx => WGo.Board.drawHandlers[name.toUpperCase()].stone.draw.call(ctx, { x: 3, y: 3, c }, fake);
+      bsPreviewCache = { [BS_FLAT]: [mk(flat('#0d0d0d', '#6b6b6b')), mk(flat('#fff', '#1a1a1a'))] };
+      for (const n of BS_WGO_STONES) bsPreviewCache[n] = [mk(wgo(n, WGo.B)), mk(wgo(n, WGo.W))];
+      return bsPreviewCache;
     }
     function stoneChoices() {
       const p = bsPreviews();
-      return [{ label: '', name: 'Realistic', black: [p.realistic[0]], white: [p.realistic[1]] },
-              { label: BS_FLAT, name: 'Flat', black: [p.flat[0]], white: [p.flat[1]] },
+      return [...[...BS_WGO_STONES, BS_FLAT].map(n => ({ label: n, name: n, black: [p[n][0]], white: [p[n][1]] })),
               ...stoneSets.map(s => ({ ...s, name: s.label }))];
     }
     function renderStonesNav() {
@@ -4171,8 +4172,7 @@
       const cur = bsCfgStyle().stones;
       sel.innerHTML = '';
       const add = (v, t) => { const opt = document.createElement('option'); opt.value = v; opt.textContent = t; opt.selected = v === cur; sel.appendChild(opt); };
-      add('', 'Realistic');
-      add(BS_FLAT, 'Flat');
+      for (const n of [...BS_WGO_STONES, BS_FLAT]) add(n, n);
       for (const set of stoneSets) add(set.label, set.label);
     }
     document.getElementById('stones-theme-sel').addEventListener('change', e => {
@@ -4195,7 +4195,7 @@
     }
 
     function selectBoard(value) { bsUpdateStyle({ bg: value }); }
-    function selectStoneSet(label) { bsUpdateStyle({ stones: label || '' }); }   // '' = realistas, BS_FLAT = planas
+    function selectStoneSet(label) { bsUpdateStyle({ stones: label || BS_DEFAULT_STONES }); }   // estilo de WGo, BS_FLAT = planas o juego de imagen
     async function loadSyncPresets() {
       try {
         const r = await fetch('conf/sync_servers.json', { signal: AbortSignal.timeout(2000) });
@@ -4964,7 +4964,7 @@
       updateStonesNav();
     });
     document.getElementById('stones-preview-pair').addEventListener('click', () => {
-      selectStoneSet(stoneChoices()[stoneSetIdx].label);   // '' = realistas, BS_FLAT = planas
+      selectStoneSet(stoneChoices()[stoneSetIdx].label);
     });
 
     document.getElementById('cfg-sync-url').addEventListener('change', e => {

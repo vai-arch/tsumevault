@@ -29,11 +29,13 @@ let run = env({ board_background: '#5c3a1e', stone_set_label: 'Kaya' });
 check('carga sin la página: board_style.js después de board_core.js', run('typeof bsApply') === 'function');
 check('migración: sin board_style_v1, el estilo por defecto sale de las claves antiguas y no hay excepciones',
   eq(run('bsModel'), { default: { bg: '#5c3a1e', stones: 'Kaya', jitter: false }, problems: null, games: null, joseki: null, play: null, archive: null }), JSON.stringify(run('bsModel')));
-check('migración: sin nada guardado, Classic y realistas', eq(run(`bsParseModel(null, null, null).default`), { bg: '#c4943a', stones: '', jitter: false }));
-check('modelo corrupto → se reconstruye con las claves antiguas', eq(run(`bsParseModel('{no json', '#e8dab0', '').default`), { bg: '#e8dab0', stones: '', jitter: false }));
+check('migración: sin nada guardado, Classic y Shell', eq(run(`bsParseModel(null, null, null).default`), { bg: '#c4943a', stones: 'Shell', jitter: false }));
+check('modelo corrupto → se reconstruye con las claves antiguas', eq(run(`bsParseModel('{no json', '#e8dab0', '').default`), { bg: '#e8dab0', stones: 'Shell', jitter: false }));
+check('migración: el antiguo «Realistic» (\'\') guardado pasa a Shell, en el de por defecto y en las secciones',
+  eq(run(`(m => [m.default.stones, m.joseki.stones, m.games])(bsParseModel(JSON.stringify({ default: { bg: '#000', stones: '' }, joseki: { stones: '' } }), null, null))`), ['Shell', 'Shell', null]));
 const parsed = run(`bsParseModel(JSON.stringify({ default: { bg: '#c8d1b0', stones: 'Flat', jitter: true }, games: { bg: 7, stones: null, jitter: 'si' }, play: null, raro: {} }), '#000', 'X')`);
 check('modelo guardado: se respeta y se limpia (valores raros → por defecto; claves desconocidas fuera)',
-  eq(parsed.default, { bg: '#c8d1b0', stones: 'Flat', jitter: true }) && eq(parsed.games, { bg: '#c4943a', stones: '', jitter: false }) && parsed.play === null && !('raro' in parsed), JSON.stringify(parsed));
+  eq(parsed.default, { bg: '#c8d1b0', stones: 'Flat', jitter: true }) && eq(parsed.games, { bg: '#c4943a', stones: 'Shell', jitter: false }) && parsed.play === null && !('raro' in parsed), JSON.stringify(parsed));
 
 // 2. secciones
 check('pestañas → secciones (las cuatro de problemas juntas)', eq(['collections', 'focus', 'free', 'review', 'games', 'josekis', 'play', 'otra'].map(t => run(`bsSectionOfTab('${t}')`)),
@@ -65,12 +67,21 @@ check('descolocación: ninguna pareja de vecinas se pisa en todo el 19×19 (como
 const store = {};
 run = env(store);
 run(`bsModel = bsWithStyle(bsWithStyle(bsParseModel(null, '#c4943a', ''), 'joseki', { bg: '#c8d1b0', stones: 'Flat', jitter: true }), 'default', { bg: '#5c3a1e' }); bsSave()`);
-check('bsSave guarda el modelo y las claves antiguas con el estilo por defecto', JSON.parse(store.board_style_v1).joseki.stones === 'Flat' && store.board_background === '#5c3a1e' && store.stone_set_label === '');
+check('bsSave guarda el modelo y las claves antiguas con el estilo por defecto', JSON.parse(store.board_style_v1).joseki.stones === 'Flat' && store.board_background === '#5c3a1e' && store.stone_set_label === 'Shell');
 run(`bsApply('joseki')`);
 check('bsApply: fondo, piedras planas y descolocación de la sección', run('currentBoardBg') === '#c8d1b0' && run('!!(currentStoneSet && currentStoneSet.flat)') && run('currentJitter') === true && run('bsSection') === 'joseki');
 run(`bsApply('games')`);
-check('bsApply: sección sin excepción → estilo por defecto (realistas)', run('currentBoardBg') === '#5c3a1e' && run('currentStoneSet') === null && run('currentJitter') === false);
-check('juego de piedras desconocido (o aún sin cargar) → realistas', run(`bsResolveStones('NoExiste')`) === null && run(`bsResolveStones('')`) === null);
+check('bsApply: sección sin excepción → estilo por defecto (Shell)', run('currentBoardBg') === '#5c3a1e' && eq(run('currentStoneSet'), { label: 'Shell', wgo: 'SHELL' }) && run('currentJitter') === false);
+check('juego de piedras desconocido (o aún sin cargar) → null (Shell)', run(`bsResolveStones('NoExiste')`) === null && run(`bsResolveStones('')`) === null && run(`buildStoneHandler(null) === WGo.Board.drawHandlers.SHELL`));
+check('los cinco estilos de WGo existen en wgo.min.js y cada uno da su propio handler (nunca undefined)',
+  run(`BS_WGO_STONES.every(n => { const h = buildStoneHandler(bsResolveStones(n)); return h && h === WGo.Board.drawHandlers[n.toUpperCase()] && typeof h.stone.draw === 'function'; })`) &&
+  run(`new Set(BS_WGO_STONES.map(n => buildStoneHandler(bsResolveStones(n)))).size`) === 5 && eq(run('BS_WGO_STONES'), ['Normal', 'Painted', 'Glow', 'Shell', 'Mono']));
+check('anti-vacío: REALISTIC no existe en esta WGo (era el fallo: stoneHandler undefined al repintar)', run('WGo.Board.drawHandlers.REALISTIC') === undefined);
+check('vista previa del carrusel: cada estilo de WGo dibuja negra y blanca en un lienzo suelto sin fallar',
+  run(`(() => { const fake = { size: 19, ls: 0, stoneRadius: 29, theme: WGo.Board.themes.default, getX: () => 32, getY: () => 32 }; let arcs = 0;
+    const ctx = new Proxy({}, { get: (t, k) => k in t ? t[k] : k === 'arc' ? () => { arcs++; } : k.startsWith('create') ? () => ({ addColorStop() { } }) : () => { }, set: (t, k, v) => { t[k] = v; return true; } });
+    for (const n of BS_WGO_STONES) for (const c of [WGo.B, WGo.W]) WGo.Board.drawHandlers[n.toUpperCase()].stone.draw.call(ctx, { x: 3, y: 3, c }, fake);
+    return arcs >= 10; })()`));
 
 // 5. repintado sin recrear el tablero
 run(`globalThis.FB = { theme: { gridLinesColor: 'orig', starColor: '#000' }, element: { style: {} }, redraws: 0, redraw() { this.redraws++; } }; wgoBoard = FB; bsApply('joseki')`);
@@ -80,7 +91,9 @@ check('repinta el MISMO tablero: fondo, piedras planas, líneas oscuras, sombra 
 run(`bsModel = bsWithStyle(bsModel, 'default', { bg: 'img/boards/kaya.jpg' }); bsApply('games')`);
 check('al volver a realistas se recupera el tema original y el fondo de imagen se pone como imagen',
   run('FB.theme.gridLinesColor') === 'orig' && run('FB.element.style.boxShadow') === '' && run('FB.element.style.backgroundImage') === "url('img/boards/kaya.jpg')" &&
-  run('FB.element.style.backgroundColor') === '' && run('FB.stoneHandler === WGo.Board.drawHandlers.REALISTIC') && run('FB.redraws') === 2);
+  run('FB.element.style.backgroundColor') === '' && run('FB.stoneHandler === WGo.Board.drawHandlers.SHELL') && run('FB.redraws') === 2);
+run(`bsModel = bsWithStyle(bsModel, 'default', { stones: 'Glow' }); bsApply('games')`);
+check('al repintar con otro estilo de WGo el tablero usa ese handler', run('FB.stoneHandler === WGo.Board.drawHandlers.GLOW') && run('FB.redraws') === 3);
 run('wgoBoard = null');
 
 // 6. piedras planas: dibujo
@@ -110,16 +123,34 @@ const JM = run('bsJitter(3, 4)');
 check('marca sobre piedra descolocada: se desplaza lo mismo que la piedra', eq(run(`markOps(true, { flat: true }, 3, 4)`), ['save', ['tr', JM[0] * 20, JM[1] * 20], 'draw', 'restore']), JSON.stringify(run(`markOps(true, { flat: true }, 3, 4)`)));
 check('al borrar la marca también (clear desplazado)', eq(run(`markOps(true, { flat: true }, 3, 4, 'clear')`), ['save', ['tr', JM[0] * 20, JM[1] * 20], 'clear', 'restore']));
 check('marca en intersección vacía: en el centro', eq(run(`markOps(true, { flat: true }, 5, 5)`), ['draw']));
-check('sin descolocación, o con piedras realistas: marcas en el centro', eq(run(`markOps(false, { flat: true }, 3, 4)`), ['draw']) && eq(run(`markOps(true, null, 3, 4)`), ['draw']));
+check('sin descolocación, o con piedras de WGo: marcas en el centro', eq(run(`markOps(false, { flat: true }, 3, 4)`), ['draw']) && eq(run(`markOps(true, null, 3, 4)`), ['draw']) && eq(run(`markOps(true, { label: 'Glow', wgo: 'GLOW' }, 3, 4)`), ['draw']));
 check('envolver dos veces no duplica el desplazamiento', run(`markOps(true, { flat: true }, 3, 4)`).filter(o => o === 'save').length === 1);
 check('el tablero envuelve los tipos de marca al añadirlos (por nombre o por objeto), sin cambiar su identidad',
   run(`(() => { const custom = { stone: { draw() { } } }; const fake = { _bsAddObject(o) { this.got = o; } };
     WGo.Board.prototype.addObject.call(fake, { x: 0, y: 0, type: 'TR' }); const t1 = WGo.Board.drawHandlers.TR.stone._bsWrapped === true;
     const o = { x: 0, y: 0, type: custom }; WGo.Board.prototype.addObject.call(fake, o); return t1 && custom.stone._bsWrapped === true && fake.got === o && o.type === custom; })()`));
 run('currentJitter = true; currentStoneSet = null;');
-check('con piedras realistas tampoco se descolocan las piedras planas/imagen (no aplica)', run('eq0 = bsStonePos({ x: 3, y: 4 }, BD); eq0[0] === 160 && eq0[1] === 180'));
+check('con piedras de WGo la descolocación no se aplica (se pisarían)', run('eq0 = bsStonePos({ x: 3, y: 4 }, BD); eq0[0] === 160 && eq0[1] === 180') &&
+  run(`currentStoneSet = { label: 'Mono', wgo: 'MONO' }; !bsJitterOn() && (eq0 = bsStonePos({ x: 3, y: 4 }, BD), eq0[0] === 160 && eq0[1] === 180)`));
 run(`currentStoneSet = { label: 'Flat', flat: true };`);
-check('buildStoneHandler: null → realistas; Flat → planas', run('buildStoneHandler(null) === WGo.Board.drawHandlers.REALISTIC') && run(`typeof buildStoneHandler({ flat: true }).shadow.draw`) === 'function');
+check('buildStoneHandler: null → Shell; Flat → planas', run('buildStoneHandler(null) === WGo.Board.drawHandlers.SHELL') && run(`typeof buildStoneHandler({ flat: true }).shadow.draw`) === 'function');
+// sombra plana: borrado propio que no toca las sombras vecinas (la capa de sombras de WGo comparte lienzo en diagonal)
+run(`globalThis.clr = (jit, x, y) => { currentJitter = jit; const c = { clearRect(...a) { this.r = a; } }; bsFlatHandler().shadow.clear.call(c, { x, y }, BD); return c.r; };
+  globalThis.shd = (jit, x, y) => { currentJitter = jit; const c = mkCtx(); bsFlatHandler().shadow.draw.call(c, { x, y }, BD); return c.ops[0]; };`);
+check('sombra plana: tiene clear propio (sin él WGo borra 4 radios y se come las sombras en diagonal)', run('typeof bsFlatHandler().shadow.clear') === 'function');
+const sh0 = run('shd(false, 3, 4)'), cl0 = run('clr(false, 3, 4)');
+check('sombra plana: el borrado cubre toda su sombra', cl0[0] <= sh0[1] - sh0[3] && cl0[1] <= sh0[2] - sh0[3] && cl0[0] + cl0[2] >= sh0[1] + sh0[3] && cl0[1] + cl0[3] >= sh0[2] + sh0[3], JSON.stringify([sh0, cl0]));
+const diagBad = run(`(() => { const bad = []; for (const jit of [false, true]) for (let x = 1; x < 18; x++) for (let y = 1; y < 18; y++) {
+    const [bx, by, bw, bh] = clr(jit, x, y);
+    for (const [ox, oy] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [2, 0], [0, 2], [-2, 0], [0, -2]]) {   // mismo lienzo de sombras
+      const [, sx, sy, sr] = shd(jit, x + ox, y + oy);
+      const nx = Math.max(bx, Math.min(sx, bx + bw)), ny = Math.max(by, Math.min(sy, by + bh));   // punto del cuadro más cercano a la otra sombra
+      if (Math.hypot(sx - nx, sy - ny) < sr) bad.push([jit, x, y, ox, oy]);
+    } } return bad; })()`);
+check('sombra plana: el borrado no toca la sombra de ninguna vecina del mismo lienzo (con y sin descolocación)', diagBad.length === 0, JSON.stringify(diagBad.slice(0, 5)));
+const JC = run('bsJitter(3, 4)'), clJ = run('clr(true, 3, 4)'), shJ = run('shd(true, 3, 4)');
+check('sombra plana con descolocación: el borrado va centrado donde está la sombra', Math.abs(clJ[0] + clJ[2] / 2 - shJ[1]) < 1e-9 && Math.abs(clJ[1] + clJ[3] / 2 - shJ[2]) < 1e-9 && Math.abs(shJ[1] - (160 + JC[0] * 20)) < 1e-9);
+run('currentJitter = false;');
 
 // 7. carga de stones.json / boards.json (una sola vez)
 (async () => {
@@ -137,7 +168,7 @@ check('buildStoneHandler: null → realistas; Flat → planas', run('buildStoneH
   check('stones.json y boards.json se piden una sola vez', calls === 2, String(calls));
   const r3 = env({});
   await r3('bsLoadVisual()');
-  check('sin red: listas vacías y realistas, sin errores', r3('stoneSets.length') === 0 && r3('currentStoneSet') === null);
+  check('sin red: listas vacías y Shell, sin errores', r3('stoneSets.length') === 0 && r3('currentStoneSet.wgo') === 'SHELL');
   console.log(`\n${N - FAILS}/${N} PASS`);
   process.exit(FAILS ? 1 : 0);
 })();

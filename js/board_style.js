@@ -6,7 +6,8 @@
 // E2: un estilo por defecto y excepciones opcionales por sección (problems, games, joseki, play, archive),
 //     guardado en localStorage['board_style_v1']. Un estilo = { bg, stones, jitter }:
 //       bg     — color '#rrggbb' o ruta de imagen (como board_background)
-//       stones — '' = realistas (WGo), 'Flat' = planas, o el label de un juego de stones.json
+//       stones — un estilo de WGo (Normal, Painted, Glow, Shell, Mono), 'Flat' = planas, o el label de un juego de
+//                stones.json. El antiguo '' («Realistic», que en realidad era Shell) se lee como Shell
 //       jitter — descolocación fija de las piedras (planas y de imagen), apagada por defecto; con ella encendida las
 //                de imagen se dibujan del tamaño de las planas, para que no se pisen
 //     Al cambiar de sección se repinta el MISMO tablero (WGo lee fondo y piedras en cada repintado): no se pierde
@@ -19,6 +20,8 @@ const BOARD_STYLE_KEY = 'board_style_v1';
 const STONE_SET_KEY = 'stone_set_label';
 const BS_SECTIONS = [['problems', 'Problems'], ['games', 'Games'], ['joseki', 'Joseki'], ['play', 'Play'], ['archive', 'Archive']];
 const BS_FLAT = 'Flat';                 // valor de stones para las piedras planas
+const BS_WGO_STONES = ['Normal', 'Painted', 'Glow', 'Shell', 'Mono'];   // estilos de WGo: el handler es el nombre en mayúsculas
+const BS_DEFAULT_STONES = 'Shell';
 const BS_DEFAULT_BG = '#c4943a';
 const BS_JITTER_MAX = 0.04;             // descolocación máxima, en fracción de casilla: con piedras de radio
                                         // BS_FLAT_RADIUS (0,46 casilla) dos vecinas como mucho se tocan, nunca se pisan
@@ -27,7 +30,7 @@ const BS_FLAT_RADIUS = 0.92;            // radio de la piedra plana respecto al 
 // ── funciones puras ──
 function bsCleanStyle(s) {
   s = s && typeof s === 'object' ? s : {};
-  return { bg: typeof s.bg === 'string' && s.bg ? s.bg : BS_DEFAULT_BG, stones: typeof s.stones === 'string' ? s.stones : '', jitter: s.jitter === true };
+  return { bg: typeof s.bg === 'string' && s.bg ? s.bg : BS_DEFAULT_BG, stones: typeof s.stones === 'string' && s.stones ? s.stones : BS_DEFAULT_STONES, jitter: s.jitter === true };
 }
 // modelo guardado → modelo limpio; sin modelo, se crea el de por defecto con las claves antiguas (nadie ve cambio)
 function bsParseModel(raw, legacyBg, legacyStones) {
@@ -79,7 +82,8 @@ function bsLoadVisual() {
 }
 function bsResolveStones(label) {
   if (label === BS_FLAT) return { label: BS_FLAT, flat: true };
-  return (label && stoneSets.find(s => s.label === label)) || null;   // null = realistas (o juego aún sin cargar)
+  if (BS_WGO_STONES.includes(label)) return { label, wgo: label.toUpperCase() };
+  return (label && stoneSets.find(s => s.label === label)) || null;   // null = Shell (o juego aún sin cargar)
 }
 function bsSave() {
   lsSet(BOARD_STYLE_KEY, JSON.stringify(bsModel));
@@ -111,8 +115,8 @@ function bsStyleBoard(board) {
   board.theme = flat ? { ...board._bsTheme, gridLinesColor: 'rgba(26,31,26,0.9)', starColor: '#1a1f1a' } : { ...board._bsTheme };
   board.element.style.boxShadow = flat ? '0 1px 3px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.14)' : '';
 }
-// la descolocación solo se aplica a piedras planas y de imagen (las realistas las dibuja WGo por su cuenta)
-function bsJitterOn() { return currentJitter && !!currentStoneSet; }
+// la descolocación solo se aplica a piedras planas y de imagen (las de WGo ocupan la casilla entera y se pisarían)
+function bsJitterOn() { return currentJitter && !!currentStoneSet && !currentStoneSet.wgo; }
 // centro de la piedra, con la descolocación si está activada
 function bsStonePos(a, board) {
   let x = board.getX(a.x), y = board.getY(a.y);
@@ -120,14 +124,21 @@ function bsStonePos(a, board) {
   return [x, y];
 }
 // piedras planas: sombra propia (en la capa de sombras de WGo, que ya va desplazada abajo a la derecha) y piedra
+const BS_FLAT_SHADOW = BS_FLAT_RADIUS * 1.12;   // radio de la sombra plana respecto al de WGo
 function bsFlatHandler() {
   return {
     shadow: {
       draw: function (a, board) {
-        const [x, y] = bsStonePos(a, board), r = board.stoneRadius * BS_FLAT_RADIUS * 1.12;
+        const [x, y] = bsStonePos(a, board), r = board.stoneRadius * BS_FLAT_SHADOW;
         const g = this.createRadialGradient(x, y, 0, x, y, r);
         g.addColorStop(0, 'rgba(0,0,0,0.32)'); g.addColorStop(0.78, 'rgba(0,0,0,0.32)'); g.addColorStop(1, 'rgba(0,0,0,0)');
         this.fillStyle = g; this.beginPath(); this.arc(x, y, r, 0, 2 * Math.PI); this.fill();
+      },
+      // la capa de sombras de WGo tiene solo 2 lienzos (las vecinas en diagonal comparten lienzo): sin clear propio WGo
+      // borra un cuadrado de 4 radios y se come media sombra de las diagonales. Se borra solo la sombra de esta piedra.
+      clear: function (a, board) {
+        const [x, y] = bsStonePos(a, board), r = board.stoneRadius * BS_FLAT_SHADOW + 1;
+        this.clearRect(x - r, y - r, 2 * r, 2 * r);
       }
     },
     stone: {

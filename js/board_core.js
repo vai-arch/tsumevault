@@ -21,7 +21,7 @@ function syncFetch(path, opts = {}) {
   return fetch(SYNC_SERVER + path, { ...opts, headers });
 }
 let currentBoardBg = localStorage.getItem(BOARD_BG_KEY) || '#c4943a';
-let currentStoneSet = null; // {label, black:[], white:[]} or null = REALISTIC
+let currentStoneSet = null; // {label, wgo} | {label, flat} | {label, black:[], white:[]} | null = Shell (js/board_style.js)
 // ⇠ #4 (antes en tsumevault.html, línea 1972)
 let soundEnabled = localStorage.getItem(SOUND_KEY) !== 'false';
 let sfxVolume = parseInt(localStorage.getItem(SFX_VOLUME_KEY));
@@ -104,7 +104,8 @@ function getImg(src) {
 function pickVariant(list, x, y) { return list[(x * 13 + y * 7) % list.length]; }
 // ⇠ #10 (antes en tsumevault.html, línea 5076)
 function buildStoneHandler(set) {
-  if (!set) return WGo.Board.drawHandlers.REALISTIC;
+  if (!set) return WGo.Board.drawHandlers.SHELL;
+  if (set.wgo) return WGo.Board.drawHandlers[set.wgo] || WGo.Board.drawHandlers.SHELL;   // estilos de WGo
   if (set.flat) return bsFlatHandler();   // E3: piedras planas (js/board_style.js)
   return {
     stone: {
