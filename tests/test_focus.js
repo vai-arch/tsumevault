@@ -133,20 +133,7 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
   check('progreso: % del Focus = última sesión completada', J(prog.last) === J({ ok: 2, total: 3, pct: 67 }), J(prog.last));
   check('progreso por capítulo = última sesión completada que lo incluyó',
     J(prog.byChapter) === J({ 1: { ok: 2, total: 2, pct: 100 }, 2: { ok: 1, total: 2, pct: 50 }, 3: { ok: 0, total: 1, pct: 0 } }), J(prog.byChapter));
-  // FC9: % de la tarjeta = capítulos En trabajo ahora, con su última sesión; cada problema pesa igual
-  {
-    const wp = (u) => ctx.localFocusWorkPct(ctx.localFocusChapters(u), ctx.localFocusProgress(u));
-    check('FC9: % de tarjeta = En trabajo actuales (ch1 2/2 + ch3 0/1 = 2/3); el promocionado ch2 no cuenta',
-      J(wp(F)) === J({ ok: 2, total: 3, pct: 67 }), J(wp(F)));
-    ctx.localFocusSetPromoted(F, 3, true);
-    check('FC9: al promocionar un capítulo sale del % en el acto (solo ch1 → 100%)', J(wp(F)) === J({ ok: 2, total: 2, pct: 100 }), J(wp(F)));
-    ctx.localFocusSetPromoted(F, 3, false);
-    ctx.localFocusSetPromoted(F, 2, false);
-    check('FC9: devolverlo a En trabajo lo vuelve a sumar con su última sesión (ch2 1/2) y pesa por problema',
-      J(wp(F)) === J({ ok: 3, total: 5, pct: 60 }), J(wp(F)));
-    ctx.localFocusSetPromoted(F, 2, true);
-    check('FC9: un Focus sin sesiones → pct null', ctx.localFocusWorkPct(ctx.localFocusChapters(G), ctx.localFocusProgress(G)).pct === null);
-  }
+  ctx.localFocusSetPromoted(F, 3, true); ctx.localFocusSetPromoted(F, 3, false);
   check('capítulo sin sesiones completadas → sin entrada en byChapter', ctx.localFocusAddChapter(F, 4).ok && !(4 in ctx.localFocusProgress(F).byChapter));
 
   // ── pendiente hoy ──
@@ -199,58 +186,71 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
   check('no se escriben filas sin updated_at (todas las escrituras dejan synced=0 con fecha)',
     q1('SELECT COUNT(*) c FROM focus_chapters WHERE updated_at IS NULL OR updated_at=\'\'').c === 0);
 
-  // ── FC15: sugerencia de capítulos listos para promocionar ──
+  // ── FC16: nivel 0..3 por capítulo (estrella que se llena) ──
   {
     run(`
       dbExec("INSERT INTO collections (source,set_id,name,folder) VALUES ('th',9,'Col S','s')", []);
-      dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name) VALUES (6,'th',9,1,0,'Seis'),(7,'th',9,2,0,'Siete')", []);
-      dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path) VALUES ('th','a1',9,6,1,'x'),('th','a2',9,6,2,'x'),('th','b1',9,7,1,'x'),('th','b2',9,7,2,'x')", []);
+      dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name) VALUES (6,'th',9,1,0,'Seis'),(7,'th',9,2,0,'Siete'),(8,'th',9,3,0,'Ocho')", []);
+      dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path) VALUES ('th','a1',9,6,1,'x'),('th','a2',9,6,2,'x'),('th','b1',9,7,1,'x'),('th','b2',9,7,2,'x'),('th','c1',9,8,1,'x')", []);
     `);
-    const K = ctx.localFocusCreate('Sugerencias').uuid;
+    const K = ctx.localFocusCreate('Niveles').uuid;
     ctx.localFocusAddChapter(K, 6); ctx.localFocusAddChapter(K, 7);
     run(`dbExec("UPDATE focus_chapters SET updated_at='2026-10-01T00:00:00Z' WHERE focus_uuid=?", ['${K}'])`);
     let n = 0;
-    const sess = (day, res, completed = 1) => {   // res: {problem_id: 'correct'|'wrong'}
-      const u = 'sg-' + (++n), t = `2026-10-${String(day).padStart(2, '0')}T10:00:00Z`;
+    const sess = (day, res, hour = 10, completed = 1) => {   // res: {problem_id: 'correct'|'wrong'}
+      const u = 'lv-' + (++n), t = `2026-10-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`;
       run(`dbExec("INSERT INTO focus_sessions (uuid,focus_uuid,started_at,ended_at,completed,updated_at,synced) VALUES (?,?,?,?,?,?,0)", ['${u}','${K}','${t}',${completed ? `'${t}'` : 'null'},${completed},'${t}'])`);
       for (const [pid, r] of Object.entries(res)) run(`localInsertAttempt('th', '${pid}', null, '${r}', 100, '${u}')`);
       return u;
     };
     const ok = { a1: 'correct', a2: 'correct', b1: 'correct', b2: 'correct' };
-    const sug = (thr = 90) => [...ctx.localFocusSuggested(K, ctx.localFocusChapters(K), thr)].sort();
-    check('FC15: sin sesiones no hay sugerencias', J(sug()) === J([]));
-    sess(2, ok); sess(3, ok);
-    check('FC15: con solo 2 sesiones buenas no hay sugerencia', J(sug()) === J([]));
-    check('FC15 (no vacío): los capítulos tienen intentos en las sesiones', ctx.localFocusProgress(K).byChapter[6]?.total === 2 && ctx.localFocusProgress(K).byChapter[7]?.total === 2);
-    sess(4, { a1: 'correct', a2: 'correct', b1: 'correct', b2: 'wrong' });
-    check('FC15: 3 sesiones ≥ umbral → sugerido; una al 50% → no', J(sug()) === J([6]), J(sug()));
-    check('FC15: no vale la media (100,100,50 = 83% ≥ 80 pero una sesión < 80)', J(sug(80)) === J([6]), J(sug(80)));
-    check('FC15: justo en el umbral cuenta (≥, no >): 100% con umbral 100', J(sug(100)) === J([6]), J(sug(100)));
-    sess(5, ok); sess(6, ok);
-    sess(7, ok, 0);
-    check('FC15: una sesión incompleta no cuenta (las 3 últimas completadas siguen incluyendo el 50%)', J(sug()) === J([6]), J(sug()));
-    sess(8, ok);
-    check('FC15: con 3 sesiones completadas buenas tras el 50% → sugerido', J(sug()) === J([6, 7]), J(sug()));
+    const lv = (day, thr = 90) => J(Object.fromEntries([...ctx.localFocusLevels(K, ctx.localFocusChapters(K), thr, `2026-10-${String(day).padStart(2, '0')}`)].sort((x, y) => x[0] - y[0])));
+    check('FC16: sin sesiones → nivel 0', lv(2) === J({ 6: 0, 7: 0 }), lv(2));
+    sess(2, ok);
+    check('FC16: una sesión buena hoy sube a 1 (hoy ya cuenta para subir)', lv(2) === J({ 6: 1, 7: 1 }), lv(2));
+    check('FC16: hoy sin sesión todavía no resta', lv(3) === J({ 6: 1, 7: 1 }), lv(3));
+    check('FC16: un día pasado sin sesión del Focus resta 1', lv(4) === J({ 6: 0, 7: 0 }), lv(4));
+    check('FC16 (no vacío): las sesiones tienen intentos de los dos capítulos', ctx.localFocusProgress(K).byChapter[6]?.total === 2 && ctx.localFocusProgress(K).byChapter[7]?.total === 2);
+    sess(3, ok); sess(4, ok);
+    check('FC16: días seguidos buenos suben 1 por día', lv(3) === J({ 6: 2, 7: 2 }) && lv(4) === J({ 6: 3, 7: 3 }), lv(3) + lv(4));
+    sess(4, { a1: 'wrong', a2: 'wrong', b1: 'wrong', b2: 'wrong' }, 18);
+    check('FC16: con dos sesiones el mismo día manda la primera (la mala de la tarde no baja)', lv(4) === J({ 6: 3, 7: 3 }), lv(4));
+    sess(5, { a1: 'wrong', a2: 'correct', b1: 'correct', b2: 'correct' });
+    check('FC16: sesión mala (50%) deja el capítulo a 0; tope 3 en el bueno', lv(5) === J({ 6: 0, 7: 3 }), lv(5));
+    sess(6, ok, 9); sess(6, ok, 12);
+    check('FC16: dos sesiones buenas el mismo día suben solo 1', lv(6) === J({ 6: 1, 7: 3 }), lv(6));
+    sess(7, { a1: 'correct', a2: 'correct', b1: 'correct', b2: 'wrong' });
+    check('FC16: sube uno y baja a 0 el otro en la misma sesión', lv(7) === J({ 6: 2, 7: 0 }), lv(7));
+    check('FC16: justo en el umbral cuenta (≥): con umbral 50 los 50% suben', lv(7, 50) === J({ 6: 3, 7: 3 }), lv(7, 50));
+    sess(9, ok, 10, 0);
+    check('FC16: el día 8 sin sesión resta; hoy (9) no', lv(9) === J({ 6: 1, 7: 0 }), lv(9));
+    check('FC16: una sesión incompleta no cuenta ni evita la bajada (8 y 9 → −2)', lv(10) === J({ 6: 0, 7: 0 }), lv(10));
+    sess(11, { a1: 'wrong', a2: 'correct', b1: 'correct', b2: 'correct' }, 8); sess(11, ok, 20);
+    check('FC16: primera del día mala y segunda buena → manda la primera', lv(11) === J({ 6: 0, 7: 1 }), lv(11));
     ctx.localFocusSetPromoted(K, 6, true);
-    check('FC15: un capítulo listo para Run no se sugiere', J(sug()) === J([7]) && ctx.localFocusChapters(K).find(c => c.chapter_id === 6).state === 'ready');
-    run(`dbExec("UPDATE focus_chapters SET updated_at='2026-10-01T00:00:00Z' WHERE focus_uuid=? AND chapter_id=6", ['${K}'])`);
-    check('FC15: listo para Run no se sugiere aunque sus sesiones sean buenas y posteriores a su fecha', J(sug()) === J([7]), J(sug()));
+    check('FC16: un capítulo listo para Run no tiene nivel', lv(11) === J({ 7: 1 }) && ctx.localFocusChapters(K).find(c => c.chapter_id === 6).state === 'ready', lv(11));
     ctx.localFocusSetPromoted(K, 6, false);
-    check('FC15: devuelto a En trabajo empieza de cero (sus sesiones anteriores no cuentan)', J(sug()) === J([7]), J(sug()));
-    ctx.localFocusRemoveChapter(K, 7); ctx.localFocusAddChapter(K, 7);
-    check('FC15: sacado y vuelto a meter también empieza de cero', J(sug()) === J([]), J(sug()));
     {
-      const L = ctx.localFocusCreate('Incompletas').uuid;
-      run(`dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name) VALUES (8,'th',9,3,0,'Ocho')", []); dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path) VALUES ('th','c1',9,8,1,'x')", [])`);
-      ctx.localFocusAddChapter(L, 8);
-      run(`dbExec("UPDATE focus_chapters SET updated_at='2026-10-01T00:00:00Z' WHERE focus_uuid=?", ['${L}'])`);
-      const s2 = (day, completed) => { const u = 'inc-' + day, t = `2026-10-${String(day).padStart(2, '0')}T10:00:00Z`;
-        run(`dbExec("INSERT INTO focus_sessions (uuid,focus_uuid,started_at,ended_at,completed,updated_at,synced) VALUES (?,?,?,?,?,?,0)", ['${u}','${L}','${t}',${completed ? `'${t}'` : 'null'},${completed},'${t}'])`);
-        run(`localInsertAttempt('th', 'c1', null, 'correct', 100, '${u}')`); };
-      s2(2, 1); s2(3, 1); s2(4, 0);
-      check('FC15: 2 completadas + 1 incompleta (todas al 100%) → no sugerido', ctx.localFocusSuggested(L, ctx.localFocusChapters(L), 90).size === 0);
+      const lvNow = ctx.localFocusLevels(K, ctx.localFocusChapters(K), 90);
+      check('FC16: devuelto a En trabajo empieza de 0 (sus sesiones anteriores no cuentan)', lvNow.get(6) === 0, J([...lvNow]));
     }
-    check('FC15: un Focus sin capítulos En trabajo → conjunto vacío', ctx.localFocusSuggested(G, [], 90).size === 0);
+    {
+      const L = ctx.localFocusCreate('Tarde').uuid;
+      run(`dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name) VALUES (9,'th',9,4,0,'Nueve')", []); dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path) VALUES ('th','d1',9,9,1,'x')", [])`);
+      ctx.localFocusAddChapter(L, 8); ctx.localFocusAddChapter(L, 9);
+      run(`dbExec("UPDATE focus_chapters SET updated_at='2026-10-20T12:00:00Z' WHERE focus_uuid=? AND chapter_id=8", ['${L}'])`);
+      run(`dbExec("UPDATE focus_chapters SET updated_at='2026-10-01T00:00:00Z' WHERE focus_uuid=? AND chapter_id=9", ['${L}'])`);   // otro capítulo más antiguo: la consulta no filtra por fecha
+      const s3 = (u, t, pid, r) => { run(`dbExec("INSERT INTO focus_sessions (uuid,focus_uuid,started_at,ended_at,completed,updated_at,synced) VALUES (?,?,?,?,1,?,0)", ['${u}','${L}','${t}','${t}','${t}'])`); if (pid) run(`localInsertAttempt('th', '${pid}', null, '${r}', 100, '${u}')`); };
+      s3('t-1', '2026-10-20T09:00:00Z', 'c1', 'wrong');  // mañana, ANTES de que (re)entrara el capítulo: no cuenta
+      s3('t-2', '2026-10-20T18:00:00Z', 'c1', 'correct'); // la de la tarde ya lo incluye
+      const g = (d) => ctx.localFocusLevels(L, ctx.localFocusChapters(L), 90, d).get(8);
+      check('FC16: (re)entrado a mitad de día → cuenta la primera sesión de ese día posterior a su entrada', g('2026-10-20') === 1, String(g('2026-10-20')));
+      s3('t-4', '2026-10-21T09:00:00Z', 'c1', 'correct');
+      s3('t-3', '2026-10-22T09:00:00Z');                 // sesión completa del Focus el 22 sin intentos del capítulo
+      check('FC16: un día con sesión del Focus no resta aunque el capítulo no saliera en ella', g('2026-10-21') === 2 && g('2026-10-23') === 2 && g('2026-10-24') === 1,
+        `${g('2026-10-21')} ${g('2026-10-23')} ${g('2026-10-24')}`);
+    }
+    check('FC16: un Focus sin capítulos En trabajo → mapa vacío', ctx.localFocusLevels(G, [], 90).size === 0);
   }
 
   console.log('\n' + (fails.length === 0 ? 'TODO OK' : `FALLOS: ${fails.length}`));

@@ -2942,41 +2942,44 @@
       for (const [cid, c] of byCh) res.byChapter[cid] = { ok: c.ok, total: c.total, pct: focusPct(c.ok, c.total) };
       return res;
     }
-    // FC9: % de la tarjeta = capitulos En trabajo AHORA (existentes), cada uno con los datos de
-    // su ultima sesion completada; cada problema pesa lo mismo. Sin datos -> pct null.
-    // Un promocionado sale en el acto; uno recien anadido no cuenta hasta su primera sesion.
-    function localFocusWorkPct(chapters, progress) {
-      let ok = 0, total = 0;
-      for (const c of chapters) {
-        if (c.state !== 'work' || c.missing) continue;
-        const p = progress.byChapter[c.chapter_id];
-        if (p) { ok += p.ok; total += p.total; }
+    // FC16: nivel 0..3 de cada capitulo En trabajo (derivado del historial, no se guarda).
+    // Dia a dia (dia local) desde que entro en En trabajo (since = updated_at de su fila;
+    // anadir, devolver o sacar y volver a meter reinicia a 0): la PRIMERA sesion completada
+    // del dia que lo incluyo decide (% primer intento >= threshold: +1 hasta 3; si no: 0);
+    // un dia anterior a hoy sin ninguna sesion completada del Focus resta 1 (minimo 0).
+    // Como mucho un cambio por dia. Nivel 3 = sugerencia de promocion (decide Victor).
+    // Devuelve Map chapter_id -> nivel.
+    function localFocusLevels(uuid, chapters, threshold, today = localDateStr()) {
+      const out = new Map();
+      const work = chapters.filter(c => c.state === 'work' && !c.missing && c.since);
+      if (!work.length) return out;
+      const sess = dbQuery('SELECT uuid, started_at, ended_at FROM focus_sessions WHERE focus_uuid=? AND completed=1 AND ended_at IS NOT NULL ORDER BY ended_at ASC, uuid ASC', [uuid]);
+      const dayOf = (iso) => localDateStr(new Date(iso));
+      const sessionDays = new Set(sess.map(s => dayOf(s.ended_at)));
+      const info = new Map(sess.map((s, i) => [s.uuid, { idx: i, started: s.started_at, day: dayOf(s.ended_at) }]));
+      const since = new Map(work.map(c => [c.chapter_id, c.since]));
+      const minSince = work.reduce((m, c) => (c.since < m ? c.since : m), work[0].since);
+      // chapter_id -> Map(dia -> {idx, ok, total}) de la primera sesion del dia que lo incluyo
+      const firstOfDay = new Map();
+      const rows = focusFirstAttempts(sess.filter(s => s.started_at >= minSince).map(s => s.uuid));
+      for (const r of rows) {
+        const sc = since.get(r.chapter_id), s = info.get(r.session_uuid);
+        if (sc == null || !s || s.started < sc) continue;
+        let m = firstOfDay.get(r.chapter_id); if (!m) { m = new Map(); firstOfDay.set(r.chapter_id, m); }
+        let c = m.get(s.day);
+        if (!c || s.idx < c.idx) { c = { idx: s.idx, ok: 0, total: 0 }; m.set(s.day, c); }
+        if (c.idx === s.idx) { c.total++; if (r.result === 'correct') c.ok++; }
       }
-      return { ok, total, pct: focusPct(ok, total) };
-    }
-    // FC15: capitulos En trabajo sugeridos para promocionar (solo pista; decide Victor):
-    // sus 3 ultimas sesiones completadas, empezadas desde que entro en En trabajo
-    // (since = updated_at de su fila; añadir, devolver o sacar y volver a meter reinicia
-    // la cuenta), tienen cada una % (primer intento) >= threshold. Devuelve Set de chapter_id.
-    function localFocusSuggested(uuid, chapters, threshold) {
-      const N = 3, out = new Set();
-      const work = new Map(chapters.filter(c => c.state === 'work' && !c.missing && c.since).map(c => [c.chapter_id, c.since]));
-      if (!work.size) return out;
-      const minSince = [...work.values()].reduce((m, v) => (v < m ? v : m));
-      const sess = dbQuery('SELECT uuid, started_at FROM focus_sessions WHERE focus_uuid=? AND completed=1 AND started_at>=? ORDER BY ended_at DESC, uuid DESC', [uuid, minSince]);
-      if (sess.length < N) return out;
-      const info = new Map(sess.map((s, i) => [s.uuid, { idx: i, started: s.started_at }]));
-      const byCh = new Map();   // chapter_id -> Map(idx -> {ok, total})
-      for (const r of focusFirstAttempts(sess.map(s => s.uuid))) {
-        const since = work.get(r.chapter_id), s = info.get(r.session_uuid);
-        if (since == null || !s || s.started < since) continue;
-        let m = byCh.get(r.chapter_id); if (!m) { m = new Map(); byCh.set(r.chapter_id, m); }
-        let c = m.get(s.idx); if (!c) { c = { ok: 0, total: 0 }; m.set(s.idx, c); }
-        c.total++; if (r.result === 'correct') c.ok++;
-      }
-      for (const [cid, m] of byCh) {
-        const last = [...m.keys()].sort((a, b) => a - b).slice(0, N).map(i => m.get(i));
-        if (last.length === N && last.every(c => focusPct(c.ok, c.total) >= threshold)) out.add(cid);
+      const nextDay = (d) => { const [y, mo, da] = d.split('-').map(Number); return localDateStr(new Date(y, mo - 1, da + 1, 12)); };
+      for (const c of work) {
+        const m = firstOfDay.get(c.chapter_id);
+        let lvl = 0;
+        for (let d = dayOf(c.since); d <= today; d = nextDay(d)) {
+          const f = m && m.get(d);
+          if (f) lvl = focusPct(f.ok, f.total) >= threshold ? Math.min(3, lvl + 1) : 0;
+          else if (d < today && !sessionDays.has(d)) lvl = Math.max(0, lvl - 1);
+        }
+        out.set(c.chapter_id, lvl);
       }
       return out;
     }
@@ -6371,7 +6374,8 @@
       const focuses = localFocusList(true).filter(f => focusShowArchived || !f.archived).sort((a, b) => a.archived - b.archived);
       const data = focuses.map(f => {
         const chapters = localFocusChapters(f.uuid);
-        return { f, chapters, progress: localFocusProgress(f.uuid), suggested: localFocusSuggested(f.uuid, chapters, PCT_GREEN), // FC15
+        return { f, chapters, progress: localFocusProgress(f.uuid), levels: localFocusLevels(f.uuid, chapters, PCT_GREEN), // FC16
+          today: today.find(t => t.uuid === f.uuid),
           hasSessions: !!dbQueryOne('SELECT 1 FROM focus_sessions WHERE focus_uuid=?', [f.uuid]) };
       });
       const counts = { work: 0, ready: 0, promoted: 0 };
@@ -6404,37 +6408,58 @@
       for (const d of data) pane.appendChild(renderFocusCard(d, filter, el, btn, pctChip));
       pane.scrollTop = scroll;
     }
-    function renderFocusCard({ f, chapters, progress, suggested, hasSessions }, filter, el, btn, pctChip) {
+    // FC16: estrella de nivel 0..3 que se rellena de abajo arriba (escala gris, azul claro, azul, dorado).
+    const FOCUS_LEVEL_COLORS = ['#888780', '#85B7EB', '#378ADD', 'var(--gold)'];
+    const FOCUS_PENDING_COLOR = 'var(--accent)'; // ▶ de un Focus pendiente hoy
+    const FOCUS_LEVEL_TIPS = ['Nivel 0 de 3: sin días buenos seguidos', 'Nivel 1 de 3', 'Nivel 2 de 3', 'Nivel 3: listo para promocionar'];
+    let focusStarSeq = 0;
+    function focusStar(level, size = 16) {
+      const P = 'M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z';
+      const id = 'fst' + (++focusStarSeq), col = FOCUS_LEVEL_COLORS[level], y = [24, 13, 8, 0][level]; // y de corte a ojo: el tercio inferior de una estrella son solo las puntas
+      const sp = document.createElement('span');
+      sp.style.cssText = `display:inline-flex;flex-shrink:0;width:${size}px;height:${size}px;`;
+      sp.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="${id}"><rect x="0" y="${y}" width="24" height="24"/></clipPath></defs>`
+        + `<path d="${P}" style="fill:${col}" clip-path="url(#${id})"/><path d="${P}" style="fill:none;stroke:${col};stroke-width:1.5;stroke-linejoin:round"/></svg>`;
+      return sp;
+    }
+    function renderFocusCard({ f, chapters, progress, levels, today, hasSessions }, filter, el, btn, pctChip) {
       const open = focusExpanded.has(f.uuid);
       const card = el('div', null, null, 'col-item' + (open ? ' expanded' : ''));
-      const head = el('div', null, null, 'col-name');
+      const head = el('div', 'gap:6px;', null, 'col-name');
       head.appendChild(el('span', null, '▶', 'col-arrow'));
-      head.appendChild(el('span', 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', f.name + (f.archived ? ' (archivado)' : '')));
-      if (suggested.size) { // FC15
-        const sg = el('span', 'flex-shrink:0;font-family:var(--mono);font-size:10px;color:var(--gold);', `⭐ ${suggested.size}`);
-        sg.title = `${suggested.size} capítulo${suggested.size === 1 ? '' : 's'} En trabajo con las últimas 3 sesiones ≥ ${PCT_GREEN}%: candidato${suggested.size === 1 ? '' : 's'} a promocionar`;
-        head.appendChild(sg);
+      const nm = el('span', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', f.name + (f.archived ? ' (archivado)' : ''));
+      nm.title = f.name;
+      head.appendChild(nm);
+      if (!f.archived) { // FC16: una línea = nombre · 4 contadores de nivel (siempre) · ▶
+        const cnt = [0, 0, 0, 0]; for (const lv of levels.values()) cnt[lv]++;
+        for (let i = 0; i < 4; i++) {
+          const c = el('span', 'display:inline-flex;align-items:center;gap:2px;flex-shrink:0;font-family:var(--mono);font-size:11px;color:var(--dim);');
+          c.title = `${FOCUS_LEVEL_TIPS[i]}: ${cnt[i]} capítulo${cnt[i] === 1 ? '' : 's'}`;
+          c.appendChild(focusStar(i)); c.appendChild(document.createTextNode(String(cnt[i])));
+          head.appendChild(c);
+        }
+        const workProblems = chapters.filter(c => c.state === 'work' && !c.missing).reduce((a, c) => a + c.problems, 0);
+        const pending = !!(today && today.pending);
+        const play = el('button', `flex-shrink:0;margin:0;padding:2px 10px;${pending ? `background:${FOCUS_PENDING_COLOR};border-color:${FOCUS_PENDING_COLOR};color:var(--bg);` : ''}`, '▶', 'chap-btn');
+        if (workProblems === 0) { play.disabled = true; play.style.opacity = '.4'; play.style.cursor = 'default'; play.title = 'Sin capítulos En trabajo'; }
+        else {
+          play.title = pending ? `Empezar la sesión de hoy (${workProblems} problemas)` : `Sesión de hoy hecha; otra más es práctica extra (${workProblems} problemas)`;
+          play.addEventListener('click', e => { e.stopPropagation(); startFocusSession(f.uuid); });
+        }
+        head.appendChild(play);
       }
-      head.appendChild(pctChip(localFocusWorkPct(chapters, progress).pct)); // FC9
-      head.title = 'Acierto de los capítulos En trabajo (última sesión de cada uno)';
       head.addEventListener('click', () => { if (open) focusExpanded.delete(f.uuid); else focusExpanded.add(f.uuid); renderFocusTab(); });
       card.appendChild(head);
+      if (!open) return card;
+      const body = el('div', 'margin-top:8px;border-top:1px solid var(--border);padding-top:6px;cursor:default;');
       const n = { work: 0, ready: 0, promoted: 0 }; for (const c of chapters) n[c.state]++;
       const missing = chapters.filter(c => c.missing).length;
-      const meta = el('div', null, null, 'col-stats');
+      const meta = el('div', 'margin-bottom:4px;', null, 'col-stats');
       meta.appendChild(el('span', null, `${n.work} en trabajo`));
       if (n.ready) meta.appendChild(el('span', 'color:var(--gold)', `${n.ready} listos`));
       meta.appendChild(el('span', null, `${n.promoted} promocionados`));
       if (missing) meta.appendChild(el('span', 'color:var(--accent)', `⚠ ${missing} no encontrados`));
-      card.appendChild(meta);
-      if (!f.archived) {
-        const workProblems = chapters.filter(c => c.state === 'work' && !c.missing).reduce((a, c) => a + c.problems, 0);
-        const bar = el('div', 'margin-top:6px;');
-        bar.appendChild(btn(`▶ Sesión (${workProblems})`, 'Sesión con todos los capítulos En trabajo, en orden aleatorio', () => startFocusSession(f.uuid), workProblems === 0));
-        card.appendChild(bar);
-      }
-      if (!open) return card;
-      const body = el('div', 'margin-top:8px;border-top:1px solid var(--border);padding-top:6px;cursor:default;');
+      body.appendChild(meta);
       const acts = el('div', 'margin-bottom:4px;');
       if (f.archived) acts.appendChild(btn('↺ Reabrir', null, () => { if (!focusAlertErr(localFocusReopen(f.uuid))) focusAfterChange(); }));
       else {
@@ -6454,19 +6479,19 @@
         if (state === 'promoted') gh.addEventListener('click', e => { e.stopPropagation(); if (folded) focusPromotedOpen.add(f.uuid); else focusPromotedOpen.delete(f.uuid); renderFocusTab(); });
         body.appendChild(gh);
         if (folded) continue;
-        for (const c of rows) body.appendChild(renderFocusChapterRow(f, c, progress.byChapter[c.chapter_id], suggested.has(c.chapter_id), el, btn, pctChip));
+        for (const c of rows) body.appendChild(renderFocusChapterRow(f, c, progress.byChapter[c.chapter_id], levels.get(c.chapter_id), el, btn, pctChip));
       }
       card.appendChild(body);
       return card;
     }
-    function renderFocusChapterRow(f, c, prog, sugg, el, btn, pctChip) {
+    function renderFocusChapterRow(f, c, prog, level, el, btn, pctChip) {
       const row = el('div', 'display:flex;align-items:center;gap:6px;padding:4px 0 4px 10px;font-family:var(--mono);font-size:10px;flex-wrap:wrap;');
+      if (level != null) { const st = focusStar(level); st.title = FOCUS_LEVEL_TIPS[level]; row.appendChild(st); } // FC16
       const name = el('span', 'flex:1;min-width:120px;color:var(--dim);');
       if (c.missing) { name.textContent = `⚠ Capítulo no encontrado (id ${c.chapter_id})`; name.style.color = 'var(--accent)'; name.title = 'Ya no existe (¿reimportado con otro id?). Sácalo del Focus.'; }
       else { name.textContent = `${c.collection_name || '—'} · ${c.chapter_name || '—'} `; name.appendChild(el('span', 'color:var(--dim2)', `${c.source} · ${c.problems}p`)); }
       row.appendChild(name);
       row.appendChild(pctChip(prog ? prog.pct : null));
-      if (sugg) { const sg = el('span', 'flex-shrink:0;', '⭐'); sg.title = `Últimas 3 sesiones ≥ ${PCT_GREEN}%: lista para promocionar`; row.appendChild(sg); } // FC15
       if (!f.archived) {
         if (c.missing) row.appendChild(btn('✕ Sacar', 'Quitar del Focus', () => { if (!focusAlertErr(localFocusRemoveChapter(f.uuid, c.chapter_id))) focusAfterChange(); }));
         else if (c.state === 'work') row.appendChild(btn('⬆ Promocionar', 'Listo para su Run (activa show para que entre en Review)', () => focusPromote(f, c)));
