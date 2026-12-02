@@ -386,7 +386,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       },
     };
     vm.createContext(ui);
-    vm.runInContext(fs.readFileSync(T('joseki_ui_bundle.js'), 'utf8') + '\n;this.__api = { jsLoadManifest, jsOpenFile, jsBack, jsRestart, jsRotate, jsInitControls, jsRender, get stack() { return jsStack; }, get sym() { return jsSym; }, setActive(v) { jsActive = v; }, setWhatif(v) { jsShowWhatif = v; }, get showAll() { return jsShowAll; }, get whatif() { return jsShowWhatif; }, jsHideBars, jsShowBar, jsRedraw, get mode() { return jsMode; }, get pr() { return jsPr; }, get prMode() { return jsPrMode; } };', ui);
+    vm.runInContext(fs.readFileSync(T('joseki_ui_bundle.js'), 'utf8') + '\n;this.__api = { jsLoadManifest, jsOpenFile, jsBack, jsRestart, jsRotate, jsInitControls, jsRender, get stack() { return jsStack; }, get sym() { return jsSym; }, setActive(v) { jsActive = v; }, setWhatif(v) { jsShowWhatif = v; }, get showAll() { return jsShowAll; }, get whatif() { return jsShowWhatif; }, jsHideBars, jsShowBar, jsRedraw, jsPrStart, get mode() { return jsMode; }, get pr() { return jsPr; }, get prMode() { return jsPrMode; } };', ui);
     const A = ui.__api;
     const hint = () => els['board-hint'].textContent;
     const ghosts = () => board.objs.filter(o => o.type === 'outline');
@@ -434,7 +434,12 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
     check('J3.1 UI: Escape lo cierra', pop.style.display === 'none' && A.stack.length === 6);
     click('qb');
     const chipW = pop.children.find(c => /\(W\)/.test(c.textContent));
+    const sTk = sounds.length;
     chipW.listeners.click();
+    check('TK UI: el tenuki implícito suena «tenuki» además de la piedra', sounds.slice(sTk).join(',') === 'tenuki,stone', sounds.slice(sTk).join(','));
+    const sTk2 = sounds.length; A.jsBack(); click('qb'); pop.children.find(c => /\(B\)/.test(c.textContent)).listeners.click();
+    check('TK UI: una jugada normal no suena «tenuki»', !sounds.slice(sTk2).includes('tenuki'), sounds.slice(sTk2).join(','));
+    A.jsBack(); click('qb'); pop.children.find(c => /\(W\)/.test(c.textContent)).listeners.click();
     check('J3.1 UI: elegir en el menú lo cierra (al repintar)', pop.style.display === 'none');
     check('UI: elegir la rama de W aplica el pase implícito + la piedra y avisa del tenuki', A.stack.length === 8 && A.stack[6].implicit && /tenuki by B/.test(hint()), hint());
     A.jsBack();
@@ -675,6 +680,13 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       check('JP UI: el contexto se coloca solo en la esquina de práctica cuando toca', A.pr.idx === 3 && stoneAt(...opp('mc'))?.c === 1);
       els['js-pr-hint'].listeners.click();
       check('JP UI: tras el contexto la pista numera la jugada 3', board.objs.filter(o => o._num).map(o => o.text).join(',') === '3');
+      // TK: la app hace tenuki en la práctica
+      els['js-pr-mode'].listeners.click();   // ●○ → ●
+      const tkLine = [{ m: 'pd', c: 'B' }, { m: 'pass', c: 'W' }, { m: 'qc', c: 'B' }];
+      A.jsPrStart(tkLine, 'view');
+      tapOpp('pd'); const sTk = sounds.length; flush();
+      check('TK UI: en la práctica, cuando la app pasa suena «tenuki» (sin sonido de piedra)', sounds.slice(sTk).join(',') === 'tenuki' && A.pr.idx === 2 && /tenuki ○/.test(hint()), sounds.slice(sTk).join(',') + ' | ' + hint());
+      els['js-pr-mode'].listeners.click(); els['js-pr-mode'].listeners.click();   // → ○ → ●○
       await A.jsOpenFile({ file: '4-4 Joseki', json: '4-4 Joseki.json', hash: 'abc', lines: 9 });
       check('JP UI: abrir otro fichero sale de la práctica', A.mode === 'view' && A.pr === null && els['js-controls'].style.display === 'flex');
     }

@@ -314,6 +314,7 @@
       bw.classList.remove('board-ok', 'board-bad', 'board-choice');
       // Igual que en problemas: toda piedra jugada suena a piedra/captura y, si
       // cierra la línea o es mala, suena además right/wrong encima.
+      if (signal && signal.tenuki) playSound('tenuki');
       if (signal && signal.moved) playStoneSound(lastCaptured);
       if (signal && signal.bad) { bw.classList.add('board-bad'); playSound('wrong'); }
       else if (signal && signal.end) { bw.classList.add('board-ok'); playSound('right'); }
@@ -388,6 +389,7 @@
       jsStack.push(opt.node);
       const sig = jsSignal(opt.node);
       sig.moved = !opt.pass && !opt.ctx;   // J3.2: el contexto no suena a piedra
+      sig.tenuki = !!opt.via;              // TK: la app inserta sola el tenuki implícito
       jsRender(sig);
     }
 
@@ -568,7 +570,7 @@
         if (!jsPr || jsMode !== 'practice') return;
         jsPr.busy = false; jsPr.idx++;
         if (n.m === 'pass') jsPr.notice = 'tenuki ' + (n.c === 'B' ? '●' : '○');
-        jsPrRun({ moved: n.m !== 'pass' });
+        jsPrRun({ moved: n.m !== 'pass', tenuki: n.m === 'pass' });
       }, 400);
     }
     // Jugada de Victor en la esquina de práctica (m en coordenadas del fichero,
@@ -714,6 +716,7 @@
       document.getElementById('comment-box').textContent = '';
       const bw = document.getElementById('board-wrap');
       bw.classList.remove('board-ok', 'board-bad', 'board-choice');
+      if (sig && sig.tenuki) playSound('tenuki');   // TK: la app hace tenuki
       if (sig && sig.moved) playStoneSound(pr.lastCaptured);
       if (jsPr.bad) bw.classList.add('board-bad');
       else if (jsPr.done) bw.classList.add('board-ok');
