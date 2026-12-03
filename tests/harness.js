@@ -41,7 +41,7 @@ function makeDevice(name, opts = {}) {
       removeItem: (k) => store.delete(k),
     },
     fetch: async (url, o) => {
-      netlog.push({ url: String(url), method: (o && o.method) || 'GET', body: (o && o.body) || null });
+      netlog.push({ url: String(url), method: (o && o.method) || 'GET', body: (o && o.body) || null, headers: (o && o.headers) || {} });
       return fetch(url, o);
     },
     idbGet: async (k) => (idb.has(k) ? idb.get(k) : undefined),
@@ -58,6 +58,9 @@ function makeDevice(name, opts = {}) {
   };
   vm.createContext(ctx, { name });
   vm.runInContext(BUNDLE, ctx, { filename: 'bundle.js' });
+  // SV1: los dispositivos del arnés parten "recién sincronizados" (sin aviso de
+  // datos rancios) salvo que el escenario pida lo contrario con { stale: true }.
+  if (!opts.stale) vm.runInContext('staleAck = true;', ctx);
   const dev = {
     name, ctx, store, idb, netlog,
     run: (code) => vm.runInContext(code, ctx, { filename: `${name}.js` }),
@@ -973,6 +976,93 @@ async function serverQuery(sql) {
       JSON.stringify({ cols, tabs }));
     FM.run('migrateSyncColumns()');
     check('FC2: la migración local es idempotente', FM.q1('SELECT COUNT(*) c FROM attempts').c === 1);
+  }
+
+  // ════ SV1: aviso de datos rancios ════
+  {
+    const prompted = (d) => { d.ctx.__prompts = []; d.ctx.showStalePrompt = (p) => { d.ctx.__prompts.push(p); }; };
+    // (a) rancio (sin marca de sync) y con pendientes: no sincroniza y avisa una sola vez
+    const S = freshDevice('SV1S', { stale: true });
+    prompted(S);
+    S.run(`
+      const r = localInsertRun('tsumego_hero', 'chapter', { chapter_id: 1 });
+      activeRunId = r.run_id;
+      localInsertAttempt('tsumego_hero', 'p1', activeRunId, 'correct', 500);
+      dbExec("UPDATE attempts SET created_at='2026-06-05T10:00:00Z'", []);
+      dbExec("UPDATE runs SET started_at='2026-06-05T09:59:00Z'", []);
+    `);
+    const pend = S.run('countAllPending()');
+    check('SV1: countAllPending ve el run y el intento pendientes (anti-vacuo)',
+      pend.byType.runs === 1 && pend.byType.intentos === 1 && pend.total >= 2, JSON.stringify(pend));
+    check('SV1: dispositivo sin marca de sync = rancio', S.run('isStaleDevice()') === true);
+    let ok = await S.runAsync('return await tryAutoSync(true)');
+    check('SV1: rancio con pendientes -> tryAutoSync devuelve false', ok === false);
+    check('SV1: rancio con pendientes -> no hay push', S.pushCount() === 0, `push=${S.pushCount()}`);
+    check('SV1: se muestra el aviso con recuentos y rango de fechas',
+      S.ctx.__prompts.length === 1 && S.ctx.__prompts[0].byType.runs === 1 && S.ctx.__prompts[0].byType.intentos === 1
+      && S.ctx.__prompts[0].from === '2026-06-05T09:59:00Z' && S.ctx.__prompts[0].to === '2026-06-05T10:00:00Z',
+      JSON.stringify(S.ctx.__prompts));
+    ok = await S.runAsync('return await tryAutoSync(true)');
+    check('SV1: con el aviso abierto, otro sync tampoco sube ni repite el aviso',
+      ok === false && S.pushCount() === 0 && S.ctx.__prompts.length === 1);
+    // purge: un run vacío viejo NO se borra (ni local ni en servidor) mientras se decide
+    S.run(`dbExec("INSERT INTO runs (source,type,status,total,done,started_at,uuid,synced) VALUES ('tsumego_hero','chapter','open',2,0,'2026-06-01T10:00:00Z','sv1-empty',0)", [])`);
+    await S.runAsync('await purgeEmptyRuns()');
+    check('SV1: purgeEmptyRuns no actúa en un dispositivo rancio con pendientes',
+      S.q1("SELECT COUNT(*) c FROM runs WHERE uuid='sv1-empty'").c === 1
+      && !S.netlog.some(c => c.url.endsWith('/db/runs/delete')));
+    // Subir: sync normal, marca last_sync_ok y deja de estar rancio
+    ok = await S.runAsync('return await staleUpload()');
+    check('SV1: Subir -> el sync sube los pendientes', ok === true && S.pushCount() === 1
+      && S.q1('SELECT COUNT(*) c FROM attempts WHERE synced=0').c === 0, `ok=${ok} push=${S.pushCount()}`);
+    const lso = S.run("getSyncMeta('last_sync_ok')");
+    check('SV1: tras un sync correcto se guarda last_sync_ok (reciente)',
+      !!lso && Math.abs(Date.now() - Date.parse(lso)) < 60000, `${lso}`);
+    // cabecera X-Sync-Client: en escrituras sí, en lecturas no
+    const pushCall = S.netlog.find(c => c.url.endsWith('/sync/push'));
+    const pullCall = S.netlog.find(c => c.url.includes('/sync/pull?'));
+    check('SV1: syncFetch manda X-Sync-Client=1 en las escrituras', pushCall && pushCall.headers['X-Sync-Client'] === '1', JSON.stringify(pushCall && pushCall.headers));
+    check('SV1: syncFetch no manda X-Sync-Client en los GET (sin preflight)', pullCall && !('X-Sync-Client' in pullCall.headers), JSON.stringify(pullCall && pullCall.headers));
+
+    // (b) criterio: last_sync_ok manda; si falta, last_sm2_sync; antiguo = rancio
+    const T = freshDevice('SV1T', { stale: true });
+    const recent = new Date(Date.now() - 2 * 86400000).toISOString();
+    const old = new Date(Date.now() - 9 * 86400000).toISOString();
+    T.run(`setSyncMeta('last_sm2_sync', ${JSON.stringify(recent)})`);
+    check('SV1: sin last_sync_ok, last_sm2_sync reciente -> no rancio (transición del móvil)', T.run('isStaleDevice()') === false);
+    T.run(`setSyncMeta('last_sm2_sync', '2026-06-07T10:00:00Z')`);
+    check('SV1: sin last_sync_ok, last_sm2_sync de junio -> rancio (la tablet)', T.run('isStaleDevice()') === true);
+    T.run(`setSyncMeta('last_sync_ok', ${JSON.stringify(recent)})`);
+    check('SV1: last_sync_ok reciente manda sobre last_sm2_sync viejo', T.run('isStaleDevice()') === false);
+    T.run(`setSyncMeta('last_sync_ok', ${JSON.stringify(old)})`);
+    check('SV1: last_sync_ok de hace 9 días -> rancio', T.run('isStaleDevice()') === true);
+
+    // (c) rancio SIN pendientes: sin aviso, el sync va normal
+    const U = freshDevice('SV1U', { stale: true });
+    prompted(U);
+    ok = await U.runAsync('return await tryAutoSync(true)');
+    check('SV1: rancio sin pendientes -> sync normal y sin aviso', ok === true && U.ctx.__prompts.length === 0
+      && !!U.run("getSyncMeta('last_sync_ok')"), `ok=${ok} prompts=${U.ctx.__prompts.length}`);
+
+    // (d) Descartar: borra la base local (IndexedDB) y recarga, sin subir nada
+    const V = freshDevice('SV1V', { stale: true });
+    prompted(V);
+    V.run(`
+      const r = localInsertRun('tsumego_hero', 'chapter', { chapter_id: 1 });
+      localInsertAttempt('tsumego_hero', 'p2', r.run_id, 'wrong', 500);
+    `);
+    await V.runAsync('await saveDB()');
+    check('SV1: Descartar (anti-vacuo): la base estaba guardada en IndexedDB', !!V.idb.get('tsumeVault_db'));
+    await V.runAsync('await tryAutoSync(true)');
+    V.ctx.__reloads = 0;
+    V.ctx.staleReload = () => { V.ctx.__reloads++; };
+    await V.runAsync('await staleDiscard()');
+    check('SV1: Descartar borra la base de IndexedDB, suelta la base en memoria y recarga',
+      V.idb.get('tsumeVault_db') === null && V.ctx.db === null && V.ctx.__reloads === 1,
+      `idb=${V.idb.get('tsumeVault_db')} db=${V.ctx.db} reloads=${V.ctx.__reloads}`);
+    check('SV1: Descartar no sube nada al servidor', V.pushCount() === 0);
+    await V.runAsync('await flushSaveDB()');
+    check('SV1: tras Descartar, flushSaveDB no restaura la base vieja', V.idb.get('tsumeVault_db') === null);
   }
 
   console.log('\nRESULTADO CLIENTE:', fails.length ? `${fails.length} FALLOS: ${fails.join(' | ')}` : 'TODO OK');

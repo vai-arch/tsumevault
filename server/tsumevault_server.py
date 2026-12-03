@@ -94,6 +94,23 @@ ALLOWED_ORIGINS = {
     if o.strip()
 }
 
+# SV1: versión mínima del cliente de sync. Las escrituras de datos que llegan
+# desde un navegador (traen Origin) deben llevar X-Sync-Client >= este valor; si
+# no, 426. Cierra la puerta a versiones antiguas de la app en caché (p. ej. una
+# tablet olvidada meses), que no tienen el aviso de datos rancios y subirían su
+# historial viejo. Los scripts propios (sin Origin) no se ven afectados. Subir
+# este número solo cuando un cambio del sync haga peligrosos a los clientes
+# anteriores.
+SYNC_CLIENT_MIN = 1
+# Escrituras que NO son del sync de la app principal (lecciones/player y
+# administración): no se les exige la cabecera.
+SYNC_CLIENT_EXEMPT = {"/sync/player_state", "/sync/chapter_mostrar_by_name"}
+# SV1: un run cerrado hace más de estos días ya no admite cambios por push
+# (status/done/closed_at ni resultados de run_items). La repesca de fallos sigue
+# modificando runs recién cerrados en la misma sesión, por eso no es inmutable
+# desde el cierre.
+RUN_FROZEN_DAYS = 7
+
 # Límite de tamaño del body (Fase 1, §4.2): rechaza payloads absurdos con 413.
 MAX_BODY_BYTES = 10 * 1024 * 1024  # 10 MB
 
@@ -2181,6 +2198,18 @@ def handle_sync_pull(qs):
     return {"attempts": attempts, "runs": runs, "run_items": run_items}
 
 
+def _run_frozen(status, closed_at, now=None):
+    """SV1: True si el run está cerrado desde hace más de RUN_FROZEN_DAYS."""
+    if status != "closed" or not closed_at:
+        return False
+    try:
+        closed = datetime.strptime(closed_at[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    now = now or datetime.now(timezone.utc)
+    return now - closed > timedelta(days=RUN_FROZEN_DAYS)
+
+
 def handle_sync_push(body):
     """
     Recibe attempts y runs del móvil e inserta los que no existen.
@@ -2231,9 +2260,14 @@ def handle_sync_push(body):
             if not uuid:
                 continue
             existing = con.execute(
-                "SELECT id FROM runs WHERE uuid=?", (uuid,)
+                "SELECT id, status, closed_at FROM runs WHERE uuid=?", (uuid,)
             ).fetchone()
-            if existing:
+            if existing and _run_frozen(existing[1], existing[2]):
+                # SV1: run cerrado hace más de RUN_FROZEN_DAYS: se ignoran los
+                # cambios (un dispositivo con datos viejos no reescribe historia).
+                server_run_id = existing[0]
+                log.info("sync/push: run %s congelado, cambios ignorados", uuid)
+            elif existing:
                 server_run_id = existing[0]
                 # Actualizar status/done/closed_at si ha cambiado
                 con.execute(
@@ -3223,7 +3257,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self._send_cors()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Auth-Token")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Auth-Token, X-Sync-Client")
         self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -3246,6 +3280,23 @@ class Handler(BaseHTTPRequestHandler):
                 self._respond(403, {"error": "forbidden origin"})
                 return False
         return True
+
+    def _sync_client_ok(self, path):
+        """SV1: exige X-Sync-Client >= SYNC_CLIENT_MIN a las escrituras de datos
+        que vienen de un navegador. Responde 426 y devuelve False si no."""
+        if self.headers.get("Origin") is None:
+            return True  # cliente no-navegador (scripts propios)
+        if path in SYNC_CLIENT_EXEMPT or path.startswith("/admin/"):
+            return True
+        try:
+            v = int(self.headers.get("X-Sync-Client", "0") or 0)
+        except ValueError:
+            v = 0
+        if v >= SYNC_CLIENT_MIN:
+            return True
+        log.warning("escritura rechazada (cliente de sync antiguo): %s", path)
+        self._respond(426, {"error": "client too old", "min": SYNC_CLIENT_MIN})
+        return False
 
     def _dispatch(self, handler, arg, db_lock=True):
         try:
@@ -3296,6 +3347,8 @@ class Handler(BaseHTTPRequestHandler):
             self._respond(404, {"error": "not found"})
             return
         if not self._gate(write=True):
+            return
+        if ai_handler is None and not self._sync_client_ok(parsed.path):
             return
         try:
             body = self._read_body()

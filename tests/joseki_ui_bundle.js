@@ -1284,12 +1284,14 @@
     }
     // RL3: qué decir y cómo vibrar en cada aviso del reloj. key = nombre de la grabación propia
     // (audio/clock/<key>.mp3); si no existe, se dice text con la voz del navegador.
-    function tcEventCue(ev) {
+    // spoken: últimos segundos de la cuenta atrás que se dicen en voz (0–9; sin valor, 9). Los demás
+    // números solo vibran (quiet).
+    function tcEventCue(ev, spoken = 9) {
       const W = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve'];
       switch (ev.kind) {
         case 'byo_start': return ev.periods === 1 ? { key: 'ultimo_periodo', text: 'Byoyomi. Último periodo', vib: [300, 100, 300] }
           : { key: 'byoyomi', text: 'Byoyomi', vib: [300] };
-        case 'count': return { key: String(ev.n), text: W[ev.n] || String(ev.n), vib: [60] };
+        case 'count': return Object.assign({ key: String(ev.n), text: W[ev.n] || String(ev.n), vib: [60] }, ev.n > spoken ? { quiet: true } : {});
         case 'period_used': return ev.left === 1 ? { key: 'ultimo_periodo', text: 'Último periodo', vib: [300, 100, 300] }
           : { key: 'quedan_' + ev.left, text: 'Quedan ' + ev.left, vib: [400] };
         case 'can_start': return { key: 'canadiense', text: 'Byoyomi canadiense', vib: [300] };
@@ -1300,16 +1302,16 @@
       }
     }
     // Grabaciones que puede usar una partida con este sistema (para precargarlas).
-    function tcCueKeys(sys) {
+    function tcCueKeys(sys, spoken = 9) {
       if (sys && sys.type === 'canadian') {
         const k = ['canadiense', 'fuera_de_tiempo'];
-        for (let n = 1; n <= Math.min(9, sys.block - 1); n++) k.push(String(n));
+        for (let n = 1; n <= Math.min(spoken, sys.block - 1); n++) k.push(String(n));
         for (let n = 1; n <= Math.min(5, sys.stones); n++) k.push('piedras_' + n);
         return k;
       }
       if (!sys || sys.type !== 'byoyomi') return [];
       const k = ['byoyomi', 'ultimo_periodo', 'fuera_de_tiempo'];
-      for (let n = 1; n <= Math.min(9, sys.period - 1); n++) k.push(String(n));
+      for (let n = 1; n <= Math.min(spoken, sys.period - 1); n++) k.push(String(n));
       for (let n = 2; n < sys.periods; n++) k.push('quedan_' + n);
       return k;
     }
@@ -1371,6 +1373,7 @@
 
     const AI_GAME_KEY = 'ai_current_game', AI_FORM_KEY = 'ai_form', AI_DELAY_KEY = 'ai_min_delay_ms';
     const AI_THINK_KEY = 'ai_min_think_s';   // PA3: segundos mínimos pensados antes de poder jugar (0 = sin mínimo)
+    const AI_SPOKEN_KEY = 'ai_spoken_count_s';   // últimos segundos de la cuenta atrás dichos en voz (0–9, por defecto 9)
     let aiActive = false;     // pestaña Play activa (análogo a gmActive/jsActive)
     let aiGame = null;        // partida en curso o la última terminada (localStorage)
     let aiBusy = false;       // esperando al servidor (jugada o recuento)
@@ -1448,11 +1451,11 @@
         a.addEventListener('error', () => { aiVoice.ok[key] = false; if (onDone) onDone(false); onDone = null; }, { once: true });
         a.load();
       };
-      const rest = () => tcCueKeys(g.tc).forEach(k => load(k));
+      const rest = () => tcCueKeys(g.tc, aiSpokenCountS()).forEach(k => load(k));
       if (aiVoice.probe === 'ok') { rest(); return; }
       if (aiVoice.probe === 'loading') return;
       aiVoice.probe = 'loading';
-      load('byoyomi', (ok) => { aiVoice.probe = ok ? 'ok' : 'missing'; if (ok && aiClockOn(aiGame)) tcCueKeys(aiGame.tc).forEach(k => load(k)); });
+      load('byoyomi', (ok) => { aiVoice.probe = ok ? 'ok' : 'missing'; if (ok && aiClockOn(aiGame)) tcCueKeys(aiGame.tc, aiSpokenCountS()).forEach(k => load(k)); });
     }
     function aiSpeak(text) {
       const ss = window.speechSynthesis; if (!ss || typeof SpeechSynthesisUtterance === 'undefined') return;
@@ -1472,9 +1475,9 @@
       try { const u = new SpeechSynthesisUtterance(' '); u.lang = 'es-ES'; u.volume = 0; window.speechSynthesis.speak(u); } catch (e) { }
     }
     function aiClockEvent(ev) {
-      const cue = tcEventCue(ev); if (!cue) return;
+      const cue = tcEventCue(ev, aiSpokenCountS()); if (!cue) return;
       try { if (navigator.vibrate) navigator.vibrate(cue.vib); } catch (e) { }
-      if (!soundEnabled) return;
+      if (!soundEnabled || cue.quiet) return;
       const a = aiVoice.ok[cue.key] ? aiVoice.audio[cue.key] : null;
       if (a) {
         try { if (window.speechSynthesis) window.speechSynthesis.cancel(); a.currentTime = 0; a.volume = sfxVolume / 100; a.play().catch(() => aiSpeak(cue.text)); }
@@ -1557,6 +1560,7 @@
         : tc && tc.type === 'canadian' ? `${dur(tc.main)} + ${tc.stones} piedras / ${dur(tc.block)}` : 'sin reloj';
     }
 
+    function aiSpokenCountS() { const v = parseInt(lsGet(AI_SPOKEN_KEY), 10); return v >= 0 && v <= 9 ? v : 9; }
     function aiMinThinkS() { const v = parseInt(lsGet(AI_THINK_KEY), 10); return v >= 0 && v <= 120 ? v : 10; }
     // PA3: en mi turno, mientras no haya pensado el mínimo no puedo poner piedra ni pasar. Lo pensado
     // es aiTurnE: arranca al aparecer la piedra de la IA y se para con la pausa, la estimación y la app oculta.

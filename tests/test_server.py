@@ -702,8 +702,56 @@ try:
     # Origin no permitido en escritura → 403 (aunque no haya token)
     st, _, _ = req("/sync/check_runs", "POST", {"uuids": []}, origin="https://evil.example")
     check("Origin no permitido → 403", st == 403, f"st={st}")
-    st, _, _ = req("/sync/check_runs", "POST", {"uuids": []}, origin=GH)
+    st, _, _ = req("/sync/check_runs", "POST", {"uuids": []}, origin=GH, headers={"X-Sync-Client": "1"})
     check("Origin permitido → 200", st == 200, f"st={st}")
+
+    # ── SV1: escrituras de navegador sin X-Sync-Client → 426 (cliente antiguo) ──
+    _pre = sqlite3.connect(DB).execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+    st, body, _ = req("/sync/push", "POST", {"attempts": [], "runs": [{"uuid": "sv1-old-client", "source": "tsumego_hero",
+        "type": "chapter", "status": "open", "total": 1, "done": 0, "started_at": "2026-06-01T10:00:00Z", "run_items": []}]}, origin=GH)
+    _post = sqlite3.connect(DB).execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+    check("SV1: push de navegador sin X-Sync-Client → 426 y no escribe", st == 426 and body.get("min") == 1 and _post == _pre,
+          f"st={st} body={body} runs {_pre}->{_post}")
+    st, _, _ = req("/sync/problems_hidden", "PUT", {"problems": []}, origin=GH)
+    check("SV1: PUT de navegador sin X-Sync-Client → 426", st == 426, f"st={st}")
+    st, _, _ = req("/sync/push", "POST", {"attempts": [], "runs": []}, origin=GH, headers={"X-Sync-Client": "0"})
+    check("SV1: X-Sync-Client menor que el mínimo → 426", st == 426, f"st={st}")
+    st, _, _ = req("/sync/push", "POST", {"attempts": [], "runs": []}, origin=GH, headers={"X-Sync-Client": "abc"})
+    check("SV1: X-Sync-Client no numérico → 426", st == 426, f"st={st}")
+    st, _, _ = req("/sync/push", "POST", {"attempts": [], "runs": []}, origin=GH, headers={"X-Sync-Client": "1"})
+    check("SV1: X-Sync-Client=1 → 200", st == 200, f"st={st}")
+    st, _, _ = req("/sync/push", "POST", {"attempts": [], "runs": []})
+    check("SV1: sin Origin (script propio) no exige cabecera → 200", st == 200, f"st={st}")
+    st, _, _ = req("/sync/player_state", "POST", {"ops": []}, origin=GH)
+    check("SV1: /sync/player_state (lecciones) exento → no 426", st != 426, f"st={st}")
+    st, _, _ = req("/ai/analysis_status", "POST", {"uuids": []}, origin=GH)
+    check("SV1: /ai/* exento → 200", st == 200, f"st={st}")
+    _r = urllib.request.Request(BASE + "/sync/push", method="OPTIONS", headers={"Origin": GH})
+    with urllib.request.urlopen(_r, timeout=5) as _resp:
+        check("SV1: preflight permite X-Sync-Client", "X-Sync-Client" in _resp.headers.get("Access-Control-Allow-Headers", ""))
+
+    # ── SV1: runs cerrados hace más de 7 días no admiten cambios por push ──
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    _old = (_dt.now(_tz.utc) - _td(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _new = (_dt.now(_tz.utc) - _td(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    con = sqlite3.connect(DB)
+    con.execute("INSERT INTO runs (source,type,status,total,done,started_at,closed_at,uuid) VALUES ('tsumego_hero','chapter','closed',2,2,?,?,'sv1-frozen')", (_old, _old))
+    con.execute("INSERT INTO runs (source,type,status,total,done,started_at,closed_at,uuid) VALUES ('tsumego_hero','chapter','closed',2,2,?,?,'sv1-recent')", (_new, _new))
+    for _u in ("sv1-frozen", "sv1-recent"):
+        _rid = con.execute("SELECT id FROM runs WHERE uuid=?", (_u,)).fetchone()[0]
+        con.execute("INSERT INTO run_items (run_id,source,problem_id,order_in_run,result) VALUES (?,'tsumego_hero','sv1p',1,'correct')", (_rid,))
+    con.commit(); con.close()
+    def _upd(u, ts):
+        return {"uuid": u, "source": "tsumego_hero", "type": "chapter", "status": "closed", "total": 2, "done": 5,
+                "started_at": ts, "closed_at": ts, "run_items": [{"source": "tsumego_hero", "problem_id": "sv1p", "order_in_run": 1, "result": "wrong"}]}
+    st, _, _ = req("/sync/push", "POST", {"attempts": [], "runs": [_upd("sv1-frozen", _old), _upd("sv1-recent", _new)]})
+    con = sqlite3.connect(DB)
+    _f = con.execute("SELECT r.done, ri.result FROM runs r JOIN run_items ri ON ri.run_id=r.id WHERE r.uuid='sv1-frozen'").fetchone()
+    _n = con.execute("SELECT r.done, ri.result FROM runs r JOIN run_items ri ON ri.run_id=r.id WHERE r.uuid='sv1-recent'").fetchone()
+    con.close()
+    check("SV1: push con run cerrado hace 30 días → 200", st == 200, f"st={st}")
+    check("SV1: run cerrado hace 30 días no cambia (done ni run_items)", _f == (2, "correct"), f"{_f}")
+    check("SV1: run cerrado ayer sí se actualiza (repesca)", _n == (5, "wrong"), f"{_n}")
 
     # ── IA1: sin motor configurado, /ai/* responde 503 y no afecta al resto ──
     st, body, _ = req("/ai/status")
@@ -741,7 +789,7 @@ try:
     check("token incorrecto → 401", st == 401, f"st={st}")
     st, body, _ = req("/sync/pull?since_attempt_id=0&since_run_id=0", token="tok-test")
     check("token correcto → 200", st == 200 and "attempts" in body, f"st={st}")
-    st, _, _ = req("/sync/push", "POST", {"attempts": [], "runs": []}, token="tok-test", origin=GH)
+    st, _, _ = req("/sync/push", "POST", {"attempts": [], "runs": []}, token="tok-test", origin=GH, headers={"X-Sync-Client": "1"})
     check("escritura con token+origin ok", st == 200, f"st={st}")
     # OPTIONS (preflight) no exige token
     r = urllib.request.Request(BASE + "/sync/push", method="OPTIONS", headers={"Origin": GH})

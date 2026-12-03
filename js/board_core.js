@@ -14,10 +14,15 @@ let SYNC_SERVER = localStorage.getItem(SYNC_SERVER_KEY) || 'https://tsumevault.d
 // ── Fase 1 (§4.1): token estático opcional. Si no hay token guardado, las
 // peticiones van sin cabecera (compatible con servidores sin auth).
 const SYNC_TOKEN_KEY = 'sync_token';
+// SV1: version del cliente de sync. El servidor rechaza (426) las escrituras sin ella o
+// por debajo de su SYNC_CLIENT_MIN. Solo se sube si un cambio del sync lo exige. Solo va en
+// escrituras: en los GET forzaria un preflight CORS en cada lectura.
+const SYNC_CLIENT_VERSION = 1;
 function syncFetch(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   const token = localStorage.getItem(SYNC_TOKEN_KEY);
   if (token) headers['X-Auth-Token'] = token;
+  if (opts.method && opts.method !== 'GET') headers['X-Sync-Client'] = String(SYNC_CLIENT_VERSION);
   return fetch(SYNC_SERVER + path, { ...opts, headers });
 }
 let currentBoardBg = localStorage.getItem(BOARD_BG_KEY) || '#c4943a';

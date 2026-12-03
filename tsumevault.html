@@ -3448,6 +3448,9 @@
     }
 
 	async function purgeEmptyRuns() {
+      // SV1: un dispositivo rancio con pendientes no toca nada (ni local ni en el
+      // servidor) hasta que se decida en el aviso; se purgara en el siguiente arranque.
+      if (isStaleDevice() && countAllPending().total) return;
       const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
       // Fase 1 (3.3): done=0 añadido — los runs de review no tienen run_items,
       // por lo que el criterio anterior (0 run_items con resultado) los
@@ -3522,11 +3525,118 @@
         }
       } catch (_) { /* offline o timeout: se sigue con el estado local, sin bloquear */ }
     }
+    // ── SV1: aviso de datos rancios ──
+    // Origen (3-dic-2026): una tablet olvidada desde junio sincronizo y subio al
+    // servidor 112 runs y 835 intentos viejos. Si el dispositivo lleva mas de
+    // STALE_SYNC_DAYS sin un sync correcto y tiene algo pendiente de subir, no
+    // se sincroniza a ciegas: una ventana bloqueante deja elegir entre Subir
+    // (sync normal) y Descartar (borrar la base local y descargarlo todo del
+    // servidor). Sin marca last_sync_ok (versiones anteriores) se usa
+    // last_sm2_sync, que viene del servidor; sin ninguna, cuenta como rancio.
+    // Sin pendientes no hay aviso: un pull no puede estropear el servidor.
+    const STALE_SYNC_DAYS = 7;
+    let staleAck = false;          // "Subir" elegido en esta sesion
+    let stalePromptOpen = false;
+    function lastSyncOk() {
+      return getSyncMeta('last_sync_ok') || getSyncMeta('last_sm2_sync') || null;
+    }
+    function isStaleDevice(nowMs = Date.now()) {
+      if (staleAck) return false;
+      const last = lastSyncOk();
+      const t = last ? Date.parse(last) : NaN;
+      return isNaN(t) || nowMs - t > STALE_SYNC_DAYS * 86400000;
+    }
+    // Todo lo que el proximo sync subiria. Las tablas que falten (BD antigua)
+    // cuentan 0. El rango de fechas sale de intentos y runs.
+    function countAllPending() {
+      const n = (sql, params = []) => { try { return dbQueryOne(sql, params)?.c || 0; } catch (e) { return 0; } };
+      const sm2Since = getSyncMeta('last_sm2_sync');
+      const byType = {
+        runs: n('SELECT COUNT(*) AS c FROM runs WHERE uuid IS NOT NULL AND synced <> 1'),
+        intentos: n('SELECT COUNT(*) AS c FROM attempts WHERE uuid IS NOT NULL AND synced = 0'),
+        'SM-2': sm2Since ? n('SELECT COUNT(*) AS c FROM sm2_state WHERE updated_at > ?', [sm2Since]) : n('SELECT COUNT(*) AS c FROM sm2_state'),
+        visibilidad: n('SELECT COUNT(*) AS c FROM chapters WHERE mostrar_synced = 0'),
+        ocultos: n('SELECT COUNT(*) AS c FROM problems WHERE hidden = 2'),
+        etiquetas: n('SELECT COUNT(*) AS c FROM tags WHERE synced = 0') + n('SELECT COUNT(*) AS c FROM problem_tags WHERE synced = 0'),
+        Focus: n('SELECT COUNT(*) AS c FROM focus WHERE synced = 0') + n('SELECT COUNT(*) AS c FROM focus_chapters WHERE synced = 0') + n('SELECT COUNT(*) AS c FROM focus_sessions WHERE synced = 0'),
+        partidas: n('SELECT COUNT(*) AS c FROM ai_games WHERE synced = 0'),
+      };
+      let from = null, to = null;
+      try {
+        const r = dbQueryOne(`SELECT MIN(d) AS a, MAX(d) AS b FROM (
+          SELECT created_at AS d FROM attempts WHERE uuid IS NOT NULL AND synced = 0
+          UNION ALL SELECT started_at FROM runs WHERE uuid IS NOT NULL AND synced <> 1)`, []);
+        if (r) { from = r.a; to = r.b; }
+      } catch (e) { }
+      const total = Object.values(byType).reduce((x, y) => x + y, 0);
+      return { byType, total, from, to };
+    }
+    // true = el sync puede seguir. Si el dispositivo esta rancio con pendientes,
+    // abre la ventana (solo si el servidor responde: descartar necesita
+    // descargarlo todo) y devuelve false.
+    async function staleGate() {
+      if (!isStaleDevice()) return true;
+      const p = countAllPending();
+      if (!p.total) return true;
+      if (stalePromptOpen) return false;
+      try {
+        const r = await syncFetch('/sync/static_version', { signal: AbortSignal.timeout(5000) });
+        if (!r.ok) return false;
+      } catch (e) { return false; }
+      if (stalePromptOpen) return false;
+      stalePromptOpen = true;
+      showStalePrompt(p);
+      return false;
+    }
+    function staleUpload() {
+      staleAck = true; stalePromptOpen = false;
+      return tryAutoSync(false);
+    }
+    // Borra la base local y recarga: el arranque sin base descarga el snapshot
+    // y el primer sync recupera todo el historial (cursores con tablas vacias).
+    async function staleDiscard() {
+      if (saveDBTimer) { clearTimeout(saveDBTimer); saveDBTimer = null; }
+      saveDBPending = false;
+      await idbSet(DB_KEY, null);
+      db = null;              // flushSaveDB ya no puede volver a guardar la base vieja
+      staleReload();
+    }
+    function staleReload() { location.reload(); }
+    function showStalePrompt(p) {
+      const d = s => (s ? String(s).slice(0, 10) : '?');
+      const last = lastSyncOk();
+      const main = [];
+      if (p.byType.runs) main.push(`${p.byType.runs} runs`);
+      if (p.byType.intentos) main.push(`${p.byType.intentos} intentos`);
+      const rest = p.total - p.byType.runs - p.byType.intentos;
+      if (rest) main.push(`${rest} cambios`);
+      const detail = Object.entries(p.byType).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n');
+      const ov = document.createElement('div');
+      ov.id = 'stale-sync-overlay';
+      ov.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;';
+      ov.innerHTML = `<div style="background:var(--panel);border:1px solid var(--gold-dim);border-radius:8px;padding:16px;max-width:320px;font-family:var(--mono);font-size:12px;color:var(--text);">
+        <div style="color:var(--gold);margin-bottom:8px;" title="Este dispositivo lleva más de ${STALE_SYNC_DAYS} días sin sincronizar y tiene datos sin subir.&#10;Subir: se envían al servidor.&#10;Descartar: se borra la base de este dispositivo y se descarga todo del servidor.">⚠ Datos sin subir antiguos</div>
+        <div>Último sync: ${last ? d(last) : 'nunca'}</div>
+        <div style="margin:4px 0 14px;" title="${detail.replace(/\n/g, '&#10;')}">${main.join(' · ')}${p.from ? ` · ${d(p.from)} → ${d(p.to)}` : ''}</div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button id="stale-discard" style="font-family:var(--mono);background:none;border:1px solid var(--accent);color:var(--accent);padding:4px 10px;border-radius:4px;" title="Borra la base de este dispositivo y la descarga entera del servidor">Descartar</button>
+          <button id="stale-upload" style="font-family:var(--mono);background:none;border:1px solid var(--gold-dim);color:var(--gold);padding:4px 10px;border-radius:4px;" title="Sube estos datos al servidor">Subir</button>
+        </div></div>`;
+      document.body.appendChild(ov);
+      ov.querySelector('#stale-upload').onclick = () => { ov.remove(); staleUpload().catch(() => { }); };
+      ov.querySelector('#stale-discard').onclick = async () => {
+        if (!confirm('Se borrarán los datos sin subir y la base de este dispositivo, y se descargará todo del servidor. ¿Seguro?')) return;
+        ov.querySelectorAll('button').forEach(b => { b.disabled = true; });
+        try { await staleDiscard(); } catch (e) { alert('No se pudo borrar la base local: ' + (e.message || e)); }
+      };
+    }
+    // ── fin SV1 ──
     async function tryAutoSync(silent = false) {
       if (syncInProgress) return false;
       syncInProgress = true;
       if (!silent) setSyncStatus('syncing');
       try {
+        if (!(await staleGate())) { lastSyncError = null; setSyncStatus('blocked'); return false; }   // SV1
         await doSync(silent); lastSyncError = null; setSyncStatus('ok');
         // Q3: los intentos registrados MIENTRAS este sync estaba en vuelo
         // rebotan en syncInProgress y quedarian pendientes sin reintento (el
@@ -3650,7 +3760,7 @@
       const newRuns = dbQuery(`SELECT * FROM runs WHERE uuid IS NOT NULL AND synced <> 1`, []).map(r => ({ ...r, run_items: dbQuery('SELECT * FROM run_items WHERE run_id=?', [r.id]) }));
       if (newAttempts.length || newRuns.length) {
         const pushR = await syncFetch(`/sync/push`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attempts: newAttempts, runs: newRuns }), signal: AbortSignal.timeout(90000) });
-        if (!pushR.ok) throw new Error('push failed');
+        if (!pushR.ok) throw new Error(pushR.status === 426 ? 'app desactualizada: recárgala para sincronizar' : 'push failed');   // SV1
         // Marcar como sincronizado SOLO lo enviado en este push: los intentos
         // creados mientras el push estaba en vuelo conservan synced=0 y saldrán
         // en el siguiente. En chunks para respetar el límite de variables.
@@ -4009,6 +4119,7 @@
       // Si saveDB lanza, ni datos ni cursores persisten: el proximo sync repite
       // el rango (inocuo: dedup por uuid y LWW en SM-2). Ya no se escribe nada
       // en localStorage.
+      cursorUpdates['last_sync_ok'] = new Date().toISOString().replace(/\.\d+Z$/, 'Z');   // SV1: base del aviso de datos rancios
       for (const k in cursorUpdates) setSyncMeta(k, cursorUpdates[k]);
       await saveDB();
     }
@@ -4041,6 +4152,7 @@
 	  const statusEl = document.getElementById('cfg-sync-status');
 	  const dot = document.getElementById('sync-error-dot');
 	  if (dot) dot.style.display = (state === 'idle') ? 'block' : 'none';
+	  if (dot) dot.title = (state === 'idle' && lastSyncError) ? String(lastSyncError.message || lastSyncError) : '';   // SV1
 	  if (!btn) return;
 	  if (state === 'syncing') {
 		btn.textContent = 'Syncing…'; btn.style.color = 'var(--gold)'; btn.style.borderColor = 'var(--gold-dim)'; btn.disabled = true;
