@@ -258,6 +258,19 @@ check('estado: poco disco y error reciente -> ámbar con avisos', SS.level === '
 ctx.__st3 = JSON.parse(J(ST)); ctx.__st3.ai = { available: false, engine_reason: 'ai_engines.py no cargado' };
 SS = f("srvStatusSummary(__st3, 90)");
 check('estado: KataGo no disponible -> ámbar (el sync sigue funcionando)', SS.level === 'warn' && SS.lines[1][1].startsWith('no disponible') && SS.lines.length === 3, J(SS));
+// ── BK1: copias de seguridad en el estado del servidor ──
+ctx.__bk1 = JSON.parse(J(ST)); ctx.__bk1.backups = { last: '2026-11-15T03:07:10Z', count: 12 };
+SS = f("srvStatusSummary(__bk1, 90)");
+check('BK1: copia de hoy -> sin aviso y línea Backups', SS.level === 'ok' && SS.lines.length === 5
+  && J(SS.lines[4]) === J(['Backups', 'último 2026-11-15 03:07 UTC · 12 copias']), J(SS));
+ctx.__bk2 = JSON.parse(J(ST)); ctx.__bk2.backups = { last: '2026-11-12T03:07:10Z', count: 12 };
+SS = f("srvStatusSummary(__bk2, 90)");
+check('BK1: última copia de hace más de 2 días -> ámbar con aviso', SS.level === 'warn' && SS.warn.includes('La última copia de seguridad tiene más de 2 días'), J(SS.warn));
+ctx.__bk3 = JSON.parse(J(ST)); ctx.__bk3.backups = { last: null, count: 0 };
+SS = f("srvStatusSummary(__bk3, 90)");
+check('BK1: sin copias -> ámbar, aviso y línea "ninguno"', SS.level === 'warn' && SS.warn.includes('No hay copias de seguridad')
+  && J(SS.lines[4]) === J(['Backups', 'ninguno']), J(SS));
+check('BK1: servidor anterior (sin campo backups) -> sin línea ni aviso', f("srvStatusSummary(__st1, 120)").lines.length === 4);
 
 // ── PA2: partida desde una casilla de la rejilla ──
 ctx.__pg = [G('9k', 0, 5, { my_color: 'B', played_at: day(1) }), G('9k', 0, -3, { my_color: 'W', played_at: day(3) }),

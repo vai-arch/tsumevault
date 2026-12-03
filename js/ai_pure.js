@@ -375,6 +375,10 @@ function srvStatusSummary(s, ms, nowIso) {
   if (w && w.queue > 20) warn.push(`Cola de análisis larga (${w.queue})`);
   const errAt = w && w.last_error && Date.parse(w.last_error.at), now = Date.parse(nowIso || s.time);
   if (errAt && now - errAt < 86400000) warn.push('Error reciente en el análisis automático');
+  // BK1: copias de seguridad (servidores anteriores no mandan el campo: sin línea ni aviso)
+  const bk = s.backups, bkAt = bk && bk.last && Date.parse(bk.last);
+  if (bk && !bkAt) warn.push('No hay copias de seguridad');
+  else if (bk && now - bkAt > 2 * 86400000) warn.push('La última copia de seguridad tiene más de 2 días');
   const lines = [
     ['Conexión', `responde en ${ms} ms · BD v${s.schema_version} · en marcha ${up(s.uptime_s || 0)}`],
     ['KataGo', !ai.available ? `no disponible${ai.engine_reason ? ' · ' + ai.engine_reason : ''}`
@@ -391,6 +395,7 @@ function srvStatusSummary(s, ms, nowIso) {
     s.mem && s.mem.available != null && `memoria ${GB(s.mem.available)} libres de ${GB(s.mem.total)}`,
     s.load && `carga ${s.load.join(' ')}${s.cpus ? ` (${s.cpus} CPU)` : ''}`,
     s.cache && s.cache.rows != null && `caché ${s.cache.rows} posiciones (${MB(s.cache.bytes)})`].filter(Boolean).join(' · ')]);
+  if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);
   return { level: warn.length ? 'warn' : 'ok', warn, lines };
 }
 // RL1: reloj de entrenamiento (solo del jugador; WORKPLAN_IA.md, sección RL). Tiempos en ms.

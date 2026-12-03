@@ -1,0 +1,5 @@
+# BK1: copia de seguridad diaria de la BD (03:07 UTC = 04:07 Madrid en invierno, 05:07 en verano).
+# Se instala una vez: scp a /etc/cron.d/tsumevault-backup (LF, sin extension, termina en salto de linea).
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+7 3 * * * root /opt/tsumevault/backup_db.sh >> /var/log/tsumevault_backup.log 2>&1

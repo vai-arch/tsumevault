@@ -3131,6 +3131,34 @@ def _meminfo():
         return None
 
 
+# BK1: copias de backup_db.sh (cron diario). Sobreescribible para pruebas.
+BACKUP_DIR = os.environ.get("TSUMEVAULT_BACKUP_DIR") or os.path.join(SCRIPT_DIR, "backups")
+
+
+def _backups_status():
+    """BK1: fecha (mtime, UTC) de la copia diaria más reciente y número de copias distintas
+    (las semanales y mensuales son enlaces duros de una diaria: se cuentan por inodo)."""
+    last, inodes = None, set()
+    for sub in ("daily", "weekly", "monthly"):
+        d = os.path.join(BACKUP_DIR, sub)
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for n in names:
+            if not (n.startswith("tsumeVault_") and n.endswith(".db.gz")):
+                continue
+            try:
+                st = os.stat(os.path.join(d, n))
+            except OSError:
+                continue
+            inodes.add((st.st_dev, st.st_ino))
+            if sub == "daily" and (last is None or st.st_mtime > last):
+                last = st.st_mtime
+    return {"last": datetime.fromtimestamp(last, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if last else None,
+            "count": len(inodes)}
+
+
 def handle_server_status(qs):
     """ST1: estado del servidor para ⚙ (solo lectura). Pensado para detectar si algo va mal;
     el detalle se mira por ssh."""
@@ -3154,6 +3182,7 @@ def handle_server_status(qs):
         "cache": {"rows": cache_rows, "bytes": cache_bytes},
         "disk": disk, "mem": _meminfo(), "load": [round(x, 2) for x in load] if load else None,
         "cpus": os.cpu_count(),
+        "backups": _backups_status(),  # BK1
         "ai": AI_SERVICE.server_status() if AI_SERVICE is not None else {"available": False, "engine_reason": "ai_engines.py no cargado"},
     }
 

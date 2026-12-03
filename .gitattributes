@@ -1,2 +1,5 @@
 # server/fuego_tv.cfg lo lee Fuego en el VPS: con CRLF fallaria al leer los numeros
 server/fuego_tv.cfg text eol=lf
+# BK1: el script de backup y la entrada de cron se ejecutan en el VPS: con CRLF fallarian
+server/backup_db.sh text eol=lf
+server/tsumevault-backup.cron text eol=lf

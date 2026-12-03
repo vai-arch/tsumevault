@@ -753,6 +753,28 @@ try:
     check("SV1: run cerrado hace 30 días no cambia (done ni run_items)", _f == (2, "correct"), f"{_f}")
     check("SV1: run cerrado ayer sí se actualiza (repesca)", _n == (5, "wrong"), f"{_n}")
 
+    # ── BK1: /server/status informa de las copias de seguridad ──
+    import shutil
+    _bk = os.path.join(TESTDIR, "backups")
+    shutil.rmtree(_bk, ignore_errors=True)
+    st, body, _ = req("/server/status")
+    check("BK1: sin carpeta de backups -> last=None, count=0", st == 200 and body.get("backups") == {"last": None, "count": 0}, f"{body.get('backups')}")
+    for _sub in ("daily", "weekly", "monthly"):
+        os.makedirs(os.path.join(_bk, _sub), exist_ok=True)
+    _d1 = os.path.join(_bk, "daily", "tsumeVault_2026-12-05.db.gz")
+    _d2 = os.path.join(_bk, "daily", "tsumeVault_2026-12-06.db.gz")
+    for _f in (_d1, _d2):
+        open(_f, "wb").write(b"x")
+    os.link(_d2, os.path.join(_bk, "weekly", "tsumeVault_2026-12-06.db.gz"))     # enlace duro: misma copia
+    open(os.path.join(_bk, "daily", "otra_cosa.txt"), "w").write("x")             # se ignora
+    open(os.path.join(_bk, "monthly", "tsumeVault_2026-11-01.db.gz"), "wb").write(b"x")
+    os.utime(_d1, (1764990000, 1764990000))   # 2025-12-06T03:00:00Z
+    os.utime(_d2, (1765080000, 1765080000))   # 2025-12-07T04:00:00Z (la más reciente)
+    st, body, _ = req("/server/status")
+    check("BK1: last = mtime de la diaria más reciente; count por inodo (el enlace cuenta una vez; ignora otros ficheros)",
+          body.get("backups") == {"last": "2025-12-07T04:00:00Z", "count": 3}, f"{body.get('backups')}")
+    shutil.rmtree(_bk, ignore_errors=True)
+
     # ── IA1: sin motor configurado, /ai/* responde 503 y no afecta al resto ──
     st, body, _ = req("/ai/status")
     check("IA1: /ai/status sin motor -> available=false", st == 200 and body.get("available") is False
