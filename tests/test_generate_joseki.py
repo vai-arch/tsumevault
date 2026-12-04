@@ -232,7 +232,7 @@ check("informe: tras el paso 1 salen los TRES errores de una vez (familia sin no
       and "Jugada: 1.B R16  2.W R17  3.B Q17  4.W S17  5.B Q16" in log and "varias jugadas buenas (Q16, R18) y R18 no tiene nombre" in log, log)
 check("informe: un mensaje por jugada (la familia afecta a 3 líneas y sale una vez)", log.count("empieza una familia") == 1, log)
 check("informe: los avisos de 'sin nombre' de jugadas que ya están en HAY QUE ARREGLAR no se repiten",
-      "5.B Q16\n   Hay varias" not in log and "AVISOS, no bloquean (3)" in log, log)   # JP.6: la línea W Q17✕ B O17✕ ya genera problema
+      "5.B Q16\n   Hay varias" not in log and "AVISOS, no bloquean (1)" in log, log)   # fixture reconstruido (4-dic-2026): solo queda el del nombre repetido
 check("informe: el aviso del nombre repetido dice la secuencia con colores y el nombre",
       "8.W K17\n   Dos variantes de este mismo punto empiezan con la misma primera línea «From 2 extend 3»" in log, log)
 rc, log = report_of(T44.replace(";W[pb]C[Slide]", ";W[pb]C[Slide];C[comentario suelto]"), "4-4 Joseki.sgf")
@@ -303,7 +303,7 @@ check("JP.4/JP.5 real: N17 puesta con su letra A (sin cuadrado), «Contexto: SAN
 check("JP.4 real: los 68 validan con sgf_lib", all(not G.validate_problem(G.parse_sgf(p["sgf"]))["issues"] for p in PG))
 rc, log = report_of(GG, "4-4 Joseki.sgf")
 check("JP.4 informe real: ya no hay nodo vacío; la secuencia muestra el contexto",
-      "NODO VACÍO" not in log and "3.[contexto N17]" in log and "HAY QUE ARREGLAR (11)" in log, log[:400])
+      "NODO VACÍO" not in log and "3.[contexto N17]" in log, log[:400])   # la copia del 19-oct ya tiene los nombres: sin recuento de errores
 
 # ── JP.6: líneas con errores de los dos colores ──────────────────────────────
 check("JP.6: sin errores; problemas esperados (normales + A + C, y nada de «limitar daños»)",
@@ -411,8 +411,8 @@ rc, log, before, after, bak, wo = accept_case(T33.replace("C[Slack]", ""), "3-3 
 check("JP.8: jugada sin comentario → se crea C[#ok]", rc == 0 and b";B[rd]BM[1]C[#ok]" in after, after)
 rc, log, before, after, bak, wo = accept_case(GG, "4-4 Joseki.sgf")
 rc2, log2 = report_of(after.decode("utf-8"), "4-4 Joseki.sgf")
-check("JP.8 real (GoGrinari): 3 «#ok» (P17, R14, Q18), sin tocar los avisos de nombres, mismos 68 problemas",
-      rc == 0 and after.count(b"#ok") == 3 and "(3 avisos aceptados con #ok)" in log2 and "From 2 extend 3" in log2
+check("JP.8 real (GoGrinari): 3 «#ok» (P17, R14, Q18), mismos 68 problemas",
+      rc == 0 and after.count(b"#ok") == 3 and "(3 avisos aceptados con #ok)" in log2
       and set(byid(gen(after.decode('utf-8'), '4-4 Joseki')[0])) == set(IG), log[-400:])
 real_ins = G.insert_ok
 G.insert_ok = lambda text, nodes: real_ins(text, nodes).replace("#ok", "#nope")

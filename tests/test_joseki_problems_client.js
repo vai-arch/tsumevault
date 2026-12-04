@@ -142,7 +142,7 @@ check('3-3 · B: el comentario intermedio que empezaba por RIGHT no cierra el pr
   c3.clearTimeout = id => { const i = timers.findIndex(f => f.__id === id); if (i >= 0) { timers.splice(i, 1); delays.splice(i, 1); } };   // cancelar de verdad (AV)
   const mkArr = () => Array.from({ length: 19 }, () => Array.from({ length: 19 }, () => []));
   const typeName = t => (typeof t === 'string' ? t : (Object.keys(ctx.WGo.Board.drawHandlers).find(k => ctx.WGo.Board.drawHandlers[k] === t) || '?'));
-  c3.wgoBoard = { obj_arr: mkArr(), element: el(), addEventListener() {}, removeEventListener() {},
+  c3.wgoBoard = { size: 19, obj_arr: mkArr(), element: el(), addEventListener() {}, removeEventListener() {},   // size: onBoard (TVREQ-40)
     addObject(o) { if (o.x !== undefined) this.obj_arr[o.x][o.y].push(o); },
     removeObject(o) { const a = this.obj_arr[o.x][o.y]; this.obj_arr[o.x][o.y] = a.filter(k => !(o.type !== undefined && typeName(k.type) === typeName(o.type))); } };
   c3.clearBoard = () => { c3.wgoBoard.obj_arr = mkArr(); };
@@ -150,6 +150,7 @@ check('3-3 · B: el comentario intermedio que empezaba por RIGHT no cierra el pr
   Object.assign(c3, { runMode: false, freeMode: true, tapConfirm: false, tapToAdvance: false, waitingForNext: false, NEXT_DELAY_MS: 1000,
     problemStartTime: 0, totalPaused: 0, sessionOk: 0, sessionNo: 0, activeRunId: null, runItems: [], runIdx: 0, everWrong: false,
     currentSource: 'joseki', playSound(n) { sounds.push(n); }, localInsertAttempt() {},
+    playStoneSound(c) { sounds.push(c ? 'capture' : 'stone'); }, capturedAny: r => Array.isArray(r) && r.length > 0,   // js/board_core.js (variedad de sonidos)
     // HTML posterior a JP (T37 fantasmas, Focus, Explorar): globales que el motor real consulta
     ghostMode: false, focusSessionActive: () => null, focusKey: () => '', focusOnAttempt() {}, totalPaused: 0, scheduleSaveDB() {}, tryAutoSync: () => Promise.resolve(),
     updatePendingBadge() {}, updateSessionUI() {}, nextProblem() {}, clearCrossMarks() {}, renderSetup() {}, hintWinsPlayer: () => false,
@@ -157,9 +158,13 @@ check('3-3 · B: el comentario intermedio que empezaba por RIGHT no cierra el pr
   vm.createContext(c3);
   const choiceMs = html.match(/const CHOICE_ALERT_MS = \d+;/);   // AV: la duracion real del cliente
   if (!choiceMs) throw new Error('no encontrado: CHOICE_ALERT_MS');
+  const tenukiGap = html.match(/const TENUKI_GAP_MS = \d+;/);   // TK: pausa real entre «tenuki» y lo que suena detrás
+  if (!tenukiGap) throw new Error('no encontrado: TENUKI_GAP_MS');
   vm.runInContext(['function jsMarkInfo(', 'function moveQualityMark(', 'function addLastMoveMark(', 'function renderLabels(',
-                   'function getSetupStones(', 'function parseSgfTree(', 'function choiceAlertOf(', 'function setupInteractiveMode('].map(grab).join('\n')
-                  + '\n' + choiceMs[0] + '\nthis.CHOICE_ALERT_MS = CHOICE_ALERT_MS;', c3);
+                   'function getSetupStones(', 'function parseSgfTree(', 'function choiceAlertOf(', 'function setupInteractiveMode(',
+                   'function startsAfterTenuki(', 'function endsInTenuki(', 'function tenukiSfx(', 'function onBoard('].map(grab).join('\n')   // TK: avisos de tenuki
+                  + '\n' + choiceMs[0] + '\nthis.CHOICE_ALERT_MS = CHOICE_ALERT_MS;'
+                  + '\n' + tenukiGap[0] + '\nthis.TENUKI_GAP_MS = TENUKI_GAP_MS;', c3);
   const flush = () => { let n = 0; while (timers.length && n++ < 50) timers.shift()(); };
   const at = (m) => { const p = xy(m); return c3.wgoBoard.obj_arr[p.x][p.y].filter(o => o.c !== 1 && o.c !== -1).map(o => typeName(o.type) + (o.text ? ':' + o.text : '')); };
   // keepAlert: no vaciar los temporizadores al empezar (para ver el aviso AV antes de que se apague);
@@ -288,8 +293,12 @@ check('3-3 · B: el comentario intermedio que empezaba por RIGHT no cierra el pr
     check('anti-vacío: problema que no empieza en elección → sin aviso', !bw().classList.contains('board-choice') && nSnd() === s0 && timers.length === 0);
     click('pb');
     tap('kc'); step();   // respuesta del rival: pase de negro
-    check('AV-03: tras la jugada del rival (aquí un pase) salta el aviso ¿y si?: «? Corner Hane»',
-      bw().classList.contains('board-choice') && fl().textContent === '? Corner Hane' && nSnd() === s0 + 1 && timers.length === 1, JSON.stringify({ t: fl().textContent, s: nSnd() - s0 }));
+    // TK: tras el pase suena «Negras, tenuki» y el sonido del aviso espera TENUKI_GAP_MS para no pisarlo
+    check('AV-03/TK: tras el pase del rival suena «Negras, tenuki» y el aviso ¿y si? sale con su sonido detrás',
+      bw().classList.contains('board-choice') && fl().textContent === '? Corner Hane' && sounds[sounds.length - 1] === 'tenuki_b'
+      && nSnd() === s0 && timers.length === 2 && delays.slice(-2).includes(c3.TENUKI_GAP_MS), JSON.stringify({ t: fl().textContent, s: nSnd() - s0, last: sounds[sounds.length - 1], timers: timers.length, d: delays.slice(-2) }));
+    step();
+    check('AV-03: …y pasada la pausa suena el aviso', nSnd() === s0 + 1 && timers.length === 1, JSON.stringify({ s: nSnd() - s0, timers: timers.length }));
     tap('qb');
     check('AV-09: bloqueo también a mitad de problema', !stoneAt('qb'));
     step(); tap('qb'); flush();
@@ -311,8 +320,14 @@ check('3-3 · B: el comentario intermedio que empezaba por RIGHT no cierra el pr
 
   // Visor de partidas
   c3.gmGame = { getPosition: () => ({ get: () => 0 }) };
-  c3.gmRebuildGameFromStack = () => {}; c3.gmSetupBoardClick = () => {};
-  vm.runInContext(grab('function gmRenderCurrentNode('), c3);
+  c3.gmRebuildGameFromStack = () => {}; c3.gmSetupBoardClick = () => {}; c3.capsShow = () => {}; c3.anAfterRender = () => {};   // capturas y analizador: fuera de lo que se prueba aquí
+  {   // el visor de partidas vive en js/game_viewer.js (fuera de la página)
+    const gv = fs.readFileSync(path.join(__dirname, '..', 'js', 'game_viewer.js'), 'utf8');
+    const i = gv.indexOf('function gmRenderCurrentNode('); if (i < 0) throw new Error('no encontrado: gmRenderCurrentNode');
+    let d = 0, k = gv.indexOf('{', i);
+    for (; k < gv.length; k++) { if (gv[k] === '{') d++; else if (gv[k] === '}' && --d === 0) break; }
+    vm.runInContext(gv.slice(i, k + 1), c3);
+  }
   c3.clearBoard(); c3.gmCurrentNode = { move: { x: 3, y: 3, c: 1 }, BM: '1', children: [], comment: '' }; c3.gmRenderCurrentNode();
   const g1 = c3.wgoBoard.obj_arr[3][3].map(o => typeName(o.type) + (o.text ? ':' + o.text : ''));
   c3.gmCurrentNode = { move: { x: 4, y: 4, c: -1 }, children: [], comment: '' }; c3.gmRenderCurrentNode();
