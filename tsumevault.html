@@ -1778,7 +1778,7 @@
           <div id="rv-count" style="font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:6px;text-align:center;min-height:14px;"></div>
         </div>
         <div class="fp-section" id="rv-maturity" style="display:none">
-          <div class="fp-label" style="margin-bottom:6px">Source maturity</div>
+          <div class="fp-label" style="margin-bottom:6px" id="rv-mat-label">Source maturity</div>
           <div style="display:flex;flex-direction:column;gap:5px;font-family:var(--mono);font-size:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span style="color:var(--dim)">Coverage</span>
@@ -3130,6 +3130,16 @@
       const params = [source, today];
       if (set_id) { sql += ` AND p.set_id = ?`; params.push(set_id); }
       return dbQueryOne(sql, params)?.n ?? 0;
+    }
+    // TVREQ-77: madurez de todas las fuentes sumando sus recuentos (no media de porcentajes)
+    function localGetMaturityAllSources() {
+      const sum = { total_visible: 0, total_seen: 0, dominated: 0 };
+      for (const { source } of dbQuery('SELECT DISTINCT source FROM problems ORDER BY source', [])) {
+        const m = localGetMaturity(source, null);
+        if (!m) continue;
+        for (const k in sum) sum[k] += m[k] || 0;
+      }
+      return sum;
     }
     function localGetMaturity(source, set_id) {
   return dbQueryOne(`
@@ -6113,8 +6123,8 @@
       const allName = document.createElement('span');
       allName.textContent = 'All';
       allName.style.cssText = `color:${rvFutureLoadAll ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;${rvFutureLoadAll ? 'font-weight:600;' : ''}`;
-      allName.title = rvFutureLoadAll ? 'Scheduled ahead: all sources' : 'Show Scheduled ahead for all sources';
-      if (!rvFutureLoadAll) allName.addEventListener('click', () => { rvFutureLoadAll = true; renderGlobalPending(); renderFutureLoad(); });
+      allName.title = rvFutureLoadAll ? 'Maturity and Scheduled ahead: all sources' : 'Show maturity and Scheduled ahead for all sources';
+      if (!rvFutureLoadAll) allName.addEventListener('click', () => { rvFutureLoadAll = true; renderGlobalPending(); refreshReviewMaturity(); });
       const allCnt = document.createElement('span');
       allCnt.style.color = total > 0 ? 'var(--gold)' : 'var(--ok-bright)';
       allCnt.textContent = total > 0 ? total + ' pending' : '✓ done';
@@ -6132,8 +6142,8 @@
         const nameSpan = document.createElement('span');
         nameSpan.textContent = source;
         nameSpan.style.cssText = `color:${lit ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;${lit ? 'font-weight:600;' : ''}`;
-        nameSpan.title = lit ? 'Current source' : isCur ? 'Show Scheduled ahead for this source' : 'Switch to this source';
-        if (isCur && rvFutureLoadAll) nameSpan.addEventListener('click', () => { rvFutureLoadAll = false; renderGlobalPending(); renderFutureLoad(); });
+        nameSpan.title = lit ? 'Current source' : isCur ? 'Show maturity and Scheduled ahead for this source' : 'Switch to this source';
+        if (isCur && rvFutureLoadAll) nameSpan.addEventListener('click', () => { rvFutureLoadAll = false; renderGlobalPending(); refreshReviewMaturity(); });
         else if (!isCur) nameSpan.addEventListener('click', () => changeSource(source, { keepTab: true }));
         const cntSpan = document.createElement('span');
         cntSpan.style.color = color;
@@ -6196,20 +6206,22 @@
             countEl.style.color = pending > 0 ? 'var(--gold)' : 'var(--dim)';
           }
         }
-        const m = localGetMaturity(currentSource, set_id ?? null);
+        // TVREQ-77: en «All» suma todas las fuentes (ponderado por problemas) e ignora el filtro Collection
+        const m = rvFutureLoadAll ? localGetMaturityAllSources() : localGetMaturity(currentSource, set_id ?? null);
+        const lblEl = document.getElementById('rv-mat-label');
+        if (lblEl) lblEl.textContent = rvFutureLoadAll ? 'Source maturity · All' : 'Source maturity';
         const el = document.getElementById('rv-maturity');
         if (!m || m.total_visible === 0) { el.style.display = 'none'; return; }
         el.style.display = '';
-        const fmt = v => Math.round(v * 100) + '%';
         const PCT_YELLOW = 80;
-        const color = v => { const p = Math.round(v * 100); return p >= PCT_GREEN ? 'var(--ok-bright)' : p >= PCT_YELLOW ? 'var(--gold)' : 'var(--accent)'; };
-        const covEl = document.getElementById('rv-mat-coverage');
-        covEl.textContent = fmt(m.total_seen / m.total_visible); covEl.style.color = color(m.total_seen / m.total_visible);
-        const histEl = document.getElementById('rv-mat-historic');
-        // Solo cuenta sobre lo intentado (total_seen), no sobre total_visible:
-        // si Coverage=80%, el 20% nunca intentado no debe restar Mastery.
-        const histVal = m.total_seen > 0 ? m.dominated / m.total_seen : 0;
-        histEl.textContent = fmt(histVal); histEl.style.color = color(histVal);
+        const color = p => p >= PCT_GREEN ? 'var(--ok-bright)' : p >= PCT_YELLOW ? 'var(--gold)' : 'var(--accent)';
+        // TVREQ-77: Coverage y Mastery sobre los problemas VISIBLES (igual que Stats y By Level), con el nº de problemas al lado
+        const paint = (id, n, tip) => {
+          const e = document.getElementById(id), p = Math.round(n / m.total_visible * 100);
+          e.textContent = `${p}% · ${n}`; e.style.color = color(p); e.title = tip;
+        };
+        paint('rv-mat-coverage', m.total_seen, `${m.total_seen} of ${m.total_visible} visible problems seen`);
+        paint('rv-mat-historic', m.dominated || 0, `${m.dominated || 0} of ${m.total_visible} visible problems mastered`);
       } catch(e) { document.getElementById('rv-maturity').style.display = 'none'; }
     }
     // F9: modo del toggle semanal/diario, solo de sesion (no persistido en

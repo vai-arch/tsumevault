@@ -41,7 +41,8 @@ const document = {
   createElement: t => { const e = new El(t); e.style = mkStyle(); return e; },
   getElementById: id => byId[id] || null,
 };
-for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily', 'rv-fl-label', 'rv-global-pending']) { byId[id] = document.createElement('div'); byId[id].id = id; }
+for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily', 'rv-fl-label', 'rv-global-pending',
+  'rv-col', 'rv-count', 'rv-maturity', 'rv-mat-label', 'rv-mat-coverage', 'rv-mat-historic']) { byId[id] = document.createElement('div'); byId[id].id = id; }
 
 (async () => {
   const SQL = await initSqlJs();
@@ -49,10 +50,11 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr', 'localCountReviewPending',
     'localGetFutureLoadWeekly', 'localGetFutureLoadDaily', 'localGetTodayTomorrowFails', 'futureLoadColor',
-    'renderFutureLoad', 'renderGlobalPending'];
+    'renderFutureLoad', 'renderGlobalPending',
+    'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity', 'refreshReviewMaturity'];   // TVREQ-77
   vm.runInContext(names.map(fnSource).join('\n\n'), ctx);
   // Globales de la página (en la página son let; aquí var para poder cambiarlas desde el test).
-  vm.runInContext(`var LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
+  vm.runInContext(`var PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
     function changeSource(src, opts) { changeSourceCalls.push(src); }`, ctx);
   const run = c => vm.runInContext(c, ctx);
   ctx.createSchema();
@@ -130,6 +132,32 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   check('Tocar la fuente actual con All activo vuelve a la vista por fuente', run('rvFutureLoadAll') === false && String(cells()[0].children[0].textContent) === '2' && ctx.changeSourceCalls.length === 0);
   rows()[0].children[0].click(); rows()[2].children[0].click();
   check('Tocar otra fuente cambia de fuente (changeSource)', J(ctx.changeSourceCalls) === J(['b']));
+
+  // ── TVREQ-77: madurez (Coverage / Mastery) por fuente y en «All» ──
+  // a: 4 visibles (p5 oculto, p6 en capítulo no visible), 3 vistos, 0 dominados (p2: 1 de 2 < 80 %)
+  // b: 2 visibles, 1 visto (p1 correcto) → 1 dominado. All: 6 visibles, 4 vistos, 1 dominado.
+  const mat = () => [byId['rv-mat-coverage'].textContent, byId['rv-mat-historic'].textContent].join(' | ');
+  byId['rv-col'].value = '';
+  run(`rvFutureLoadAll = false; currentSource = 'a'`); ctx.refreshReviewMaturity();
+  check('(77) fuente a: Coverage 75% · 3, Mastery 0% · 0', mat() === '75% · 3 | 0% · 0', mat());
+  check('(77) etiqueta sin All', byId['rv-mat-label'].textContent === 'Source maturity');
+  check('(77) tooltips con el total de visibles', byId['rv-mat-coverage'].title === '3 of 4 visible problems seen' && byId['rv-mat-historic'].title === '0 of 4 visible problems mastered', byId['rv-mat-coverage'].title);
+  run(`currentSource = 'b'`); ctx.refreshReviewMaturity();
+  check('(77) Mastery sobre VISIBLES: b = 1 de 2 → 50% (sobre vistos sería 100%)', mat() === '50% · 1 | 50% · 1', mat());
+  run(`currentSource = 'a'`);
+  ctx.renderGlobalPending(); byId['rv-global-pending'].children[0].children[0].click();
+  check('(77) tocar All: madurez suma todas las fuentes, ponderada (67% · 4 | 17% · 1; la media de % daría 63% / 25%)', mat() === '67% · 4 | 17% · 1', mat());
+  check('(77) etiqueta · All', byId['rv-mat-label'].textContent === 'Source maturity · All');
+  check('(77) All: tooltip con el total de todas las fuentes', byId['rv-mat-coverage'].title === '4 of 6 visible problems seen');
+  byId['rv-col'].value = '1'; ctx.refreshReviewMaturity();
+  check('(77) All ignora el filtro Collection', mat() === '67% · 4 | 17% · 1', mat());
+  byId['rv-col'].value = '99'; ctx.refreshReviewMaturity();
+  check('(77) anti-vacío: All con una colección inexistente sigue mostrando todo', mat() === '67% · 4 | 17% · 1' && byId['rv-maturity'].style.display === '', mat());
+  run(`rvFutureLoadAll = false`); ctx.refreshReviewMaturity();
+  check('(77) anti-vacío: por fuente esa colección sí filtra (sin problemas → bloque oculto)', byId['rv-maturity'].style.display === 'none');
+  byId['rv-col'].value = '';
+  ctx.renderGlobalPending(); byId['rv-global-pending'].children[0].children[0].click(); byId['rv-global-pending'].children[1].children[0].click();
+  check('(77) volver a la fuente actual: madurez otra vez de la fuente', mat() === '75% · 3 | 0% · 0' && byId['rv-mat-label'].textContent === 'Source maturity', mat());
 
   // ── cableado en la página ──
   check('changeSource resetea rvFutureLoadAll (también desde el desplegable)', /rvFutureLoadAll = false/.test(fnSource('changeSource')));
