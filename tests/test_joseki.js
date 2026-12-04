@@ -358,6 +358,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
     class Pos { constructor() { this.m = new Map(); } get(x, y) { return this.m.get(x + ',' + y) || 0; } }
     class Game { constructor() { this.p = new Pos(); } play(x, y, c) { this.p.m.set(x + ',' + y, c); } setStone(x, y, c) { this.p.m.set(x + ',' + y, c); } getPosition() { return this.p; } }
     const sounds = [], alerts = [];
+    const TENUKI_SFX = vm.runInNewContext('(' + (require('./page_source.js').pageSource().match(/function tenukiSfx\(c\) \{[^\n]*\}/) || ['null'])[0] + ')');
     const board = { objs: [], addObject(o) { this.objs.push(o); },
       element: { getBoundingClientRect: () => ({ left: 100, top: 50 }) }, left: 20, top: 20, fieldWidth: 20, fieldHeight: 20, pixelRatio: 1 };
     const lsStore = new Map();
@@ -374,6 +375,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       SGF_BASE: '/tsumevault/', wgoBoard: board, boardSize: 19,
       clearBoard: () => { board.objs = []; }, initBoard: () => {}, switchToBoard: () => {},
       playSound: s => sounds.push(s), alert: m => alerts.push(m),
+      tenukiSfx: TENUKI_SFX,   // TVREQ-78: función real de la página
       setTimeout: (f, ms) => { const id = ++timerSeq; timers.set(id, { f, ms }); return id; }, clearTimeout: id => { timers.delete(id); },
       // Variedad de sonidos: piedra/captura van por playStoneSound (js/board_core.js); se anotan como antes.
       playStoneSound: c => sounds.push(c ? 'capture' : 'stone'), capturedAny: r => Array.isArray(r) && r.length > 0,
@@ -436,9 +438,9 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
     const chipW = pop.children.find(c => /\(W\)/.test(c.textContent));
     const sTk = sounds.length;
     chipW.listeners.click();
-    check('TK UI: el tenuki implícito suena «tenuki» además de la piedra', sounds.slice(sTk).join(',') === 'tenuki,stone', sounds.slice(sTk).join(','));
+    check('TK UI: el tenuki implícito de B suena «Negras, tenuki» además de la piedra', sounds.slice(sTk).join(',') === 'tenuki_b,stone', sounds.slice(sTk).join(','));
     const sTk2 = sounds.length; A.jsBack(); click('qb'); pop.children.find(c => /\(B\)/.test(c.textContent)).listeners.click();
-    check('TK UI: una jugada normal no suena «tenuki»', !sounds.slice(sTk2).includes('tenuki'), sounds.slice(sTk2).join(','));
+    check('TK UI: una jugada normal no suena «tenuki»', !sounds.slice(sTk2).some(s => /^tenuki/.test(s)), sounds.slice(sTk2).join(','));
     A.jsBack(); click('qb'); pop.children.find(c => /\(W\)/.test(c.textContent)).listeners.click();
     check('J3.1 UI: elegir en el menú lo cierra (al repintar)', pop.style.display === 'none');
     check('UI: elegir la rama de W aplica el pase implícito + la piedra y avisa del tenuki', A.stack.length === 8 && A.stack[6].implicit && /tenuki by B/.test(hint()), hint());
@@ -685,7 +687,7 @@ check('J3.2 ruta de nombres: el nombre del contexto aparece', /SAN-SAN with O-Ke
       const tkLine = [{ m: 'pd', c: 'B' }, { m: 'pass', c: 'W' }, { m: 'qc', c: 'B' }];
       A.jsPrStart(tkLine, 'view');
       tapOpp('pd'); const sTk = sounds.length; flush();
-      check('TK UI: en la práctica, cuando la app pasa suena «tenuki» (sin sonido de piedra)', sounds.slice(sTk).join(',') === 'tenuki' && A.pr.idx === 2 && /tenuki ○/.test(hint()), sounds.slice(sTk).join(',') + ' | ' + hint());
+      check('TK UI: en la práctica, cuando la app (W) pasa suena «Blancas, tenuki» (sin sonido de piedra)', sounds.slice(sTk).join(',') === 'tenuki_w' && A.pr.idx === 2 && /tenuki ○/.test(hint()), sounds.slice(sTk).join(',') + ' | ' + hint());
       els['js-pr-mode'].listeners.click(); els['js-pr-mode'].listeners.click();   // → ○ → ●○
       await A.jsOpenFile({ file: '4-4 Joseki', json: '4-4 Joseki.json', hash: 'abc', lines: 9 });
       check('JP UI: abrir otro fichero sale de la práctica', A.mode === 'view' && A.pr === null && els['js-controls'].style.display === 'flex');

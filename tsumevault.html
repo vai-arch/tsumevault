@@ -2073,8 +2073,11 @@
       wrong: new Audio('audio/wrong.mp3'),
       variant: new Audio('audio/variant.mp3'),   // T26: paso a una variante del MISMO problema (no es el cierre del problema)
       choice: new Audio('audio/variant.mp3'),    // AV-10: aviso de posición de elección (mismo fichero por ahora; elemento propio para poder cambiarlo)
-      tenuki: new Audio('audio/tenuki.mp3'),     // TK: alguien juega en otro sitio (problemas, visor y práctica de josekis)
+      tenuki_b: new Audio('audio/tenuki_negras.mp3'),    // TK/TVREQ-78: «Negras, tenuki» (problemas, visor y práctica de josekis)
+      tenuki_w: new Audio('audio/tenuki_blancas.mp3'),   // TK/TVREQ-78: «Blancas, tenuki»
     };
+    // TVREQ-78: sonido «tenuki» del color que lo hace (1/-1 de WGo o 'B'/'W' de los josekis)
+    function tenukiSfx(c) { return c === 1 || c === 'B' ? 'tenuki_b' : 'tenuki_w'; }
     function playSound(n) { if (!soundEnabled) return; try { SFX[n].currentTime = 0; SFX[n].volume = sfxVolume / 100; SFX[n].play(); } catch (e) { } }
     // ⇢ js/board_core.js #8
 
@@ -7233,7 +7236,7 @@
       // se salta al punto de rama y se juega la siguiente alternativa. El intento
       // ('correct' o 'wrong') es uno solo y abarca todas las ramas (SM-2/racha/time_ms).
       function finishCorrect(comment) {
-        if (endsInTenuki(comment)) setTimeout(() => { if (currentProblem && currentProblem.tree === root) playSound('tenuki'); }, TENUKI_GAP_MS);   // TK caso C
+        if (endsInTenuki(comment)) setTimeout(() => { if (currentProblem && currentProblem.tree === root) playSound(tenukiSfx(playerC)); }, TENUKI_GAP_MS);   // TK caso C: tu tenuki
         if (owed.length) { branchTransition(comment); return; }
         // T24.1: hubo ramas y ya estan todas resueltas -> cierre explicito. Si el nodo
         // final trae texto se muestra ese; si viene vacio ('RIGHT' a secas o hoja sin
@@ -7289,7 +7292,7 @@
         }
         const oppNode = node.children[idx];
         oppPending = true; // T31
-        setTimeout(() => { oppPending = false; const oppTenuki = !!(oppNode.move && oppNode.move.pass); if (oppNode.move && !oppNode.move.pass) { const { x, y } = oppNode.move; const r = placeStone(x, y, oppNode.move.c); drawLastMoveDot(x, y, oppNode); playStoneSound(capturedAny(r)); } if (oppTenuki) { if (/^RIGHT/i.test((oppNode.comment || '').trim())) setTimeout(() => { if (currentProblem && currentProblem.tree === root) playSound('tenuki'); }, TENUKI_GAP_MS); else playSound('tenuki'); } /* TK caso A: si el pase cierra el problema, «tenuki» va detrás del acierto */ renderLabels(oppNode); if (checkResult(oppNode)) return; currentNode = oppNode; answered = false; refreshGhosts(); /* T37 */ maybeChoiceAlert(oppNode, false, oppTenuki ? TENUKI_GAP_MS : 0); /* AV-03 */ }, 400);
+        setTimeout(() => { oppPending = false; const oppTenuki = !!(oppNode.move && oppNode.move.pass); if (oppNode.move && !oppNode.move.pass) { const { x, y } = oppNode.move; const r = placeStone(x, y, oppNode.move.c); drawLastMoveDot(x, y, oppNode); playStoneSound(capturedAny(r)); } if (oppTenuki) { const tk = tenukiSfx(oppNode.move.c); if (/^RIGHT/i.test((oppNode.comment || '').trim())) setTimeout(() => { if (currentProblem && currentProblem.tree === root) playSound(tk); }, TENUKI_GAP_MS); else playSound(tk); } /* TK caso A: si el pase cierra el problema, «tenuki» va detrás del acierto */ renderLabels(oppNode); if (checkResult(oppNode)) return; currentNode = oppNode; answered = false; refreshGhosts(); /* T37 */ maybeChoiceAlert(oppNode, false, oppTenuki ? TENUKI_GAP_MS : 0); /* AV-03 */ }, 400);
       }
       function resetGame() { game = new WGo.Game(boardSize); game.allow_rewrite = true; for (const s of setupB) game.setStone(s.x, s.y, WGo.B); for (const s of setupW) game.setStone(s.x, s.y, WGo.W); lastMoveMarker = null; }
       // T5/3.9: rehidratacion tras resize. Repinta la posicion ACTUAL desde el
@@ -7485,7 +7488,7 @@
       if (!wgoBoard._globalListenerSet) { wgoBoard.addEventListener('click', (x, y) => { if (window._boardClickHandler) window._boardClickHandler(x, y); }); wgoBoard._globalListenerSet = true; }
       refreshGhosts(); // T37: primer pintado del problema
       const tenukiStart = startsAfterTenuki(root.comment);   // TK caso B: empieza justo tras un tenuki
-      if (tenukiStart) playSound('tenuki');
+      if (tenukiStart) playSound(tenukiSfx(-playerC));   // el tenuki fue del rival (la jugada antes de tu turno)
       maybeChoiceAlert(root, false, tenukiStart ? TENUKI_GAP_MS : 0); // AV-03: eleccion al empezar el problema
     }
     function showResult(isRight, comment) {
@@ -7972,7 +7975,7 @@
       bw.classList.remove('board-ok', 'board-bad', 'board-choice');
       // Igual que en problemas: toda piedra jugada suena a piedra/captura y, si
       // cierra la línea o es mala, suena además right/wrong encima.
-      if (signal && signal.tenuki) playSound('tenuki');
+      if (signal && signal.tenuki) playSound(tenukiSfx(signal.tenuki));
       if (signal && signal.moved) playStoneSound(lastCaptured);
       if (signal && signal.bad) { bw.classList.add('board-bad'); playSound('wrong'); }
       else if (signal && signal.end) { bw.classList.add('board-ok'); playSound('right'); }
@@ -8047,7 +8050,7 @@
       jsStack.push(opt.node);
       const sig = jsSignal(opt.node);
       sig.moved = !opt.pass && !opt.ctx;   // J3.2: el contexto no suena a piedra
-      sig.tenuki = !!opt.via;              // TK: la app inserta sola el tenuki implícito
+      sig.tenuki = opt.via ? opt.via.c : null;   // TK: la app inserta sola el tenuki implícito (su color)
       jsRender(sig);
     }
 
@@ -8228,7 +8231,7 @@
         if (!jsPr || jsMode !== 'practice') return;
         jsPr.busy = false; jsPr.idx++;
         if (n.m === 'pass') jsPr.notice = 'tenuki ' + (n.c === 'B' ? '●' : '○');
-        jsPrRun({ moved: n.m !== 'pass', tenuki: n.m === 'pass' });
+        jsPrRun({ moved: n.m !== 'pass', tenuki: n.m === 'pass' ? n.c : null });
       }, 400);
     }
     // Jugada de Victor en la esquina de práctica (m en coordenadas del fichero,
@@ -8374,7 +8377,7 @@
       document.getElementById('comment-box').textContent = '';
       const bw = document.getElementById('board-wrap');
       bw.classList.remove('board-ok', 'board-bad', 'board-choice');
-      if (sig && sig.tenuki) playSound('tenuki');   // TK: la app hace tenuki
+      if (sig && sig.tenuki) playSound(tenukiSfx(sig.tenuki));   // TK: la app hace tenuki (su color)
       if (sig && sig.moved) playStoneSound(pr.lastCaptured);
       if (jsPr.bad) bw.classList.add('board-bad');
       else if (jsPr.done) bw.classList.add('board-ok');

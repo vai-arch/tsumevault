@@ -34,8 +34,8 @@ function grab(sig) {
   for (let k = j; k < html.length; k++) { if (html[k] === '{') d++; else if (html[k] === '}') { d--; if (d === 0) return html.slice(i, k + 1); } }
   throw new Error('sin cerrar: ' + sig);
 }
-vm.runInContext(['function parseSgfTree(', 'function startsAfterTenuki(', 'function endsInTenuki('].map(grab).join('\n') +
-  '\nthis.__f = { parseSgfTree, startsAfterTenuki, endsInTenuki };', ctx);
+vm.runInContext(['function parseSgfTree(', 'function startsAfterTenuki(', 'function endsInTenuki(', 'function tenukiSfx(', 'function getPlayerToMove('].map(grab).join('\n') +
+  '\nthis.__f = { parseSgfTree, startsAfterTenuki, endsInTenuki, tenukiSfx, getPlayerToMove };', ctx);
 const F = ctx.__f;
 
 // 3. Casos
@@ -55,6 +55,8 @@ for (const file of files) {
     for (const k of n.children || []) {
       if (k.move && k.move.pass) {
         nA++;
+        // TVREQ-78: el pase lleva color y, en el caso A, es del rival (el contrario a PL)
+        if (k.move.c !== -F.getPlayerToMove(root)) bad.push(name + ': color del pase ' + k.move.c + ' / jugador ' + F.getPlayerToMove(root));
         if (!F.startsAfterTenuki(k.comment)) bad.push(name + ': pase sin «Tenuki.» en el comentario');
         if (/^RIGHT/.test(k.comment || '')) nAfin++;
       }
@@ -73,6 +75,7 @@ check('C: «→ Ahora tenuki» solo aparece en el RIGHT final', !bad.some(b => /
 check('A y C existen en los josekis reales (A ' + nA + ', de ellos ' + nAfin + ' cierran el problema; B ' + nB + ', C ' + nC + ')', nA > 0 && nAfin > 0 && nC > 0);
 check('A: si el pase del rival cierra el problema, «tenuki» suena detrás del acierto', /if \(\/\^RIGHT\/i\.test\(\(oppNode\.comment \|\| ''\)\.trim\(\)\)\) setTimeout\(/.test(html));
 check('ningún problema deja de parsear', !bad.some(b => /no parsea/.test(b)));
+check('(78) A: cada pase del rival trae su color, el contrario al tuyo', !bad.some(b => /color del pase/.test(b)), bad.filter(b => /color del pase/.test(b)).slice(0, 3).join(' | '));
 
 // 4. Funciones sueltas
 check('B: una línea «Tenuki.» en mitad del comentario cuenta', F.startsAfterTenuki('4-4 · Juegas B\nTenuki. Blancas juegan fuera\n→ Ahora …'));
@@ -80,10 +83,25 @@ check('B: «(Tras tu tenuki)» o «¿Y si haces tenuki?» no cuentan (son tu ten
 check('B: sin comentario, no', !F.startsAfterTenuki(undefined) && !F.startsAfterTenuki(''));
 check('C: «RIGHT\\n→ Ahora tenuki» sí; «RIGHT» a secas no', F.endsInTenuki('RIGHT\n→ Ahora tenuki. Juega fuera') && !F.endsInTenuki('RIGHT') && !F.endsInTenuki(undefined));
 
-// 5. El sonido existe, se carga y se cachea
-check('audio/tenuki.mp3 está en el repo', fs.existsSync(path.join(ROOT, 'audio', 'tenuki.mp3')) && fs.statSync(path.join(ROOT, 'audio', 'tenuki.mp3')).size > 1000);
-check('SFX tiene el sonido tenuki', /tenuki: new Audio\('audio\/tenuki\.mp3'\)/.test(html));
-check('el service worker lo cachea para usarlo sin conexión', /'\/tsumevault\/audio\/tenuki\.mp3'/.test(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8')));
+// 5. TVREQ-78: «Negras, tenuki» / «Blancas, tenuki» según quién lo hace
+check('(78) tenukiSfx: negras (1 de WGo y \'B\' de josekis) → tenuki_b', F.tenukiSfx(1) === 'tenuki_b' && F.tenukiSfx('B') === 'tenuki_b');
+check('(78) tenukiSfx: blancas (-1 y \'W\') → tenuki_w', F.tenukiSfx(-1) === 'tenuki_w' && F.tenukiSfx('W') === 'tenuki_w');
+check('(78) A: el rival pasa → color de su pase', /const tk = tenukiSfx\(oppNode\.move\.c\);/.test(html) && (html.match(/playSound\(tk\)/g) || []).length === 2);
+check('(78) B: empieza tras un tenuki → color del rival (-playerC)', /if \(tenukiStart\) playSound\(tenukiSfx\(-playerC\)\)/.test(html));
+check('(78) C: «→ Ahora tenuki» → tu color (playerC)', /if \(endsInTenuki\(comment\)\)[^\n]*playSound\(tenukiSfx\(playerC\)\)/.test(html));
+check('(78) visor y práctica: el color viaja en la señal', /sig\.tenuki = opt\.via \? opt\.via\.c : null/.test(html) && /tenuki: n\.m === 'pass' \? n\.c : null/.test(html)
+  && /signal\.tenuki\) playSound\(tenukiSfx\(signal\.tenuki\)\)/.test(html) && /sig\.tenuki\) playSound\(tenukiSfx\(sig\.tenuki\)\)/.test(html));
+check('(78) ya no queda ningún playSound(\'tenuki\') sin color', !/playSound\('tenuki'\)/.test(html));
+
+// 6. Los sonidos existen, se cargan y se cachean; el antiguo ya no
+const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+for (const [k, f] of [['tenuki_b', 'tenuki_negras'], ['tenuki_w', 'tenuki_blancas']]) {
+  const p = path.join(ROOT, 'audio', f + '.mp3');
+  check(`(78) audio/${f}.mp3 está en el repo`, fs.existsSync(p) && fs.statSync(p).size > 1000);
+  check(`(78) SFX.${k} carga ${f}.mp3`, new RegExp(`${k}: new Audio\\('audio/${f}\\.mp3'\\)`).test(html));
+  check(`(78) el service worker cachea ${f}.mp3`, sw.includes(`'/tsumevault/audio/${f}.mp3'`));
+}
+check('(78) tenuki.mp3 ya no está ni se usa', !fs.existsSync(path.join(ROOT, 'audio', 'tenuki.mp3')) && !/audio\/tenuki\.mp3/.test(html) && !/audio\/tenuki\.mp3/.test(sw));
 
 fs.rmSync(OUT, { recursive: true, force: true });
 console.log(FAILS ? `RESULTADO TENUKI: ${FAILS} FALLOS (${N} checks)` : `RESULTADO TENUKI: TODO OK (${N} checks)`);

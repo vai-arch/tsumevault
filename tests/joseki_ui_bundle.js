@@ -314,7 +314,7 @@
       bw.classList.remove('board-ok', 'board-bad', 'board-choice');
       // Igual que en problemas: toda piedra jugada suena a piedra/captura y, si
       // cierra la línea o es mala, suena además right/wrong encima.
-      if (signal && signal.tenuki) playSound('tenuki');
+      if (signal && signal.tenuki) playSound(tenukiSfx(signal.tenuki));
       if (signal && signal.moved) playStoneSound(lastCaptured);
       if (signal && signal.bad) { bw.classList.add('board-bad'); playSound('wrong'); }
       else if (signal && signal.end) { bw.classList.add('board-ok'); playSound('right'); }
@@ -389,7 +389,7 @@
       jsStack.push(opt.node);
       const sig = jsSignal(opt.node);
       sig.moved = !opt.pass && !opt.ctx;   // J3.2: el contexto no suena a piedra
-      sig.tenuki = !!opt.via;              // TK: la app inserta sola el tenuki implícito
+      sig.tenuki = opt.via ? opt.via.c : null;   // TK: la app inserta sola el tenuki implícito (su color)
       jsRender(sig);
     }
 
@@ -570,7 +570,7 @@
         if (!jsPr || jsMode !== 'practice') return;
         jsPr.busy = false; jsPr.idx++;
         if (n.m === 'pass') jsPr.notice = 'tenuki ' + (n.c === 'B' ? '●' : '○');
-        jsPrRun({ moved: n.m !== 'pass', tenuki: n.m === 'pass' });
+        jsPrRun({ moved: n.m !== 'pass', tenuki: n.m === 'pass' ? n.c : null });
       }, 400);
     }
     // Jugada de Victor en la esquina de práctica (m en coordenadas del fichero,
@@ -716,7 +716,7 @@
       document.getElementById('comment-box').textContent = '';
       const bw = document.getElementById('board-wrap');
       bw.classList.remove('board-ok', 'board-bad', 'board-choice');
-      if (sig && sig.tenuki) playSound('tenuki');   // TK: la app hace tenuki
+      if (sig && sig.tenuki) playSound(tenukiSfx(sig.tenuki));   // TK: la app hace tenuki (su color)
       if (sig && sig.moved) playStoneSound(pr.lastCaptured);
       if (jsPr.bad) bw.classList.add('board-bad');
       else if (jsPr.done) bw.classList.add('board-ok');
@@ -1124,6 +1124,10 @@
       if (w && w.queue > 20) warn.push(`Cola de análisis larga (${w.queue})`);
       const errAt = w && w.last_error && Date.parse(w.last_error.at), now = Date.parse(nowIso || s.time);
       if (errAt && now - errAt < 86400000) warn.push('Error reciente en el análisis automático');
+      // BK1: copias de seguridad (servidores anteriores no mandan el campo: sin línea ni aviso)
+      const bk = s.backups, bkAt = bk && bk.last && Date.parse(bk.last);
+      if (bk && !bkAt) warn.push('No hay copias de seguridad');
+      else if (bk && now - bkAt > 2 * 86400000) warn.push('La última copia de seguridad tiene más de 2 días');
       const lines = [
         ['Conexión', `responde en ${ms} ms · BD v${s.schema_version} · en marcha ${up(s.uptime_s || 0)}`],
         ['KataGo', !ai.available ? `no disponible${ai.engine_reason ? ' · ' + ai.engine_reason : ''}`
@@ -1140,6 +1144,7 @@
         s.mem && s.mem.available != null && `memoria ${GB(s.mem.available)} libres de ${GB(s.mem.total)}`,
         s.load && `carga ${s.load.join(' ')}${s.cpus ? ` (${s.cpus} CPU)` : ''}`,
         s.cache && s.cache.rows != null && `caché ${s.cache.rows} posiciones (${MB(s.cache.bytes)})`].filter(Boolean).join(' · ')]);
+      if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);
       return { level: warn.length ? 'warn' : 'ok', warn, lines };
     }
     // RL1: reloj de entrenamiento (solo del jugador; WORKPLAN_IA.md, sección RL). Tiempos en ms.

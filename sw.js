@@ -24,7 +24,8 @@ const STATIC_ASSETS = [
   '/tsumevault/audio/right.mp3',
   '/tsumevault/audio/wrong.mp3',
   '/tsumevault/audio/variant.mp3',
-  '/tsumevault/audio/tenuki.mp3',
+  '/tsumevault/audio/tenuki_negras.mp3',
+  '/tsumevault/audio/tenuki_blancas.mp3',
   '/tsumevault/img/icons/icon-192.png',
   '/tsumevault/img/icons/icon-512.png',
 ];
