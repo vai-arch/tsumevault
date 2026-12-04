@@ -1,9 +1,11 @@
 @echo off
 setlocal
-rem Despliega una rama preparada por Claude: la fusiona en main, sube el servidor
-rem al VPS (_subir_servidor.bat) y deja main igual en GitHub. Si la rama cambia el
-rem cliente, sube tambien la version del service worker (tools\bump_version.py) para
-rem que los moviles no se queden con la copia en cache.
+rem Despliega una rama preparada por Claude: la fusiona en main y deja main igual en
+rem GitHub. Si la rama cambia el cliente, sube tambien la version del service worker
+rem (tools\bump_version.py) para que los moviles no se queden con la copia en cache.
+rem Si la rama cambia algo de server\, sube el servidor al VPS y lo reinicia
+rem (_subir_servidor.bat); si no, no lo toca (el reinicio corta partidas y analisis en
+rem marcha). Para forzarlo, lanza _subir_servidor.bat a mano.
 rem Uso:  .\_desplegar_rama.bat nombre-de-la-rama      (por ejemplo: pachi)
 if "%~1"=="" (
     echo Uso: %~nx0 nombre-de-la-rama
@@ -29,6 +31,8 @@ echo Cambios de la rama %RAMA%:
 git --no-pager diff --stat main origin/%RAMA% || goto :error
 set "CLIENTE="
 for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- tsumevault.html lessons.html player.html sw.js manifest.json js wgo') do set "CLIENTE=1"
+set "SERVIDOR="
+for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- server') do set "SERVIDOR=1"
 
 echo.
 echo Fusionando %RAMA% en main...
@@ -46,7 +50,12 @@ if defined CLIENTE (
     git commit -m "bump service worker (%RAMA%)" || goto :error
 )
 
-call "%~dp0_subir_servidor.bat" nopause
+if defined SERVIDOR (
+    call "%~dp0_subir_servidor.bat" nopause
+) else (
+    echo.
+    echo La rama no cambia el servidor: no se sube ni se reinicia.
+)
 
 echo Subiendo main a GitHub...
 git push || goto :error
