@@ -3,7 +3,7 @@ setlocal
 rem Despliega una rama preparada por Claude: la fusiona en main y deja main igual en
 rem GitHub. Si la rama cambia el cliente, sube tambien la version del service worker
 rem (tools\bump_version.py) para que los moviles no se queden con la copia en cache.
-rem Si la rama cambia algo de server\, sube el servidor al VPS y lo reinicia
+rem Si la rama cambia algo de server\ (o _subir_servidor.bat), sube el servidor al VPS y lo reinicia
 rem (_subir_servidor.bat); si no, no lo toca (el reinicio corta partidas y analisis en
 rem marcha). Para forzarlo, lanza _subir_servidor.bat a mano.
 rem Uso:  .\_desplegar_rama.bat nombre-de-la-rama      (por ejemplo: pachi)
@@ -32,7 +32,7 @@ git --no-pager diff --stat main origin/%RAMA% || goto :error
 set "CLIENTE="
 for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- tsumevault.html lessons.html player.html sw.js manifest.json js wgo') do set "CLIENTE=1"
 set "SERVIDOR="
-for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- server') do set "SERVIDOR=1"
+for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- server _subir_servidor.bat') do set "SERVIDOR=1"
 
 echo.
 echo Fusionando %RAMA% en main...
