@@ -74,7 +74,7 @@ function makeDoc() {
 }
 
 // ---------- BD simulada ----------
-// chapters: {id, source, set_id, diff_avg, mostrar}
+// chapters: {id, source, set_id, diff_avg, mostrar, visible?}  (visible:false = todos sus problemas ocultos, TVREQ-76)
 function makeDb(chapters) {
   return function dbQuery(sql, params = []) {
     if (/SELECT DISTINCT diff_avg FROM chapters/.test(sql)) {
@@ -85,9 +85,12 @@ function makeDb(chapters) {
       let rows = chapters; let p = 0;
       if (/diff_avg <= \?/.test(sql)) { const max = params[p++]; rows = rows.filter(c => c.diff_avg != null && c.diff_avg <= max); }
       if (/mostrar=1/.test(sql)) rows = rows.filter(c => c.mostrar);
+      if (/EXISTS \(SELECT 1 FROM problems/.test(sql)) rows = rows.filter(c => c.visible !== false);
       const m = new Map(); for (const c of rows) { const k = c.source + '|' + c.set_id; m.set(k, (m.get(k) || 0) + 1); }
       return [...m].map(([k, n]) => ({ source: k.split('|')[0], set_id: Number(k.split('|')[1]), n }));
     }
+    if (/SELECT source,set_id,id FROM chapters WHERE EXISTS \(SELECT 1 FROM problems/.test(sql))   // TVREQ-76: needs work
+      return chapters.filter(c => c.visible !== false).map(c => ({ source: c.source, set_id: c.set_id, id: c.id }));
     throw new Error('SQL no simulado: ' + sql);
   };
 }
@@ -95,6 +98,9 @@ function makeDb(chapters) {
 const FN = ['cfAllSources', 'syncAllSourcesUI', 'populateCollectionDiffFilter', 'applyCollectionFilters',
   'visibleColItems', 'allVisibleExpanded', 'paintExpandAllBtn', 'toggleCollection', 'expandAllVisible', 'diffLabel'];
 for (const f of FN) check(`función ${f} encontrada`, !!fnSource(f));
+// Constantes de nivel superior que usan las funciones extraídas
+const CONSTS = (src.match(/^\s*const CH_HAS_VISIBLE = .*$/m) || [''])[0].replace(/^\s*const /, 'var ');
+check('constante CH_HAS_VISIBLE encontrada', CONSTS.includes('EXISTS'));
 
 function makeCtx({ chapters = [], cols = [], storage = {}, editMostrar = false, source = 'a' } = {}) {
   const doc = makeDoc(), store = { ...storage };
@@ -113,7 +119,7 @@ function makeCtx({ chapters = [], cols = [], storage = {}, editMostrar = false, 
     },
   };
   vm.createContext(ctx);
-  vm.runInContext(FN.map(fnSource).join('\n'), ctx);
+  vm.runInContext(CONSTS + '\n' + FN.map(fnSource).join('\n'), ctx);
   // Colecciones en la lista (estructura que pinta renderCollectionsList)
   const list = doc.getElementById('col-list');
   for (const c of cols) {
@@ -212,6 +218,39 @@ async function section4() {
     await vm.runInContext('expandAllVisible()', c);
     check('(needs work) capítulos pintados', c.document.getElementById('col-list').querySelectorAll('.chap-item').length === 2);
     check('(needs work) nada pendiente hasta el tope: colección oculta y aviso', visible(c).length === 0 && !!c.document.getElementById('col-empty'), visible(c).join());
+  }
+  // ── TVREQ-76: capítulos con todos sus problemas ocultos (visible:false) no cuentan para la colección ──
+  {
+    // Tope 12k, colección cerrada: el único capítulo dentro del tope está vacío → la colección no sale
+    const chs = [{ id: 21, source: 'a', set_id: 1, diff_avg: 500, mostrar: 1, visible: false }, { id: 22, source: 'a', set_id: 1, diff_avg: 1500, mostrar: 1 },
+                 { id: 23, source: 'a', set_id: 2, diff_avg: 500, mostrar: 1 }];
+    const c = makeCtx({ chapters: chs, cols: [{ source: 'a', set_id: 1 }, { source: 'a', set_id: 2 }], storage: { cf_max_diff: '900' } });
+    vm.runInContext('populateCollectionDiffFilter(); applyCollectionFilters()', c);
+    check('(76) sin pintar: colección cuyo único capítulo dentro del tope está vacío: oculta', !visible(c).includes('a|1') && visible(c).includes('a|2'), visible(c).join());
+  }
+  {
+    // Needs work, colección cerrada: un capítulo en verde y otro vacío sin intentar → no queda nada pendiente
+    const chs = [{ id: 31, source: 'a', set_id: 1, diff_avg: 500, mostrar: 1 }, { id: 32, source: 'a', set_id: 1, diff_avg: 500, mostrar: 1, visible: false }];
+    const c = makeCtx({ chapters: chs, cols: [{ source: 'a', set_id: 1 }] });
+    c.document.getElementById('cf-needs-work').checked = true;
+    c.lastRunStatsAll['a|1'] = { by_chapter: { 31: { pct: 100 } } };
+    vm.runInContext('populateCollectionDiffFilter(); applyCollectionFilters()', c);
+    check('(76) needs work: el capítulo vacío sin intentar no la mantiene a la vista', !visible(c).includes('a|1'), visible(c).join());
+  }
+  {
+    // Needs work: el capítulo vacío tiene stats antiguas en rojo; el otro está en verde → oculta
+    const chs = [{ id: 41, source: 'a', set_id: 1, diff_avg: 500, mostrar: 1 }, { id: 42, source: 'a', set_id: 1, diff_avg: 500, mostrar: 1, visible: false }];
+    const c = makeCtx({ chapters: chs, cols: [{ source: 'a', set_id: 1 }] });
+    c.document.getElementById('cf-needs-work').checked = true;
+    c.lastRunStatsAll['a|1'] = { by_chapter: { 41: { pct: 100 }, 42: { pct: 20 } } };
+    vm.runInContext('populateCollectionDiffFilter(); applyCollectionFilters()', c);
+    check('(76) needs work: las stats antiguas de un capítulo vacío no cuentan', !visible(c).includes('a|1'), visible(c).join());
+    // anti-vacío: si el capítulo vacío vuelve a tener problemas visibles, la colección sí sale (está en rojo)
+    const c2 = makeCtx({ chapters: chs.map(ch => ({ ...ch, visible: true })), cols: [{ source: 'a', set_id: 1 }] });
+    c2.document.getElementById('cf-needs-work').checked = true;
+    c2.lastRunStatsAll['a|1'] = { by_chapter: { 41: { pct: 100 }, 42: { pct: 20 } } };
+    vm.runInContext('populateCollectionDiffFilter(); applyCollectionFilters()', c2);
+    check('(76) anti-vacío: con el capítulo visible y en rojo, la colección sale', visible(c2).includes('a|1'), visible(c2).join());
   }
   const ctx = makeCtx({ chapters, cols, storage: { cf_max_diff: '500' } });
   vm.runInContext('populateCollectionDiffFilter()', ctx);

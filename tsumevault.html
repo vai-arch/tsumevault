@@ -2611,13 +2611,16 @@
       chaptersCache = {};
     }
     // ── Local DB queries ──
+    // TVREQ-76: condicion SQL "el capitulo tiene algun problema visible" (tabla chapters sin alias)
+    const CH_HAS_VISIBLE = 'EXISTS (SELECT 1 FROM problems p WHERE p.chapter_id = chapters.id AND p.hidden = 0)';
     function localGetCollections(source) {
       // Perf: se quitaron total_attempts/total_correct (ningun consumidor los usaba) y el
       // subquery se acota a la source: antes agregaba TODAS las tablas problems x attempts por llamada.
+      // TVREQ-76: una coleccion sin ningun problema visible (todo oculto) no se devuelve.
       return dbQuery(`
-    SELECT c.*, COALESCE(v.visible_problems,0) AS visible_problems
+    SELECT c.*, v.visible_problems
     FROM collections c
-    LEFT JOIN (SELECT set_id, COUNT(*) AS visible_problems FROM problems WHERE source=? AND hidden = 0 GROUP BY set_id) v ON c.set_id=v.set_id
+    JOIN (SELECT set_id, COUNT(*) AS visible_problems FROM problems WHERE source=? AND hidden = 0 GROUP BY set_id) v ON c.set_id=v.set_id
     WHERE c.source=? ORDER BY c.difficulty_num ASC, c.name ASC
   `, [source, source]);
     }
@@ -2667,10 +2670,11 @@
     }
     function localGetChapters(source, set_id) {
       // Perf: igual que localGetCollections; el subquery se acota a (source,set_id) y sin attempts.
+      // TVREQ-76: un capitulo sin ningun problema visible (todo oculto) no se devuelve (Collections y Free).
       return dbQuery(`
-    SELECT ch.*, COALESCE(v.visible_problems,0) AS visible_problems
+    SELECT ch.*, v.visible_problems
     FROM chapters ch
-    LEFT JOIN (SELECT chapter_id, COUNT(*) AS visible_problems FROM problems WHERE source=? AND set_id=? AND hidden = 0 GROUP BY chapter_id) v ON ch.id=v.chapter_id
+    JOIN (SELECT chapter_id, COUNT(*) AS visible_problems FROM problems WHERE source=? AND set_id=? AND hidden = 0 GROUP BY chapter_id) v ON ch.id=v.chapter_id
     WHERE ch.source=? AND ch.set_id=? ORDER BY ch.name ASC
   `, [source, set_id, source, set_id]);
     }
@@ -5229,7 +5233,7 @@
         const diffStr = col.difficulty_raw || diffLabel(col.difficulty_num) || '—';
         item.innerHTML = `
       <div class="col-name"><span class="col-arrow">▶</span><span>${esc(col.name)}</span></div>
-      <div class="col-stats"><span>${col.visible_problems || col.num_problems} probs</span><span class="col-diff">${esc(diffStr)}</span><span class="col-pct" id="cpct-${colKey(col.source, col.set_id)}">—</span></div>
+      <div class="col-stats"><span>${col.visible_problems} probs</span><span class="col-diff">${esc(diffStr)}</span><span class="col-pct" id="cpct-${colKey(col.source, col.set_id)}">—</span></div>
       <div class="col-chapters" id="chaps-${colKey(col.source, col.set_id)}"></div>`;
         item.querySelector('.col-name').addEventListener('click', () => toggleCollection(col, item));
         list.appendChild(item); refreshColPct(item.dataset.key);
@@ -5264,8 +5268,11 @@
       const conds = [], condParams = [];
       if (maxDiff !== '') { conds.push('diff_avg IS NOT NULL AND diff_avg <= ?'); condParams.push(Number(maxDiff)); }
       if (!editMostrar) conds.push('mostrar=1');
-      const okCnt = conds.length ? cntMap(`SELECT source,set_id,COUNT(*) AS n FROM chapters WHERE ${conds.join(' AND ')} GROUP BY source,set_id`, condParams) : null;
-      const chapCnt = needsWork ? cntMap('SELECT source,set_id,COUNT(*) AS n FROM chapters GROUP BY source,set_id', []) : null;
+      conds.push(CH_HAS_VISIBLE); // TVREQ-76: los capitulos sin problemas visibles no cuentan
+      const okCnt = conds.length > 1 ? cntMap(`SELECT source,set_id,COUNT(*) AS n FROM chapters WHERE ${conds.join(' AND ')} GROUP BY source,set_id`, condParams) : null;
+      // Needs work: ids de los capitulos con problemas visibles de cada coleccion (los vacios no cuentan, aunque tengan stats antiguas)
+      let chapIds = null;
+      if (needsWork) { chapIds = new Map(); for (const r of dbQuery(`SELECT source,set_id,id FROM chapters WHERE ${CH_HAS_VISIBLE}`, [])) { const k = colKey(r.source, r.set_id); if (!chapIds.has(k)) chapIds.set(k, new Set()); chapIds.get(k).add(r.id); } }
       document.querySelectorAll('#col-list .col-item').forEach(item => {
         const key = item.dataset.key;
         const col = viewCollections.find(c => colKey(c.source, c.set_id) === key);
@@ -5310,10 +5317,11 @@
           // Si no hay stats en absoluto, se considera "not tried" → mostrar
           const colStats = s && s.by_chapter;
           if (colStats) {
-            const total = chapCnt.get(key) || 0;
+            const ids = chapIds.get(key) || new Set(), total = ids.size;
             if (total > 0) {
-              const doneCount = Object.values(colStats).filter(cs => cs.pct != null && cs.pct >= PCT_GREEN).length;
-              const triedCount = Object.values(colStats).filter(cs => cs.pct != null).length;
+              const live = Object.entries(colStats).filter(([id]) => ids.has(Number(id))).map(([, cs]) => cs);
+              const doneCount = live.filter(cs => cs.pct != null && cs.pct >= PCT_GREEN).length;
+              const triedCount = live.filter(cs => cs.pct != null).length;
               // Ocultar sólo si TODOS los chapters tienen stats y todos >= PCT_GREEN
               if (triedCount === total && doneCount === total) hide = true;
             }
@@ -5530,7 +5538,7 @@
           if (isLL) { ci.dataset.llCol = col.name || ''; ci.dataset.llChap = chap.name || ''; }
           const chapTitle = esc(chap.name || `Ch ${chap.chapter_num}`);
           ci.innerHTML = `<span class="chap-name">${isLL ? `<span class="ll-glyph"></span><a class="ll-title">${chapTitle}</a>` : chapTitle} <span style="color:var(--dim2)">(${esc(diffStr)})</span></span>
-        <span class="chap-stats">${chap.visible_problems || chap.problem_count}p <span class="chap-pct" style="color:${chapPctColor}">${chapPctStr}</span></span>
+        <span class="chap-stats">${chap.visible_problems}p <span class="chap-pct" style="color:${chapPctColor}">${chapPctStr}</span></span>
         ${editMostrar ? `<label style="display:flex;align-items:center;gap:3px;cursor:pointer;font-family:var(--mono);font-size:9px;color:var(--dim);flex-shrink:0;white-space:nowrap;" title="Mostrar esta lección">
 		  <input type="checkbox" class="chap-mostrar-chk" data-chapid="${chap.id}" ${chap.mostrar ? 'checked' : ''} style="accent-color:var(--gold);cursor:pointer;">
 		  show
@@ -5844,7 +5852,7 @@
           let hasVisible;
           if (cached && cached.length > 0) { hasVisible = cached.some(ch => ch.mostrar); }
           else {
-            const row = dbQueryOne('SELECT COUNT(*) AS n FROM chapters WHERE source=? AND set_id=? AND mostrar=1', [currentSource, col.set_id]);
+            const row = dbQueryOne(`SELECT COUNT(*) AS n FROM chapters WHERE source=? AND set_id=? AND mostrar=1 AND ${CH_HAS_VISIBLE}`, [currentSource, col.set_id]);
             hasVisible = row && row.n > 0;
           }
           if (!hasVisible) continue;
