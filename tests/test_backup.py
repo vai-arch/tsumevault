@@ -17,17 +17,22 @@ def check(name, cond, extra=""):
         FAILS.append(name)
 
 
-def run(db, bdir, day):
-    env = dict(os.environ, TSUMEVAULT_DB=db, TSUMEVAULT_BACKUP_DIR=bdir, BACKUP_DATE=day)
+def run(db, bdir, day, pstate=None):
+    env = dict(os.environ, TSUMEVAULT_DB=db, TSUMEVAULT_BACKUP_DIR=bdir, BACKUP_DATE=day,
+               TSUMEVAULT_PLAYER_STATE=pstate or PSTATE)
     return subprocess.run(["bash", SCRIPT], env=env, capture_output=True, text=True)
 
 
-def names(bdir, sub):
+def names(bdir, sub, prefix="tsumeVault_"):
     p = os.path.join(bdir, sub)
-    return sorted(os.listdir(p)) if os.path.isdir(p) else []
+    return sorted(n for n in os.listdir(p) if n.startswith(prefix)) if os.path.isdir(p) else []
 
 
 tmp = tempfile.mkdtemp(prefix="bk1_")
+PSTATE = os.path.join(tmp, "player_state.json")
+PSTATE_TXT = '{"studied": {"lesson_1": "2026-12-01T10:00:00Z"}, "recorded": {}}'
+with open(PSTATE, "w", encoding="utf-8") as _fh:
+    _fh.write(PSTATE_TXT)
 try:
     db = os.path.join(tmp, "tsumeVault.db")
     con = sqlite3.connect(db)
@@ -52,6 +57,10 @@ try:
     check("la copia se descomprime, pasa integrity_check y tiene los datos", ok)
     check("un miércoles que no es día 1 no crea semanal ni mensual", names(bdir, "weekly") == [] and names(bdir, "monthly") == [])
     check("no quedan temporales", [n for n in os.listdir(bdir) if n.startswith(".tmp")] == [])
+    pf = os.path.join(bdir, "daily", "player_state_2026-12-02.json.gz")
+    check("SR1: se copia player_state.json y se descomprime idéntico",
+          os.path.exists(pf) and gzip.open(pf).read().decode("utf-8") == PSTATE_TXT
+          and "player_state_2026-12-02.json.gz" in r.stdout, r.stdout)
 
     # ── domingo y día 1: enlaces duros a la diaria ──
     run(db, bdir, "2026-12-06")   # domingo
@@ -62,6 +71,10 @@ try:
     a = os.stat(os.path.join(bdir, "daily", "tsumeVault_2026-12-06.db.gz"))
     b = os.stat(os.path.join(bdir, "weekly", "tsumeVault_2026-12-06.db.gz"))
     check("la semanal es un enlace duro de la diaria (no ocupa espacio extra)", a.st_ino == b.st_ino and a.st_nlink == 2)
+    check("SR1: player_state también va a weekly/ y monthly/",
+          names(bdir, "weekly", "player_state_") == ["player_state_2026-11-01.json.gz", "player_state_2026-12-06.json.gz"]
+          and names(bdir, "monthly", "player_state_") == ["player_state_2026-11-01.json.gz"],
+          f"{names(bdir, 'weekly', 'player_state_')} {names(bdir, 'monthly', 'player_state_')}")
 
     # ── rotación: 400 días seguidos ──
     shutil.rmtree(bdir)
@@ -77,6 +90,19 @@ try:
     check("rotación: 8 semanales (todas domingo)", len(wk) == 8
           and all(date.fromisoformat(n[11:21]).isoweekday() == 7 for n in wk), str(wk))
     check("rotación: 12 mensuales (todas día 1)", len(mo) == 12 and all(n[19:21] == "01" for n in mo), str(mo))
+    pd, pw, pm = (names(bdir, x, "player_state_") for x in ("daily", "weekly", "monthly"))
+    check("SR1: rotación de player_state: 7/8/12, emparejadas con las de la BD",
+          [n[13:23] for n in pd] == [n[11:21] for n in dl] and [n[13:23] for n in pw] == [n[11:21] for n in wk]
+          and [n[13:23] for n in pm] == [n[11:21] for n in mo], f"{pd} {pw} {pm}")
+
+    # ── SR1: sin player_state.json (instalación nueva) el backup de la BD sigue ──
+    r = run(db, bdir, "2026-12-30", pstate=os.path.join(tmp, "no_existe.json"))
+    check("SR1: sin player_state.json -> la BD se copia igual, con aviso y sin fichero de progreso",
+          r.returncode == 0 and "AVISO" in r.stdout and os.path.exists(os.path.join(bdir, "daily", "tsumeVault_2026-12-30.db.gz"))
+          and not os.path.exists(os.path.join(bdir, "daily", "player_state_2026-12-30.json.gz")), r.stdout + r.stderr)
+    for sub in ("daily",):
+        for n in os.listdir(os.path.join(bdir, sub)):
+            if "2026-12-30" in n: os.remove(os.path.join(bdir, sub, n))
 
     # ── copia corrupta: no se guarda y las buenas quedan intactas ──
     before = {s: names(bdir, s) for s in ("daily", "weekly", "monthly")}

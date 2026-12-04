@@ -28,3 +28,8 @@ kifumaster/chrome_profile/
 archive/
 tests/h_run/
 tests/node_modules/
+# SR1: copias locales del servidor (van al disco externo, no a git)
+motores_*.tgz
+server_inventario/
+server_inventario.zip
+inventario_servidor.txt

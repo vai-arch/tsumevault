@@ -1,0 +1,4 @@
+# SR1: crontab de root en el VPS (se instala con: crontab server/root.crontab, ver docs/SERVIDOR.md).
+# El backup diario NO va aqui: esta en /etc/cron.d/tsumevault-backup (server/tsumevault-backup.cron).
+# Healthcheck cada 2 minutos: si el puerto 3002 no responde, reinicia tsumevault.service.
+*/2 * * * * /opt/tsumevault/tsumevault_healthcheck.sh

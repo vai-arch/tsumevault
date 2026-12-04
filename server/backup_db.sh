@@ -6,10 +6,14 @@
 # - gzip y renombrado atómico a daily/tsumeVault_AAAA-MM-DD.db.gz (nunca queda un fichero a medias).
 # - Domingo: enlace duro en weekly/. Día 1: enlace duro en monthly/ (no ocupan espacio extra).
 # - Rotación: 7 diarias, 8 semanales, 12 mensuales.
-# Variables (solo para pruebas): TSUMEVAULT_DB, TSUMEVAULT_BACKUP_DIR, BACKUP_DATE (AAAA-MM-DD).
+# - SR1: también player_state.json (progreso de las lecciones; vive fuera de la BD), con el mismo
+#   esquema y rotación: player_state_AAAA-MM-DD.json.gz. Si falta (instalación nueva), se avisa y sigue.
+# Variables (solo para pruebas): TSUMEVAULT_DB, TSUMEVAULT_PLAYER_STATE, TSUMEVAULT_BACKUP_DIR,
+# BACKUP_DATE (AAAA-MM-DD).
 set -euo pipefail
 
 DB="${TSUMEVAULT_DB:-/opt/tsumevault/tsumeVault.db}"
+PSTATE="${TSUMEVAULT_PLAYER_STATE:-/opt/tsumevault/player_state.json}"
 DIR="${TSUMEVAULT_BACKUP_DIR:-/opt/tsumevault/backups}"
 DAY="${BACKUP_DATE:-$(date -u +%Y-%m-%d)}"
 KEEP_DAILY=7
@@ -22,7 +26,9 @@ mkdir -p "$DIR/daily" "$DIR/weekly" "$DIR/monthly"
 NAME="tsumeVault_${DAY}.db.gz"
 TMP="$DIR/.tmp_${DAY}.db"
 TMPGZ="$DIR/.tmp_${DAY}.db.gz"
-trap 'rm -f "$TMP" "$TMPGZ"' EXIT
+PNAME="player_state_${DAY}.json.gz"
+TMPPS="$DIR/.tmp_${DAY}.json.gz"
+trap 'rm -f "$TMP" "$TMPGZ" "$TMPPS"' EXIT
 
 sqlite3 "$DB" ".backup '$TMP'"
 CHECK="$(sqlite3 "$TMP" 'PRAGMA integrity_check;' 2>&1 || true)"
@@ -33,14 +39,28 @@ fi
 gzip -c "$TMP" > "$TMPGZ"
 mv -f "$TMPGZ" "$DIR/daily/$NAME"
 
-if [ "$(date -u -d "$DAY" +%u)" = "7" ]; then ln -f "$DIR/daily/$NAME" "$DIR/weekly/$NAME"; fi
-if [ "$(date -u -d "$DAY" +%d)" = "01" ]; then ln -f "$DIR/daily/$NAME" "$DIR/monthly/$NAME"; fi
+PS_MSG=""
+if [ -f "$PSTATE" ]; then
+  gzip -c "$PSTATE" > "$TMPPS"
+  mv -f "$TMPPS" "$DIR/daily/$PNAME"
+  PS_MSG=" + $PNAME"
+else
+  log "AVISO: no existe $PSTATE (sin copia del progreso de lecciones)"
+fi
 
-prune() {  # $1 = carpeta, $2 = cuántas conservar (los nombres llevan la fecha: orden = antigüedad)
-  find "$1" -maxdepth 1 -name 'tsumeVault_*.db.gz' | sort -r | tail -n +"$(( $2 + 1 ))" | xargs -r rm -f
+for F in "$NAME" "$PNAME"; do
+  [ -f "$DIR/daily/$F" ] || continue
+  if [ "$(date -u -d "$DAY" +%u)" = "7" ]; then ln -f "$DIR/daily/$F" "$DIR/weekly/$F"; fi
+  if [ "$(date -u -d "$DAY" +%d)" = "01" ]; then ln -f "$DIR/daily/$F" "$DIR/monthly/$F"; fi
+done
+
+prune() {  # $1 = carpeta, $2 = cuántas conservar, $3 = patrón (los nombres llevan la fecha: orden = antigüedad)
+  find "$1" -maxdepth 1 -name "$3" | sort -r | tail -n +"$(( $2 + 1 ))" | xargs -r rm -f
 }
-prune "$DIR/daily" "$KEEP_DAILY"
-prune "$DIR/weekly" "$KEEP_WEEKLY"
-prune "$DIR/monthly" "$KEEP_MONTHLY"
+for P in 'tsumeVault_*.db.gz' 'player_state_*.json.gz'; do
+  prune "$DIR/daily" "$KEEP_DAILY" "$P"
+  prune "$DIR/weekly" "$KEEP_WEEKLY" "$P"
+  prune "$DIR/monthly" "$KEEP_MONTHLY" "$P"
+done
 
-log "OK $NAME ($(stat -c %s "$DIR/daily/$NAME") bytes)"
+log "OK $NAME ($(stat -c %s "$DIR/daily/$NAME") bytes)$PS_MSG"

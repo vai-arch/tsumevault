@@ -3,3 +3,8 @@ server/fuego_tv.cfg text eol=lf
 # BK1: el script de backup y la entrada de cron se ejecutan en el VPS: con CRLF fallarian
 server/backup_db.sh text eol=lf
 server/tsumevault-backup.cron text eol=lf
+# SR1: config y scripts del VPS (docs/SERVIDOR.md): con CRLF fallarian en Linux
+server/tv_human.cfg text eol=lf
+server/tsumevault_healthcheck.sh text eol=lf
+server/root.crontab text eol=lf
+server/systemd/* text eol=lf
