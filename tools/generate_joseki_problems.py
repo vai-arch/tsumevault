@@ -591,6 +591,12 @@ def generate_file(data, stem):
         for s, e, cut in segs:
             if cut == "implicit":
                 continue
+            # TVREQ-80: ningún problema termina en un tenuki malo (BM): ni en uno del rival sin
+            # castigo (última jugada) ni en uno tuyo («→ Ahora tenuki»). Con un tenuki no hay
+            # nada que ver en el tablero: hace falta tu jugada de castigo después.
+            if (is_pass(nodes[e]) and nodes[e].get("q") == "bad") or \
+               (cut == "tenuki" and nodes[e + 1].get("q") == "bad"):
+                continue
             pid_tokens = [n["m"] for n in nodes[:e + 1]]
             name = "%s-%s" % (color, compact(pid_tokens))
             pid = "%s/%s" % (stem, name)
@@ -620,7 +626,13 @@ def generate_file(data, stem):
                                 "Escribe el nombre de la familia en la PRIMERA línea de su comentario (p. ej. «3-3 Invasion»)."))
             family = "?"   # se sigue revisando la línea para dar TODOS los errores de una vez (no se publica nada)
         last = nodes[-1]
-        if last["c"] != color and last.get("q") == "bad":
+        if last["c"] != color and last.get("q") == "bad" and is_pass(last):
+            # TVREQ-80: no se acepta con #ok: el problema no se genera (ver emit)
+            warnings.append(issue("warn", where,
+                                  "Línea de castigo para %s que acaba en un tenuki malo del rival, sin tu jugada de "
+                                  "castigo: no se genera el problema que acabaría en él." % COLOR_ES[color],
+                                  "Añade tu respuesta después del tenuki para practicar cómo se castiga."))
+        elif last["c"] != color and last.get("q") == "bad":
             warnings.append(dict(okable=True, **issue("warn", where,
                                   "Línea de castigo para %s que acaba en el error del rival (%s), sin tu jugada de castigo: "
                                   "el problema solo enseña el error." % (COLOR_ES[color], human(last["m"])),
