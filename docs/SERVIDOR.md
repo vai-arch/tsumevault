@@ -15,7 +15,7 @@ cron…), actualiza este documento en la misma rama que el cambio.
 | Cron | `/etc/cron.d/tsumevault-backup`; crontab de root (healthcheck) | git `server/tsumevault-backup.cron`, `server/root.crontab` | Se instala a mano (sección 3.6) |
 | Lecciones (9,4 GB) | `/opt/tsumevault/player/` | PC de Victor (`player\`) | Discos externos; se suben con `_subir_lecciones.bat` |
 | Archivo de partidas (92 MB) | `/opt/tsumevault/archive/` (`archive.db` + `sgf/`) | PC (`kifumaster\data\archive.db`, `archive\sgf\`) | Discos externos; se suben con `_subir_archivo.bat` |
-| Motores y modelos (~950 MB) | `/opt/KataGo`, `/opt/katago-models`, `/opt/pachi`, `/opt/fuego` | Reproducibles (sección 3.5) | Comprimido `motores_AAAAMMDD.tgz` en el PC y en los discos externos |
+| Motores y modelos (~950 MB) | `/opt/KataGo`, `/opt/katago-models`, `/opt/pachi`, `/opt/fuego` | Reproducibles (sección 3.5) | Comprimido `motores\motores_AAAAMMDD.tgz` en el repo del PC (ignorado por git) y en los discos externos |
 
 El servidor solo **escribe** `tsumeVault.db` y `player_state.json`. `all_lessons.json`, `recorded.json` y
 `archive.db` solo los lee: su original está en el PC.
@@ -90,7 +90,7 @@ Caddy pide el certificado HTTPS solo, en cuanto el dominio apunte a la IP nueva.
 
 **A. Desde el comprimido (lo normal):**
 ```
-scp motores_AAAAMMDD.tgz root@IP:/tmp/
+scp motores\motores_AAAAMMDD.tgz root@IP:/tmp/
 ssh root@IP "tar xzf /tmp/motores_AAAAMMDD.tgz -C / && rm /tmp/motores_AAAAMMDD.tgz && mkdir -p /opt/katago-models/logs"
 ```
 El comprimido guarda rutas absolutas (`opt/KataGo`, `opt/katago-models`, `opt/pachi`, `opt/fuego`).
@@ -154,11 +154,11 @@ ssh root@IP "chmod 644 /etc/cron.d/tsumevault-backup && crontab /tmp/root.cronta
 ## 4. Mantenimiento
 
 - **Cambias algo de motores** (versión, recompilación, modelo nuevo): actualiza la sección 3.5 y
-  rehaz el comprimido, en el PC desde la raíz del repo:
+  rehaz el comprimido, en el PC desde la raíz del repo (queda en `motores\`, ignorada por git):
   ```
-  ssh root@46.225.97.185 'tar czf /tmp/motores_AAAAMMDD.tgz --exclude=/opt/katago-models/logs /opt/KataGo /opt/katago-models /opt/pachi /opt/fuego'; scp root@46.225.97.185:/tmp/motores_AAAAMMDD.tgz .; ssh root@46.225.97.185 'rm /tmp/motores_AAAAMMDD.tgz'
+  mkdir motores -Force | Out-Null; ssh root@46.225.97.185 'tar czf /tmp/motores_AAAAMMDD.tgz --exclude=/opt/katago-models/logs /opt/KataGo /opt/katago-models /opt/pachi /opt/fuego'; scp root@46.225.97.185:/tmp/motores_AAAAMMDD.tgz motores\; ssh root@46.225.97.185 'rm /tmp/motores_AAAAMMDD.tgz'
   ```
-  y cópialo a los discos externos (`motores_*.tgz` está en `.gitignore`).
+  y cópialo a los discos externos.
 - **`tv_human.cfg`, healthcheck, Caddyfile, `fuego_tv.cfg`, `ai_engines.json`**: se editan en git y
   se suben con el deploy; no editarlos en el servidor (el siguiente deploy los pisaría).
 - **Unidad systemd o `katago.conf`**: editar en `server/systemd/` y reinstalar como en 3.4.2.
