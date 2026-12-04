@@ -28,6 +28,16 @@ def names(bdir, sub, prefix="tsumeVault_"):
     return sorted(n for n in os.listdir(p) if n.startswith(prefix)) if os.path.isdir(p) else []
 
 
+# Herramientas que usa el script: sin ellas no se puede probar (p. ej. en Windows). Se dice
+# claramente qué falta en vez de caerse con un error confuso a mitad de la prueba.
+_missing = [t for t in ("bash", "sqlite3", "gzip", "date") if shutil.which(t) is None]
+if not _missing and subprocess.run(["date", "-u", "-d", "2026-12-06", "+%u"], capture_output=True, text=True).stdout.strip() != "7":
+    _missing.append("GNU date")
+if _missing:
+    print("SALTADO: faltan " + ", ".join(_missing) + " (este test se ejecuta en Linux: el VPS o un contenedor)")
+    print("RESULTADO BACKUP: SALTADO")
+    sys.exit(0)
+
 tmp = tempfile.mkdtemp(prefix="bk1_")
 PSTATE = os.path.join(tmp, "player_state.json")
 PSTATE_TXT = '{"studied": {"lesson_1": "2026-12-01T10:00:00Z"}, "recorded": {}}'
