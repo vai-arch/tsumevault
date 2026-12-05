@@ -2671,6 +2671,67 @@
       }
       return result;
     }
+    // ── Run desde Review ──
+    // Grupos fijos de fuentes (no cambian): ordenan las filas de "Pending today" en
+    // Review. Solo las de problemas puros llevan el ▶ que lanza su siguiente Run.
+    // Lista blanca: una fuente nueva no tiene ▶ hasta añadirla aquí.
+    const SOURCE_GROUPS = [
+      ['101_weiqi', 'awesome_baduk', 'go_problems', 'many_faces', 'tsumego_hero', 'wqhub'],   // problemas puros
+      ['awesome_lessons', 'guo_juan'],                                                        // lecciones
+      ['my_collections', 'joseki'],                                                           // especiales (Focus)
+    ];
+    function sourceGroupRank(source) {
+      const i = SOURCE_GROUPS.findIndex(g => g.includes(source));
+      return i < 0 ? SOURCE_GROUPS.length : i;   // fuentes sin grupo, al final
+    }
+    function sortSourcesByGroup(sources) {
+      return [...sources].sort((a, b) => sourceGroupRank(a) - sourceGroupRank(b) || (a < b ? -1 : a > b ? 1 : 0));
+    }
+    function isRunFromReviewSource(source) { return sourceGroupRank(source) === 0; }
+    // Siguiente capitulo "Needs work" de una fuente, con el mismo criterio que el filtro
+    // de Collections: mostrar=1, con problemas visibles, y sin Run de capitulo cerrado o
+    // con su ultimo % por debajo de PCT_GREEN (un Run abandonado cuenta como flojo).
+    // Orden: menor nivel (sin dificultad, al final), dentro del nivel primero los sin
+    // intentar y luego los flojos; desempate por diff_avg y despues coleccion/capitulo.
+    function localNextRunCandidate(source) {
+      const stats = localGetLastRunStatsAll(source);
+      const chaps = dbQuery(`
+        SELECT chapters.id, chapters.set_id, chapters.name, chapters.chapter_num, chapters.diff_avg, c.name AS collection_name
+        FROM chapters LEFT JOIN collections c ON c.source = chapters.source AND c.set_id = chapters.set_id
+        WHERE chapters.source = ? AND chapters.mostrar = 1 AND ${CH_HAS_VISIBLE}`, [source]);
+      const cands = [];
+      for (const ch of chaps) {
+        const cs = stats[ch.set_id] && stats[ch.set_id].by_chapter[ch.id];
+        const pct = cs && cs.pct != null ? cs.pct : null;
+        if (pct != null && pct >= PCT_GREEN) continue;
+        cands.push({ source, chapter_id: ch.id, set_id: ch.set_id, chapter_name: ch.name, chapter_num: ch.chapter_num,
+          collection_name: ch.collection_name, diff_avg: ch.diff_avg, pct });
+      }
+      // Nivel = escalon de 100 (mismo agrupado que By Level: ROUND(diff_avg/100), etiqueta diffLabel)
+      const str = (v) => v == null ? '' : String(v), lvl = (c) => Math.round(c.diff_avg / 100);
+      cands.sort((a, b) =>
+        (a.diff_avg == null) - (b.diff_avg == null) || (a.diff_avg == null ? 0 : lvl(a) - lvl(b))
+        || (a.pct != null) - (b.pct != null)
+        || (a.diff_avg ?? 0) - (b.diff_avg ?? 0)
+        || str(a.collection_name).localeCompare(str(b.collection_name)) || str(a.chapter_name).localeCompare(str(b.chapter_name))
+        || a.chapter_id - b.chapter_id);
+      return cands[0] || null;
+    }
+    // Limite de un Run al dia por fuente: true si hay un Run de la fuente (no de Review)
+    // cerrado hoy (dia local) con todos sus problemas contestados (criterio de Focus).
+    function localSourceRunDoneToday(source, today = localDateStr()) {
+      const prev = new Date(today + 'T12:00:00'); prev.setDate(prev.getDate() - 1);
+      const rows = dbQuery(`SELECT r.closed_at FROM runs r
+        WHERE r.source = ? AND r.status = 'closed' AND r.type <> 'review' AND r.closed_at >= ?
+          AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.run_id = r.id)
+          AND NOT EXISTS (SELECT 1 FROM run_items ri WHERE ri.run_id = r.id AND ri.result IS NULL)`,
+        [source, localDateStr(prev)]);   // closed_at es ISO UTC: prefiltro holgado, el dia local se decide abajo
+      return rows.some(r => localDateStr(new Date(r.closed_at)) === today);
+    }
+    function runCandidateTitle(c) {
+      return `${c.collection_name || '—'} · ${c.chapter_name || '—'} · ${diffLabel(c.diff_avg)} · ${c.pct == null ? 'sin intentar' : c.pct + '%'}`;
+    }
+
     function localGetChapters(source, set_id) {
       // Perf: igual que localGetCollections; el subquery se acota a (source,set_id) y sin attempts.
       // TVREQ-76: un capitulo sin ningun problema visible (todo oculto) no se devuelve (Collections y Free).
@@ -6110,7 +6171,7 @@
     function renderGlobalPending() {
       const container = document.getElementById('rv-global-pending');
       if (!container) return;
-      const sources = dbQuery('SELECT DISTINCT source FROM sm2_state ORDER BY source', []);
+      const sources = sortSourcesByGroup(dbQuery('SELECT DISTINCT source FROM sm2_state', []).map(r => r.source)).map(source => ({ source }));
       if (!sources.length) {
         container.innerHTML = `<span style="color:var(--dim2)">No review data yet</span>`;
         return;
@@ -6151,7 +6212,21 @@
         const cntSpan = document.createElement('span');
         cntSpan.style.color = color;
         cntSpan.textContent = n > 0 ? n + ' pending' : '✓ done';
-        row.appendChild(nameSpan); row.appendChild(cntSpan);
+        row.appendChild(nameSpan);
+        // ▶ siguiente Run "Needs work" (solo fuentes puras, maximo uno completado al dia)
+        const cand = isRunFromReviewSource(source) && !localSourceRunDoneToday(source) ? localNextRunCandidate(source) : null;
+        if (cand) {
+          const right = document.createElement('span');
+          right.style.cssText = 'display:flex;align-items:center;gap:8px;';
+          const runBtn = document.createElement('button');
+          runBtn.className = 'rv-run-btn';
+          runBtn.textContent = '▶';
+          runBtn.title = runCandidateTitle(cand);
+          runBtn.style.cssText = 'background:transparent;border:1px solid var(--border2);color:var(--gold);cursor:pointer;font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;';
+          runBtn.addEventListener('click', e => { e.stopPropagation(); launchChapterRun(cand); });
+          right.appendChild(runBtn); right.appendChild(cntSpan);
+          row.appendChild(right);
+        } else row.appendChild(cntSpan);
         container.appendChild(row);
       }
     }
@@ -6661,10 +6736,14 @@
       focusAfterChange();
       if (r.state === 'ready' && confirm(`«${c.chapter_name}» está listo para su Run.${String.fromCharCode(10)}¿Lanzarlo ahora?`)) focusLaunchRun(c);
     }
-    async function focusLaunchRun(c) {
-      if (c.missing) return;
+    // Run de un capitulo de cualquier fuente sin salir de la pestaña (Focus y Review).
+    async function launchChapterRun(c) {
       if (c.source !== currentSource) await changeSource(c.source, { keepTab: true });
       startRun({ source: c.source, type: 'chapter', chapter_id: c.chapter_id, colName: `${c.collection_name || '—'} · ${c.chapter_name || '—'}` });
+    }
+    async function focusLaunchRun(c) {
+      if (c.missing) return;
+      return launchChapterRun(c);
     }
 
     // ── FC6: sesiones de Focus (motor de Free, intentos vinculados a la sesión) ──

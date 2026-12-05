@@ -51,11 +51,16 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr', 'localCountReviewPending',
     'localGetFutureLoadWeekly', 'localGetFutureLoadDaily', 'localGetTodayTomorrowFails', 'futureLoadColor',
     'renderFutureLoad', 'renderGlobalPending',
-    'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity', 'refreshReviewMaturity'];   // TVREQ-77
-  vm.runInContext(names.map(fnSource).join('\n\n'), ctx);
+    'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity', 'refreshReviewMaturity',   // TVREQ-77
+    'sourceGroupRank', 'sortSourcesByGroup', 'isRunFromReviewSource',
+    'diffLabel', 'runItemCounts', 'localGetLastRunStatsAll', 'localNextRunCandidate', 'localSourceRunDoneToday', 'runCandidateTitle', 'launchChapterRun'];   // Run desde Review: orden de filas (fuentes 'a'/'b' sin grupo → sin ▶)
+  vm.runInContext(names.map(n => (src.includes('async function ' + n + '(') ? 'async ' : '') + fnSource(n)).join('\n\n'), ctx);
+  vm.runInContext(src.match(/const SOURCE_GROUPS = \[[\s\S]*?\n\s*\];/)[0], ctx);
+  vm.runInContext(src.match(/const CH_HAS_VISIBLE = [^\n]*/)[0], ctx);
   // Globales de la página (en la página son let; aquí var para poder cambiarlas desde el test).
   vm.runInContext(`var PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
-    function changeSource(src, opts) { changeSourceCalls.push(src); }`, ctx);
+    function changeSource(src, opts) { changeSourceCalls.push(src); }
+    var startRunCalls = []; function startRun(o) { startRunCalls.push(o); }`, ctx);
   const run = c => vm.runInContext(c, ctx);
   ctx.createSchema();
   const d = n => `date('now','localtime','${n >= 0 ? '+' : ''}${n} days')`;
@@ -158,6 +163,30 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   byId['rv-col'].value = '';
   ctx.renderGlobalPending(); byId['rv-global-pending'].children[0].children[0].click(); byId['rv-global-pending'].children[1].children[0].click();
   check('(77) volver a la fuente actual: madurez otra vez de la fuente', mat() === '75% · 3 | 0% · 0' && byId['rv-mat-label'].textContent === 'Source maturity', mat());
+
+  // ── Run desde Review: ▶ en la fila de una fuente pura ──
+  run(`
+    dbExec("INSERT INTO collections (source,set_id,name,folder) VALUES ('tsumego_hero',5,'Col TH','t'),('guo_juan',6,'Col GJ','g')", []);
+    dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name,diff_avg) VALUES (10,'tsumego_hero',5,1,1,'TH1',400),(11,'guo_juan',6,1,1,'GJ1',400)", []);
+    dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path,hidden) VALUES ('tsumego_hero','t1',5,10,1,'x',0),('guo_juan','g1',6,11,1,'x',0)", []);
+  `);
+  sm2('tsumego_hero', 't1', 5); sm2('guo_juan', 'g1', 5);
+  run(`rvFutureLoadAll = false; changeSourceCalls.length = 0`);
+  ctx.renderGlobalPending();
+  const rowNames = () => [...rows()].map(r => r.children[0].textContent);
+  check('Run desde Review: filas All, puras, lecciones y sin grupo', J(rowNames()) === J(['All', 'tsumego_hero', 'guo_juan', 'a', 'b']), J(rowNames()));
+  const thRow = rows()[1], btn = thRow.children[1].children && thRow.children[1].children[0];
+  check('Run desde Review: la fuente pura con candidato lleva ▶ con tooltip y conserva el contador',
+    btn && btn.textContent === '▶' && btn.title === 'Col TH · TH1 · 17k · sin intentar' && thRow.children[1].children[1].textContent === '✓ done', btn && btn.title);
+  check('Run desde Review: una fuente de lecciones no lleva ▶', rows()[2].children[1].textContent === '✓ done' && !(rows()[2].children[1].children || []).length);
+  ((btn && btn.listeners.click) || []).forEach(f => f({ stopPropagation() { } }));
+  await new Promise(r => setTimeout(r, 0));
+  check('Run desde Review: ▶ cambia de fuente y lanza el Run del capítulo',
+    J(ctx.changeSourceCalls) === J(['tsumego_hero']) && run('startRunCalls.length') === 1 && run('startRunCalls[0].chapter_id') === 10 && run('startRunCalls[0].type') === 'chapter', J(ctx.changeSourceCalls));
+  run(`dbExec("INSERT INTO runs (id,source,set_id,chapter_id,type,status,total,done,started_at,closed_at) VALUES (900,'tsumego_hero',5,10,'chapter','closed',1,1,'2026-01-01T00:00:00Z',?)", [new Date().toISOString()])`);
+  run(`dbExec("INSERT INTO run_items (run_id,source,problem_id,order_in_run,result) VALUES (900,'tsumego_hero','t1',0,'wrong')", [])`);
+  ctx.renderGlobalPending();
+  check('Run desde Review: tras un Run completado hoy (aunque flojo) el ▶ desaparece', rows()[1].children[1].textContent === '✓ done' && !(rows()[1].children[1].children || []).length);
 
   // ── cableado en la página ──
   check('changeSource resetea rvFutureLoadAll (también desde el desplegable)', /rvFutureLoadAll = false/.test(fnSource('changeSource')));
