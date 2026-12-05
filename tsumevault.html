@@ -6233,17 +6233,21 @@
         cntSpan.style.color = color;
         cntSpan.textContent = n > 0 ? n + ' pending' : '✓ done';
         row.appendChild(nameSpan);
-        // ▶ siguiente Run "Needs work" (solo fuentes puras, maximo uno completado al dia)
-        const cand = isRunFromReviewSource(source) && !localSourceRunDoneToday(source) ? localNextRunCandidate(source) : null;
-        if (cand) {
+        // ▶ siguiente Run "Needs work" (solo fuentes puras, maximo uno completado al dia).
+        // Con el Run de hoy hecho el ▶ queda atenuado e inactivo (distinto de "nada que lanzar",
+        // que no muestra ▶). Sin `disabled`: asi el tooltip sigue saliendo al pasar el S Pen.
+        const pure = isRunFromReviewSource(source), doneToday = pure && localSourceRunDoneToday(source);
+        const cand = pure && !doneToday ? localNextRunCandidate(source) : null;
+        if (cand || doneToday) {
           const right = document.createElement('span');
           right.style.cssText = 'display:flex;align-items:center;gap:8px;';
           const runBtn = document.createElement('button');
           runBtn.className = 'rv-run-btn';
           runBtn.textContent = '▶';
-          runBtn.title = runCandidateTitle(cand);
-          runBtn.style.cssText = 'background:transparent;border:1px solid var(--border2);color:var(--gold);cursor:pointer;font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;';
-          runBtn.addEventListener('click', e => { e.stopPropagation(); launchChapterRun(cand); });
+          runBtn.title = cand ? runCandidateTitle(cand) : 'Run de hoy hecho';
+          runBtn.style.cssText = `background:transparent;border:1px solid var(--border2);color:${cand ? 'var(--gold)' : 'var(--dim2)'};cursor:${cand ? 'pointer' : 'default'};font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;${cand ? '' : 'opacity:.4;'}`;
+          if (cand) runBtn.addEventListener('click', e => { e.stopPropagation(); launchChapterRun(cand); });
+          else runBtn.setAttribute('aria-disabled', 'true');
           right.appendChild(runBtn); right.appendChild(cntSpan);
           row.appendChild(right);
         } else row.appendChild(cntSpan);

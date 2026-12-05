@@ -27,6 +27,7 @@ class El {
   set innerHTML(v) { this.children = []; this._html = v; }
   get innerHTML() { return this._html || ''; }
   appendChild(c) { this.children.push(c); return c; }
+  setAttribute(k, v) { (this.attrs = this.attrs || {})[k] = String(v); }
   addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
   click() { (this.listeners.click || []).forEach(f => f()); }
 }
@@ -186,7 +187,12 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   run(`dbExec("INSERT INTO runs (id,source,set_id,chapter_id,type,status,total,done,started_at,closed_at) VALUES (900,'tsumego_hero',5,10,'chapter','closed',1,1,'2026-01-01T00:00:00Z',?)", [new Date().toISOString()])`);
   run(`dbExec("INSERT INTO run_items (run_id,source,problem_id,order_in_run,result) VALUES (900,'tsumego_hero','t1',0,'wrong')", [])`);
   ctx.renderGlobalPending();
-  check('Run desde Review: tras un Run completado hoy (aunque flojo) el ▶ desaparece', rows()[1].children[1].textContent === '✓ done' && !(rows()[1].children[1].children || []).length);
+  const doneBtn = rows()[1].children[1].children && rows()[1].children[1].children[0];
+  check('Run desde Review: tras un Run completado hoy (aunque flojo) el ▶ queda atenuado e inactivo, con tooltip',
+    !!doneBtn && doneBtn.textContent === '▶' && doneBtn.title === 'Run de hoy hecho' && doneBtn.style.opacity === '.4' && !(doneBtn.listeners.click || []).length && doneBtn.attrs['aria-disabled'] === 'true'
+    && rows()[1].children[1].children[1].textContent === '✓ done', doneBtn && doneBtn.title);
+  run(`startRunCalls.length = 0`); ((doneBtn && doneBtn.listeners.click) || []).forEach(f => f({ stopPropagation() { } }));
+  check('Run desde Review: pulsar el ▶ atenuado no lanza nada', run('startRunCalls.length') === 0);
 
   // ── cableado en la página ──
   check('changeSource resetea rvFutureLoadAll (también desde el desplegable)', /rvFutureLoadAll = false/.test(fnSource('changeSource')));
