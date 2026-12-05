@@ -64,8 +64,8 @@ function makeDoc() {
   doc.root = new El('body', doc);
   const add = (el, id) => { el.id = id; doc.root.appendChild(el); return el; };
   add(new El('input', doc), 'cf-needs-work');
-  add(new El('input', doc), 'cf-all-sources');
-  add(new El('label', doc), 'cf-all-sources-lbl');
+  const scope = new Select('select', doc); scope.options = ['current', 'all', 'pure', 'lessons', 'special'].map(v => ({ value: v, title: '' })); scope.value = 'current';
+  add(scope, 'cf-src-scope');
   add(new El('select', doc), 'source-sel');
   add(new El('button', doc), 'btn-expand-all');
   add(new El('div', doc), 'col-list');
@@ -78,7 +78,7 @@ function makeDoc() {
 function makeDb(chapters) {
   return function dbQuery(sql, params = []) {
     if (/SELECT DISTINCT diff_avg FROM chapters/.test(sql)) {
-      const rows = chapters.filter(c => c.diff_avg != null && (!/source=\?/.test(sql) || c.source === params[0]));
+      const rows = chapters.filter(c => c.diff_avg != null && (!/source IN \(/.test(sql) || params.includes(c.source)));
       return [...new Set(rows.map(c => c.diff_avg))].sort((a, b) => a - b).map(d => ({ diff_avg: d }));
     }
     if (/SELECT source,set_id,COUNT\(\*\) AS n FROM chapters/.test(sql)) {
@@ -91,22 +91,25 @@ function makeDb(chapters) {
     }
     if (/SELECT source,set_id,id FROM chapters WHERE EXISTS \(SELECT 1 FROM problems/.test(sql))   // TVREQ-76: needs work
       return chapters.filter(c => c.visible !== false).map(c => ({ source: c.source, set_id: c.set_id, id: c.id }));
+    if (/SELECT DISTINCT source FROM collections/.test(sql)) return [...new Set(chapters.map(c => c.source))].map(source => ({ source }));
     throw new Error('SQL no simulado: ' + sql);
   };
 }
 
-const FN = ['cfAllSources', 'syncAllSourcesUI', 'populateCollectionDiffFilter', 'applyCollectionFilters',
+const FN = ['cfSrcScope', 'cfMultiSource', 'cfViewSources', 'initSrcScopeTitles', 'savedSrcScope', 'sourceGroupRank', 'sortSourcesByGroup', 'syncAllSourcesUI', 'populateCollectionDiffFilter', 'applyCollectionFilters',
   'visibleColItems', 'allVisibleExpanded', 'paintExpandAllBtn', 'toggleCollection', 'expandAllVisible', 'diffLabel'];
 for (const f of FN) check(`función ${f} encontrada`, !!fnSource(f));
 // Constantes de nivel superior que usan las funciones extraídas
-const CONSTS = (src.match(/^\s*const CH_HAS_VISIBLE = .*$/m) || [''])[0].replace(/^\s*const /, 'var ');
+const CONSTS = (src.match(/^\s*const CH_HAS_VISIBLE = .*$/m) || [''])[0].replace(/^\s*const /, 'var ')
+  + '\n' + (src.match(/const SOURCE_GROUPS = \[[\s\S]*?\n\s*\];/) || [''])[0]
+  + '\n' + (src.match(/const CF_SCOPE_GROUPS = .*/) || [''])[0];
 check('constante CH_HAS_VISIBLE encontrada', CONSTS.includes('EXISTS'));
 
 function makeCtx({ chapters = [], cols = [], storage = {}, editMostrar = false, source = 'a' } = {}) {
   const doc = makeDoc(), store = { ...storage };
   const ctx = {
     document: doc, editMostrar, chaptersCache: {}, viewCollections: cols, lastRunStatsAll: {}, PCT_GREEN: 90,
-    currentSource: source, CF_MAXDIFF_KEY: 'cf_max_diff', Math, Number, String, Map, Set, Object,
+    currentSource: source, CF_MAXDIFF_KEY: 'cf_max_diff', CF_SCOPE_KEY: 'cf_src_scope', CF_ALLSRC_KEY: 'cf_all_sources', Math, Number, String, Map, Set, Object,
     colKey: (s, id) => `${s}|${id}`, dbQuery: makeDb(chapters), store,
     lsGet: k => (k in store ? store[k] : null), lsSet: (k, v) => { store[k] = String(v); },
     renderChapterList: async (col, chapDiv) => {   // pinta los capítulos de la colección (sin plantillas)
@@ -131,24 +134,42 @@ function makeCtx({ chapters = [], cols = [], storage = {}, editMostrar = false, 
 const items = ctx => ctx.document.getElementById('col-list').querySelectorAll('.col-item');
 const visible = ctx => items(ctx).filter(i => !i.classList.contains('hidden')).map(i => i.dataset.key);
 
-// 1. HTML: All sources ya no nace deshabilitado ni pide Needs work
-const lbl = html.match(/<label id="cf-all-sources-lbl"[^>]*>\s*<input[^>]*>/);
-check('All sources no está deshabilitado en el HTML', !!lbl && !/disabled/.test(lbl[0]) && !/opacity/.test(lbl[0]), lbl && lbl[0]);
-check('All sources ya no dice que requiere Needs work', !!lbl && !/Requires/i.test(lbl[0]) && /title="[^"]+"/.test(lbl[0]));
+const J = x => JSON.stringify(x);
+// 1. HTML: el check All sources pasa a ser un selector de fuentes
+const scopeHtml = html.match(/<select[^>]*id="cf-src-scope"[^>]*>[\s\S]*?<\/select>/);
+check('selector de fuentes en el HTML con sus 5 opciones (current primero)', !!scopeHtml
+  && J([...scopeHtml[0].matchAll(/<option value="([^"]+)"/g)].map(m => m[1])) === J(['current', 'all', 'pure', 'lessons', 'special']), scopeHtml && scopeHtml[0]);
+check('ya no queda el check All sources', !/id="cf-all-sources"/.test(html));
+check('el selector tiene tooltip', !!scopeHtml && /title="[^"]+"/.test(scopeHtml[0]));
 
-// 2. All sources independiente
+// 2. Selector de fuentes: fuentes de cada opción, atenuado del desplegable y persistencia
 {
-  const ctx = makeCtx();
-  const a = ctx.document.getElementById('cf-all-sources'), n = ctx.document.getElementById('cf-needs-work');
-  a.checked = true; n.checked = false;
-  check('cfAllSources: activo sin Needs work', vm.runInContext('cfAllSources()', ctx) === true);
+  const chapters = ['tsumego_hero', 'go_problems', 'guo_juan', 'awesome_lessons', 'joseki', 'zz_nueva'].map((sr, i) => ({ id: i + 1, source: sr, set_id: 1, diff_avg: 100 * (i + 1), mostrar: 1 }));
+  const ctx = makeCtx({ chapters, source: 'guo_juan' });
+  const sc = ctx.document.getElementById('cf-src-scope');
+  const srcs = v => { sc.value = v; return J(vm.runInContext('cfViewSources()', ctx)); };
+  check('current: solo la fuente de arriba', srcs('current') === J(['guo_juan']) && vm.runInContext('cfMultiSource()', ctx) === false);
+  check('all: todas, en orden de grupos y las sin grupo al final', srcs('all') === J(['go_problems', 'tsumego_hero', 'awesome_lessons', 'guo_juan', 'joseki', 'zz_nueva']), srcs('all'));
+  check('pure: solo las de problemas puros', srcs('pure') === J(['go_problems', 'tsumego_hero']) && vm.runInContext('cfMultiSource()', ctx) === true);
+  check('lessons', srcs('lessons') === J(['awesome_lessons', 'guo_juan']));
+  check('special (una fuente sin grupo no sale)', srcs('special') === J(['joseki']));
+  sc.value = 'lessons'; vm.runInContext('populateCollectionDiffFilter()', ctx);
+  check('Max difficulty ofrece solo los niveles de las fuentes de la opción', ctx.document.getElementById('cf-diff').options.map(o => o.value).join() === ',300,400', ctx.document.getElementById('cf-diff').options.map(o => o.value).join());
   vm.runInContext('syncAllSourcesUI()', ctx);
-  check('syncAllSourcesUI no desmarca ni deshabilita All sources', a.checked === true && a.disabled === false);
-  check('syncAllSourcesUI atenúa el selector de fuente', ctx.document.getElementById('source-sel').style.opacity === '.5');
-  a.checked = false;
-  check('cfAllSources: inactivo si no está marcado', vm.runInContext('cfAllSources()', ctx) === false);
-  const h = listenerSource('cf-needs-work', 'change');
-  check('el listener de Needs work no toca All sources', !!h && h.includes('CF_NEEDS_KEY') && !/cf-all-sources|CF_ALLSRC_KEY|syncAllSourcesUI/.test(h), h);
+  check('vista multi-fuente atenúa el desplegable de fuente', ctx.document.getElementById('source-sel').style.opacity === '.5');
+  sc.value = 'current'; vm.runInContext('syncAllSourcesUI()', ctx);
+  check('current no lo atenúa', ctx.document.getElementById('source-sel').style.opacity === '');
+  vm.runInContext('initSrcScopeTitles()', ctx);
+  check('tooltip de cada grupo con sus fuentes', sc.options.find(o => o.value === 'lessons').title === 'awesome_lessons, guo_juan' && /tsumego_hero/.test(sc.options.find(o => o.value === 'pure').title));
+  const saved = st => vm.runInContext('savedSrcScope()', makeCtx({ storage: st }));
+  check('guardado: se restaura la opción', saved({ cf_src_scope: 'special' }) === 'special');
+  check('migración: check antiguo marcado → all', saved({ cf_all_sources: '1' }) === 'all');
+  check('migración: check antiguo desmarcado o nada → current', saved({ cf_all_sources: '0' }) === 'current' && saved({}) === 'current');
+  check('el valor nuevo manda sobre el check antiguo, y uno inválido se ignora', saved({ cf_src_scope: 'pure', cf_all_sources: '1' }) === 'pure' && saved({ cf_src_scope: 'zz', cf_all_sources: '1' }) === 'all');
+  const h = listenerSource('cf-src-scope', 'change');
+  check('el listener del selector guarda la opción y recarga', !!h && /lsSet\(CF_SCOPE_KEY/.test(h) && h.includes('loadCollections'), h);
+  const hn = listenerSource('cf-needs-work', 'change');
+  check('el listener de Needs work no toca el selector de fuentes', !!hn && hn.includes('CF_NEEDS_KEY') && !/cf-src-scope|CF_SCOPE_KEY|syncAllSourcesUI/.test(hn), hn);
 }
 
 // 3. Max difficulty guardado y mantenido

@@ -1663,10 +1663,13 @@
               <input type="checkbox" id="cf-needs-work" style="accent-color:var(--gold);cursor:pointer;">
               Needs work (&lt;90% or not tried)
             </label>
-            <label id="cf-all-sources-lbl" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:9px;color:var(--dim);padding-bottom:2px;" title="Ver las colecciones de todas las fuentes">
-              <input type="checkbox" id="cf-all-sources" style="accent-color:var(--gold);cursor:pointer;">
-              All sources
-            </label>
+            <select class="fsel" id="cf-src-scope" title="Fuentes que se ven en Collections" style="margin-bottom:0;width:auto;font-size:9px;padding:1px 4px;">
+              <option value="current" title="Solo la fuente seleccionada arriba">current source</option>
+              <option value="all" title="Todas las fuentes">all sources</option>
+              <option value="pure">pure</option><!-- tooltips de los grupos: initSrcScopeTitles() desde SOURCE_GROUPS -->
+              <option value="lessons">lessons</option>
+              <option value="special">special</option>
+            </select>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
               <button id="btn-edit-mostrar" type="button" title="Editar visibilidad: muestra todos los capítulos con su casilla show" style="font-family:var(--mono);font-size:9px;background:transparent;border:1px solid var(--border2);color:var(--dim);border-radius:2px;padding:2px 7px;cursor:pointer;white-space:nowrap;transition:all .15s;">✎</button>
@@ -2034,19 +2037,39 @@
     // viewCollections = lo que pinta la pestaña (1 source, o todas con 'All sources').
     // allCollections sigue siendo SOLO la source actual (lo usan Free/Review).
     let viewCollections = [];
-    const CF_NEEDS_KEY = 'cf_needs_work', CF_ALLSRC_KEY = 'cf_all_sources', CF_MAXDIFF_KEY = 'cf_max_diff';
+    const CF_NEEDS_KEY = 'cf_needs_work', CF_SCOPE_KEY = 'cf_src_scope', CF_MAXDIFF_KEY = 'cf_max_diff';
+    const CF_ALLSRC_KEY = 'cf_all_sources';   // check "All sources" antiguo: solo para migrar su valor al selector
     const CF_SOURCE_KEY = 'cf_source';   // fuente de Collections: se recuerda al reabrir la app
     const FP_ALLSRC_KEY = 'fp_all_sources', FP_VISIBLE_KEY = 'fp_only_visible';   // T40: checks de Free
     const colKey = (source, setId) => `${source}|${setId}`;
-    function cfAllSources() {
-      const a = document.getElementById('cf-all-sources');
-      return !!(a && a.checked);
+    // Selector de fuentes de Collections: current (la del desplegable de arriba), all, o un
+    // grupo de SOURCE_GROUPS (pure / lessons / special).
+    const CF_SCOPE_GROUPS = { pure: 0, lessons: 1, special: 2 };
+    function cfSrcScope() {
+      const s = document.getElementById('cf-src-scope');
+      return (s && s.value) || 'current';
+    }
+    function cfMultiSource() { return cfSrcScope() !== 'current'; }
+    function cfViewSources() {
+      const scope = cfSrcScope();
+      if (scope === 'current') return [currentSource];
+      const all = sortSourcesByGroup(dbQuery('SELECT DISTINCT source FROM collections', []).map(r => r.source));
+      return scope === 'all' ? all : all.filter(sr => sourceGroupRank(sr) === CF_SCOPE_GROUPS[scope]);
+    }
+    function initSrcScopeTitles() {
+      const s = document.getElementById('cf-src-scope'); if (!s) return;
+      for (const o of s.options) if (o.value in CF_SCOPE_GROUPS) o.title = SOURCE_GROUPS[CF_SCOPE_GROUPS[o.value]].join(', ');
+    }
+    // Valor guardado del selector; sin él, migra el check antiguo (marcado → all).
+    function savedSrcScope() {
+      const v = lsGet(CF_SCOPE_KEY);
+      if (v === 'current' || v === 'all' || v in CF_SCOPE_GROUPS) return v;
+      return lsGet(CF_ALLSRC_KEY) === '1' ? 'all' : 'current';
     }
     // ⇢ js/board_core.js #6
     function syncAllSourcesUI() {
-      const a = document.getElementById('cf-all-sources'), sel = document.getElementById('source-sel');
-      if (!a) return;
-      if (sel) { sel.style.opacity = a.checked ? '.5' : ''; sel.title = a.checked ? 'All sources activo en Collections' : ''; }
+      const sel = document.getElementById('source-sel'), multi = cfMultiSource();
+      if (sel) { sel.style.opacity = multi ? '.5' : ''; sel.title = multi ? `Collections muestra: ${cfSrcScope()}` : ''; }
     }
     async function ensureColSource(col) {
       if (col.source && col.source !== currentSource) await changeSource(col.source, { keepTab: true });
@@ -5269,10 +5292,8 @@
     async function loadCollections() {
       try {
         allCollections = localGetCollections(currentSource);
-        const srcs = cfAllSources()
-          ? dbQuery('SELECT DISTINCT source FROM collections ORDER BY source', []).map(r => r.source)
-          : [currentSource];
-        viewCollections = cfAllSources()
+        const srcs = cfViewSources();
+        viewCollections = cfMultiSource()
           ? srcs.flatMap(sr => sr === currentSource ? allCollections : localGetCollections(sr))
           : allCollections;
         lastRunStatsAll = buildRunStatsView(srcs);
@@ -5292,7 +5313,7 @@
     }
     function renderCollectionsList() {
       const list = document.getElementById('col-list'); list.innerHTML = '';
-      const multi = cfAllSources();
+      const multi = cfMultiSource();
       let lastSrc = null;
       for (const col of viewCollections) {
         if (multi && col.source !== lastSrc) {
@@ -5317,9 +5338,10 @@
     }
     function populateCollectionDiffFilter() {
       const sel = document.getElementById('cf-diff');
-      const rows = cfAllSources()
-        ? dbQuery('SELECT DISTINCT diff_avg FROM chapters WHERE diff_avg IS NOT NULL ORDER BY diff_avg ASC', [])
-        : dbQuery('SELECT DISTINCT diff_avg FROM chapters WHERE source=? AND diff_avg IS NOT NULL ORDER BY diff_avg ASC', [currentSource]);
+      const srcs = cfViewSources();
+      const rows = srcs.length
+        ? dbQuery(`SELECT DISTINCT diff_avg FROM chapters WHERE source IN (${srcs.map(() => '?').join(',')}) AND diff_avg IS NOT NULL ORDER BY diff_avg ASC`, srcs)
+        : [];
       const nums = rows.map(r => r.diff_avg);
       // El tope es del usuario, no de la fuente: se guarda y, si esta fuente no tiene ese
       // nivel exacto, se anade a la lista para que siga aplicandose.
@@ -5434,8 +5456,8 @@
         applyCollectionFilters();
       }
     });
-    document.getElementById('cf-all-sources').addEventListener('change', async () => {
-      lsSet(CF_ALLSRC_KEY, document.getElementById('cf-all-sources').checked ? '1' : '0');
+    document.getElementById('cf-src-scope').addEventListener('change', async () => {
+      lsSet(CF_SCOPE_KEY, cfSrcScope());
       syncAllSourcesUI();
       await loadCollections();   // renderCollectionsList expande todo (Needs work activo)
     });
@@ -5496,9 +5518,7 @@
     }
     async function refreshCollectionStats() {
       try {
-        lastRunStatsAll = buildRunStatsView(cfAllSources()
-          ? dbQuery('SELECT DISTINCT source FROM collections ORDER BY source', []).map(r => r.source)
-          : [currentSource]);
+        lastRunStatsAll = buildRunStatsView(cfViewSources());
         document.querySelectorAll('.col-item').forEach(item => {
           const key = item.dataset.key;
           refreshColPct(key);
@@ -9573,7 +9593,8 @@
 
     // Restaurar checks de Collections (persisten entre sesiones)
     document.getElementById('cf-needs-work').checked = lsGet(CF_NEEDS_KEY) === '1';
-    document.getElementById('cf-all-sources').checked = lsGet(CF_ALLSRC_KEY) === '1';
+    initSrcScopeTitles();
+    document.getElementById('cf-src-scope').value = savedSrcScope();
     restoreSavedSource();
     syncAllSourcesUI();
     // T40: checks de Free (persisten entre sesiones); antes del primer loadCollections
