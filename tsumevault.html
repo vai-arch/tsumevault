@@ -6998,6 +6998,7 @@
       retryQueue = []; retryQueued = new Set(); retryPhase = false; // F3
       showSessionEnd(); loadRuns(); refreshCollectionStats();
       refreshFocusViews(); // FC5: un Run de capítulo puede promocionar un capítulo de un Focus
+      renderGlobalPending(); refreshReviewMaturity(); // Run desde Review: el ▶ de la fuente desaparece al volver sin cambiar de pestaña
     }
     function showSessionEnd() {
       window._studyRedraw = null; window._studyGhostsRefresh = null; // T5/3.9: el hook muere con la sesion (T37: tambien el de Ghosts)

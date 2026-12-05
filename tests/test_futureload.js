@@ -191,6 +191,7 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   // ── cableado en la página ──
   check('changeSource resetea rvFutureLoadAll (también desde el desplegable)', /rvFutureLoadAll = false/.test(fnSource('changeSource')));
   check('rvFutureLoadAll declarada antes de renderGlobalPending (sin zona muerta)', src.indexOf('let rvFutureLoadAll') > 0 && src.indexOf('let rvFutureLoadAll') < src.indexOf('function renderGlobalPending('));
+  check('Run desde Review: endRun repinta Pending today (el ▶ desaparece sin cambiar de pestaña)', /renderGlobalPending\(\)/.test(fnSource('endRun')));
   check('Ya no queda el % de fallos', !/localGetTodayTomorrowFailRate|pctVal|todayPct/.test(src));
   check('⚙ tiene el umbral de carga y se guarda en localStorage', /id="cfg-load-threshold"/.test(html) && /localStorage\.setItem\(LOAD_THRESHOLD_KEY/.test(src));
 
