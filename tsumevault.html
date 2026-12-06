@@ -238,7 +238,7 @@
       flex: 1;
     }
 
-    /* Capítulos de awesome_lessons: glifo de clips studied + nombre enlazado a sus lecciones */
+    /* Capítulos con lecciones (awesome_lessons, guo_juan): glifo de studied + nombre enlazado a sus lecciones */
     .ll-glyph:not(:empty) { margin-right: 4px; color: var(--gold-dim); }
     .ll-title { color: inherit; text-decoration: none; }
     .ll-title[href] { text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
@@ -5542,13 +5542,20 @@
         applyCollectionFilters();
       } catch (e) { }
     }
-    // ── Capítulos de awesome_lessons ↔ lecciones (all_lessons.json + studied de /sync/player_state) ──
-    // Cada capítulo es un curso; se empareja por problemCollection/problemChapter de los clips.
+    // ── Capítulos con lecciones (all_lessons.json + studied de /sync/player_state) ──
+    // awesome_lessons: cada capítulo es un curso; se empareja por problemCollection/problemChapter de los clips.
+    // guo_juan (LP2): la lección de cada problema es la carpeta de su SGF (problems_std/<lessonId>/); el
+    // capítulo se empareja con el grupo de Guo Juan (tipo + colección + nombre de lección del catálogo) y
+    // todos los trozos "(i/n)" del grupo muestran el mismo glifo y enlace.
     // Sin conexión no se pinta nada y la fila queda como siempre.
     const LL_SOURCE = 'awesome_lessons';
+    const LL_LESSON_SOURCE = 'guo_juan';
+    const LL_SOURCES = new Set([LL_SOURCE, LL_LESSON_SOURCE]);
+    const LL_SGF_RE = /^[^/]+\/[^/]+\/(\d+)\/[^/]+$/;
     const LL_LESSONS_URL = 'https://tsumevault.duckdns.org/player/all_lessons.json';
     const LL_STATE_URL = 'https://tsumevault.duckdns.org/sync/player_state';
     let llCourses = null;    // Map "coleccion\u0000capitulo" -> {type, course, ids:[lessonId]}
+    let llGroups = null;     // Map lessonId -> grupo {type, course, name, ids:[lessonId]} (guo_juan)
     let llStudied = null;    // Set de lessonId estudiados
     let llLoading = null;
     function llBuildCourses(rows) {
@@ -5561,14 +5568,43 @@
       }
       return m;
     }
+    function llBuildGroups(rows) {   // filas sin problemChapter: agrupa por tipo + colección + nombre de lección
+      const byKey = new Map(), byId = new Map();
+      for (const r of rows || []) {
+        if (!r || r.problemChapter || r.lessonId == null) continue;
+        const k = [r.typeName || '', r.collectionName || '', r.lessonName || ''].join('\u0000');
+        if (!byKey.has(k)) byKey.set(k, { type: r.typeName || '', course: r.collectionName || '', name: r.lessonName || '', ids: [] });
+        const g = byKey.get(k);
+        g.ids.push(Number(r.lessonId));
+        byId.set(Number(r.lessonId), g);
+      }
+      return byId;
+    }
+    function llLessonIds(sgfPaths) {   // lessonId de cada ruta, sin repetir, en orden
+      const out = [];
+      for (const p of sgfPaths || []) {
+        const m = LL_SGF_RE.exec(p || '');
+        if (m && !out.includes(Number(m[1]))) out.push(Number(m[1]));
+      }
+      return out;
+    }
     function llInfo(colName, chapName) {   // {type, course, total, done} o null
       if (!llCourses || !llStudied) return null;
       const c = llCourses.get(colName + '\u0000' + chapName);
       if (!c) return null;
       return { type: c.type, course: c.course, total: c.ids.length, done: c.ids.filter(id => llStudied.has(id)).length };
     }
+    function llGroupInfo(lessonIds) {   // {type, course, name, total, done, unit:'lessons'} o null
+      if (!llGroups || !llStudied) return null;
+      const g = (lessonIds || []).map(id => llGroups.get(id)).find(Boolean);
+      if (!g) return null;
+      return { type: g.type, course: g.course, name: g.name, total: g.ids.length, done: g.ids.filter(id => llStudied.has(id)).length, unit: 'lessons' };
+    }
     function llGlyph(info) { return !info ? '' : info.done === 0 ? '○' : info.done < info.total ? '◐' : '●'; }
-    function llUrl(info) { return 'lessons?type=' + encodeURIComponent(info.type) + '&col=' + encodeURIComponent(info.course); }
+    function llUrl(info) {
+      return 'lessons?type=' + encodeURIComponent(info.type) + '&col=' + encodeURIComponent(info.course) +
+        (info.name ? '&name=' + encodeURIComponent(info.name) : '');
+    }
     async function llLoad(refreshStudied) {
       if (llLoading) return llLoading;
       llLoading = (async () => {
@@ -5576,7 +5612,9 @@
           if (!llCourses) {
             const r = await fetch(LL_LESSONS_URL, { cache: 'no-cache' });
             if (!r.ok) return;
-            llCourses = llBuildCourses(((await r.json()) || {}).rows);
+            const rows = ((await r.json()) || {}).rows;
+            llCourses = llBuildCourses(rows);
+            llGroups = llBuildGroups(rows);
           }
           if (!llStudied || refreshStudied) {
             const r = await fetch(LL_STATE_URL, { cache: 'no-cache' });
@@ -5587,14 +5625,16 @@
       })();
       try { await llLoading; } finally { llLoading = null; }
     }
-    function llPaint(root) {   // glifo + enlace en todos los capítulos de awesome_lessons ya pintados
+    function llPaint(root) {   // glifo + enlace en todos los capítulos con lecciones ya pintados
       for (const ci of (root || document).querySelectorAll('.chap-item')) {
-        if (ci.dataset.llCol === undefined) continue;
-        const info = llInfo(ci.dataset.llCol, ci.dataset.llChap);
+        let info;
+        if (ci.dataset.llLessons !== undefined) info = llGroupInfo(ci.dataset.llLessons.split(',').filter(Boolean).map(Number));
+        else if (ci.dataset.llCol !== undefined) info = llInfo(ci.dataset.llCol, ci.dataset.llChap);
+        else continue;
         const g = ci.querySelector('.ll-glyph'), a = ci.querySelector('.ll-title');
         if (!g || !a) continue;
         g.textContent = llGlyph(info);
-        g.title = info ? `${info.done}/${info.total} clips studied` : '';
+        g.title = info ? `${info.done}/${info.total} ${info.unit || 'clips'} studied` : '';
         if (info) { a.href = llUrl(info); a.target = '_blank'; a.rel = 'noopener'; a.title = 'Abrir lecciones del curso'; }
         else { a.removeAttribute('href'); a.title = ''; }
       }
@@ -5612,6 +5652,15 @@
         chaptersCache[key] = chapters;
         refreshColPct(key);
         const focusMap = localFocusChapterMap(); // FC4: una sola consulta para todos los capítulos
+        const llLessonsOf = new Map();   // LP2: chapter_id -> [lessonId] (guo_juan, una consulta por colección)
+        if (col.source === LL_LESSON_SOURCE) {
+          const paths = new Map();
+          for (const r of dbQuery('SELECT chapter_id, sgf_path FROM problems WHERE source=? AND set_id=?', [col.source, col.set_id])) {
+            if (!paths.has(r.chapter_id)) paths.set(r.chapter_id, []);
+            paths.get(r.chapter_id).push(r.sgf_path);
+          }
+          for (const [cid, ps] of paths) llLessonsOf.set(cid, llLessonIds(ps));
+        }
         chapDiv.innerHTML = '';
         for (const chap of chapters) {
           const ci = document.createElement('div'); ci.className = 'chap-item';
@@ -5628,8 +5677,9 @@
           const chapSpp = (cs && cs.duration_ms != null && cs.total > 0) ? Math.round(cs.duration_ms / 1000 / cs.total) + 's' : '';
 		  const chapPctStr = cs && cs.pct != null ? cs.pct + '%' + (chapSpp ? ' · ' + chapSpp : '') : '';
           const chapPctColor = cs ? pctColor(cs.pct) : 'var(--dim2)';
-          const isLL = col.source === LL_SOURCE;
-          if (isLL) { ci.dataset.llCol = col.name || ''; ci.dataset.llChap = chap.name || ''; }
+          const isLL = LL_SOURCES.has(col.source);
+          if (col.source === LL_SOURCE) { ci.dataset.llCol = col.name || ''; ci.dataset.llChap = chap.name || ''; }
+          else if (isLL) ci.dataset.llLessons = (llLessonsOf.get(chap.id) || []).join(',');
           const chapTitle = esc(chap.name || `Ch ${chap.chapter_num}`);
           ci.innerHTML = `<span class="chap-name">${isLL ? `<span class="ll-glyph"></span><a class="ll-title">${chapTitle}</a>` : chapTitle} <span style="color:var(--dim2)">(${esc(diffStr)})</span></span>
         <span class="chap-stats">${chap.visible_problems}p <span class="chap-pct" style="color:${chapPctColor}">${chapPctStr}</span></span>
@@ -5654,7 +5704,7 @@
           if (isLL) ci.querySelector('.ll-title').addEventListener('click', e => e.stopPropagation());   // abre el enlace sin plegar la colección
           chapDiv.appendChild(ci);
         }
-        if (col.source === LL_SOURCE) { llPaint(chapDiv); llLoad(false).then(() => llPaint(chapDiv)); }
+        if (LL_SOURCES.has(col.source)) { llPaint(chapDiv); llLoad(false).then(() => llPaint(chapDiv)); }
       } catch (e) { chapDiv.innerHTML = `<div style="padding:8px 24px;font-family:var(--mono);font-size:8px;color:var(--accent)">Error loading chapters</div>`; }
     }
     async function toggleCollection(col, item) {

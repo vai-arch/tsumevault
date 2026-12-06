@@ -21,6 +21,8 @@ Endpoints:
     POST /sync/player_state            {kind,id,value[,t]} | {ops:[...]}
     GET  /sync/chapter_mostrar_by_name?source=X -> {chapters:[{collection, chapter, mostrar}]}   (LP1)
     PUT  /sync/chapter_mostrar_by_name {source, collection, chapter, mostrar} -> {collection, chapter, mostrar}  (LP1)
+    GET  /sync/chapter_mostrar_by_lesson?source=X -> {lessons:{lessonId:[chapterId]}, mostrar:{chapterId:0/1}}   (LP2)
+    PUT  /sync/chapter_mostrar_by_lesson {source, lesson_ids:[...], mostrar} -> {mostrar:{chapterId:0/1}}       (LP2)
     POST /db/attempt   { source, problem_id, run_id?, result, time_ms? }
     POST /db/run       { source, set_id?, chapter_id?, vc_id?, type }
     PUT  /db/run       { id, status? }
@@ -104,7 +106,8 @@ ALLOWED_ORIGINS = {
 SYNC_CLIENT_MIN = 1
 # Escrituras que NO son del sync de la app principal (lecciones/player y
 # administración): no se les exige la cabecera.
-SYNC_CLIENT_EXEMPT = {"/sync/player_state", "/sync/chapter_mostrar_by_name"}
+SYNC_CLIENT_EXEMPT = {"/sync/player_state", "/sync/chapter_mostrar_by_name",
+                      "/sync/chapter_mostrar_by_lesson"}
 # SV1: un run cerrado hace más de estos días ya no admite cambios por push
 # (status/done/closed_at ni resultados de run_items). La repesca de fallos sigue
 # modificando runs recién cerrados en la misma sesión, por eso no es inmutable
@@ -2517,6 +2520,73 @@ def handle_put_chapter_mostrar_by_name(body):
     return {"collection": collection, "chapter": chapter, "mostrar": final}
 
 
+# LP2: lección -> capítulos por la ruta del SGF ("guo_juan/problems_std/<lessonId>/x.sgf").
+# Una lección de Guo Juan puede repartirse entre varios trozos "(i/n)" de la BD.
+LESSON_SGF_RE = re.compile(r"^[^/]+/[^/]+/(\d+)/[^/]+$")
+LP2_MAX_LESSONS = 500
+
+
+def lesson_chapters(con, source):
+    """{lessonId: [chapter_id, ...]} (ids ordenados) a partir de problems.sgf_path."""
+    m = {}
+    for path, cid in con.execute(
+        "SELECT sgf_path, chapter_id FROM problems WHERE source=? AND chapter_id IS NOT NULL",
+        (source,),
+    ):
+        mt = LESSON_SGF_RE.match(path or "")
+        if mt:
+            m.setdefault(int(mt.group(1)), set()).add(cid)
+    return {lid: sorted(c) for lid, c in m.items()}
+
+
+def handle_get_chapter_mostrar_by_lesson(qs):
+    """LP2: para lessons.html (fuentes cuya lección se deduce de la ruta del SGF,
+    p. ej. guo_juan): qué capítulos tiene cada lección y su flag mostrar."""
+    source = qs.get("source", [None])[0]
+    if not source:
+        return {"error": "source required"}, 400
+    with db_connect() as con:
+        lessons = lesson_chapters(con, source)
+        mostrar = {
+            str(cid): m
+            for cid, m in con.execute("SELECT id, mostrar FROM chapters WHERE source=?", (source,))
+        }
+    return {"lessons": {str(k): v for k, v in lessons.items()}, "mostrar": mostrar}
+
+
+def handle_put_chapter_mostrar_by_lesson(body):
+    """LP2: pone mostrar en TODOS los capítulos que contienen problemas de esas
+    lecciones (un grupo de Guo Juan son varios trozos). Mismo UPDATE que LP1/T34;
+    tsumevault.html lo recibe en su siguiente sync. No crea filas: si ninguna
+    lección tiene capítulos responde 404."""
+    source = body.get("source")
+    ids = body.get("lesson_ids")
+    mostrar = body.get("mostrar")
+    if not (isinstance(source, str) and source) \
+            or not isinstance(ids, list) or not 0 < len(ids) <= LP2_MAX_LESSONS \
+            or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids) \
+            or mostrar not in (0, 1) or isinstance(mostrar, bool):
+        return {"error": f"source (text), lesson_ids (1..{LP2_MAX_LESSONS} ints) and mostrar (0/1) required"}, 400
+    with db_connect() as con:
+        lessons = lesson_chapters(con, source)
+        cids = sorted({c for i in ids for c in lessons.get(i, [])})
+        if not cids:
+            return {"error": "chapter not found"}, 404
+        marks = ",".join("?" * len(cids))
+        cur = con.execute(
+            f"UPDATE chapters SET mostrar=? WHERE source=? AND id IN ({marks}) AND mostrar<>?",
+            (mostrar, source, *cids, mostrar),
+        )
+        con.commit()
+        final = {
+            str(cid): m
+            for cid, m in con.execute(f"SELECT id, mostrar FROM chapters WHERE id IN ({marks})", cids)
+        }
+    if cur.rowcount:
+        log.info("chapter_mostrar_by_lesson: %s / %s -> %d (%d capitulos)", source, ids[:5], mostrar, cur.rowcount)
+    return {"mostrar": final}
+
+
 def handle_sync_problems_hidden(body):
     """T13: merge de problemas ocultos (borrado lógico).
 
@@ -3231,6 +3301,7 @@ GET_ROUTES = {
     "/sync/games": handle_sync_games,
     "/sync/player_state": handle_get_player_state,  # estado del player
     "/sync/chapter_mostrar_by_name": handle_get_chapter_mostrar_by_name,  # LP1
+    "/sync/chapter_mostrar_by_lesson": handle_get_chapter_mostrar_by_lesson,  # LP2
     "/sync/sm2/pull": handle_sync_sm2_pull,
     "/sync/problem_tags/pull": handle_sync_problem_tags_pull,  # T23
     "/sync/joseki_sm2/pull": handle_sync_joseki_sm2_pull,  # J2
@@ -3262,6 +3333,7 @@ PUT_ROUTES = {
     "/db/run": handle_put_run,
     "/sync/chapter_visibility": handle_sync_chapter_visibility,  # T34
     "/sync/chapter_mostrar_by_name": handle_put_chapter_mostrar_by_name,  # LP1
+    "/sync/chapter_mostrar_by_lesson": handle_put_chapter_mostrar_by_lesson,  # LP2
     "/sync/problems_hidden": handle_sync_problems_hidden,  # T13
     "/sync/tags": handle_sync_tags,  # T23
 }

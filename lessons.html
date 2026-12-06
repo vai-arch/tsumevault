@@ -63,6 +63,7 @@ tbody td.status{text-align:center;width:36px;}
 .shw{cursor:pointer;font-size:13px;line-height:1;background:none;border:none;padding:0;transition:color .15s;}
 .shw.on{color:var(--gold);}
 .shw.off{color:var(--dim2);}
+.shw.half{color:var(--gold-dim);}
 .shw:hover{color:var(--gold);}
 .shw:disabled{cursor:wait;}
 </style>
@@ -130,12 +131,19 @@ const LS_FILTERS_KEY = 'go_lessons_filters';
 // LP1: visibilidad (chapters.mostrar) del capitulo de problemas de cada leccion
 const SHOW_URL    = 'https://tsumevault.duckdns.org/sync/chapter_mostrar_by_name';
 const SHOW_SOURCE = 'awesome_lessons';
+// LP2: lo mismo para guo_juan, por lessonId; un grupo de Guo Juan (tipo + coleccion + nombre de
+// leccion) son varios capitulos "(i/n)" en la BD y el boton los muestra/oculta todos a la vez
+const SHOW_LESSON_URL    = 'https://tsumevault.duckdns.org/sync/chapter_mostrar_by_lesson';
+const SHOW_LESSON_SOURCE = 'guo_juan';
 
 // ── State ──
 let allRows = [], filtered = [], sortCol = 'lessonName', sortDir = 1;
 const statusCache = {};
 let studied = new Set(); // lessonId (number)
 let chapterShow = null;  // LP1: Map "coleccion\u0000capitulo" -> 0/1; null = no se pudo cargar
+let lessonChapters = null;  // LP2: Map lessonId -> [chapterId]; null = no se pudo cargar
+let chapterMostrar = new Map();  // LP2: chapterId -> 0/1
+let showGroups = new Map();      // LP2: clave de grupo -> {name, col, ids:[lessonId], chapters:[chapterId]}
 
 // ── Studied: servidor (/sync/player_state) + copia local y cola offline ──
 let pendingOps = [];
@@ -187,63 +195,115 @@ function exportStudied() {
 }
 window.addEventListener('online', flushPending);
 
-// ── LP1: Show (mostrar del capitulo de problemas; sin cola offline) ──
-function showKey(r) {
-  return r.problemCollection && r.problemChapter ? r.problemCollection + '\u0000' + r.problemChapter : null;
+// ── LP1/LP2: Show (mostrar del capitulo de problemas; sin cola offline) ──
+// LP1 (awesome_lessons): un curso = un capitulo, por problemCollection/problemChapter.
+// LP2 (guo_juan): un grupo = todos los capitulos con problemas de sus lecciones; estado
+// 1 (todos visibles), 0 (ninguno) o 0.5 (mezcla, se pinta ◐).
+function groupKey(r) {
+  return ['g', r.typeName||'', r.collectionName||'', r.lessonName||''].join('\u0000');
 }
-function showState(r) {               // 1 / 0, o null si no hay capitulo o no se sabe
+function showKey(r) {
+  if (r.problemCollection && r.problemChapter) return r.problemCollection + '\u0000' + r.problemChapter;
+  if (lessonChapters && lessonChapters.has(Number(r.lessonId))) return groupKey(r);
+  return null;
+}
+function buildShowGroups(rows) {      // LP2: agrupa las lecciones de Guo Juan que tienen capitulos
+  const m = new Map();
+  if (!lessonChapters) return m;
+  for (const r of rows) {
+    const cids = lessonChapters.get(Number(r.lessonId));
+    if (!cids || r.problemChapter) continue;
+    const k = groupKey(r);
+    if (!m.has(k)) m.set(k, {name: r.lessonName||'', col: r.collectionName||'', ids: [], chapters: []});
+    const g = m.get(k);
+    g.ids.push(Number(r.lessonId));
+    for (const c of cids) if (!g.chapters.includes(c)) g.chapters.push(c);
+  }
+  return m;
+}
+function showState(r) {               // 1 / 0 / 0.5, o null si no hay capitulo o no se sabe
   const k = showKey(r);
-  if (!k || !chapterShow || !chapterShow.has(k)) return null;
+  if (!k) return null;
+  const g = showGroups.get(k);
+  if (g) {
+    const known = g.chapters.filter(c => chapterMostrar.has(c));
+    if (!known.length) return null;
+    const on = known.filter(c => chapterMostrar.get(c) === 1).length;
+    return on === known.length ? 1 : on === 0 ? 0 : 0.5;
+  }
+  if (!chapterShow || !chapterShow.has(k)) return null;
   return chapterShow.get(k);
 }
+function showGlyph(v) { return v === 1 ? '●' : v === 0.5 ? '◐' : '○'; }
+function showClass(v) { return v === 1 ? 'on' : v === 0.5 ? 'half' : 'off'; }
 async function loadChapterShow() {
-  try {
-    const r = await fetch(SHOW_URL + '?source=' + encodeURIComponent(SHOW_SOURCE), {cache:'no-cache'});
-    if (!r.ok) return;
-    const d = await r.json();
-    const m = new Map();
-    for (const c of (d.chapters||[])) m.set(c.collection + '\u0000' + c.chapter, c.mostrar ? 1 : 0);
-    chapterShow = m;
-  } catch {}
+  await Promise.all([(async () => {
+    try {
+      const r = await fetch(SHOW_URL + '?source=' + encodeURIComponent(SHOW_SOURCE), {cache:'no-cache'});
+      if (!r.ok) return;
+      const d = await r.json();
+      const m = new Map();
+      for (const c of (d.chapters||[])) m.set(c.collection + '\u0000' + c.chapter, c.mostrar ? 1 : 0);
+      chapterShow = m;
+    } catch {}
+  })(), (async () => {
+    try {
+      const r = await fetch(SHOW_LESSON_URL + '?source=' + encodeURIComponent(SHOW_LESSON_SOURCE), {cache:'no-cache'});
+      if (!r.ok) return;
+      const d = await r.json();
+      const lc = new Map();
+      for (const [lid, cids] of Object.entries(d.lessons||{})) lc.set(Number(lid), (cids||[]).map(Number));
+      chapterMostrar = new Map(Object.entries(d.mostrar||{}).map(([c, v]) => [Number(c), v ? 1 : 0]));
+      lessonChapters = lc;
+    } catch {}
+  })()]);
 }
-function paintShowButtons(key) {      // todas las filas del mismo curso
+function paintShowButtons(key) {      // todas las filas del mismo curso / grupo
   document.querySelectorAll('#tbody .shw').forEach(btn => {
     const row = allRows.find(x => x.lessonId === Number(btn.dataset.id));
     if (!row || showKey(row) !== key) return;
-    const on = chapterShow.get(key) === 1;
-    btn.className = `shw ${on?'on':'off'}`;
-    btn.textContent = on ? '●' : '○';
+    const v = showState(row);
+    btn.className = `shw ${showClass(v)}`;
+    btn.textContent = showGlyph(v);
   });
 }
 async function toggleShow(id, btn) {
   const row = allRows.find(x => x.lessonId === id);
   const key = row && showKey(row);
-  if (!key || !chapterShow || !chapterShow.has(key)) return;
-  const nuevo = chapterShow.get(key) === 1 ? 0 : 1;
-  const msg = `¿${nuevo ? 'Mostrar' : 'Ocultar'} el capítulo "${row.problemChapter}" (${row.problemCollection})?`;
+  const cur = row && showState(row);
+  if (!key || cur === null) return;
+  const nuevo = cur === 1 ? 0 : 1;
+  const g = showGroups.get(key);
+  const msg = g
+    ? `¿${nuevo ? 'Mostrar' : 'Ocultar'} el capítulo "${g.name}" (${g.col}${g.chapters.length > 1 ? ', ' + g.chapters.length + ' trozos' : ''})?`
+    : `¿${nuevo ? 'Mostrar' : 'Ocultar'} el capítulo "${row.problemChapter}" (${row.problemCollection})?`;
   if (!confirm(msg)) return;
   btn.disabled = true;
   try {
-    const r = await fetch(SHOW_URL, {method:'PUT', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({source:SHOW_SOURCE, collection:row.problemCollection, chapter:row.problemChapter, mostrar:nuevo})});
+    const r = g
+      ? await fetch(SHOW_LESSON_URL, {method:'PUT', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({source:SHOW_LESSON_SOURCE, lesson_ids:g.ids, mostrar:nuevo})})
+      : await fetch(SHOW_URL, {method:'PUT', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({source:SHOW_SOURCE, collection:row.problemCollection, chapter:row.problemChapter, mostrar:nuevo})});
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
-    chapterShow.set(key, d.mostrar ? 1 : 0);
+    if (g) for (const [c, v] of Object.entries(d.mostrar||{})) chapterMostrar.set(Number(c), v ? 1 : 0);
+    else chapterShow.set(key, d.mostrar ? 1 : 0);
     paintShowButtons(key);
   } catch (e) {
-    alert(`No se pudo cambiar el capítulo "${row.problemChapter}": ${e.message || e}`);
+    alert(`No se pudo cambiar el capítulo "${g ? g.name : row.problemChapter}": ${e.message || e}`);
   } finally {
     btn.disabled = false;
   }
 }
 
 // ── Filtros: persistencia ──
-// Enlace desde un capítulo de Collections: ?type=…&col=… fija tipo y curso para esta visita,
-// deja vacíos los demás filtros y NO sobrescribe los filtros guardados.
+// Enlace desde un capítulo de Collections: ?type=…&col=…[&name=…] fija tipo, curso y (guo_juan)
+// grupo para esta visita, deja vacíos los demás filtros y NO sobrescribe los filtros guardados.
 function urlFilters(search) {
   const q = new URLSearchParams(search || '');
   if (!q.has('col')) return null;
-  return {type: q.get('type') || '', col: q.get('col') || '', name: '', diff: '', studied: ''};
+  return {type: q.get('type') || '', col: q.get('col') || '', name: q.get('name') || '', diff: '', studied: ''};
 }
 const URL_FILTERS = urlFilters(location.search);
 function saveFilters() {
@@ -282,6 +342,7 @@ async function loadData() {
   const res = await fetch(LESSONS_JSON);
   const data = await res.json();
   allRows = data.rows.filter(Boolean);
+  showGroups = buildShowGroups(allRows);
   refreshOptions();                       // listas completas
   const saved = URL_FILTERS || loadSavedFilters();
   for (const k in SEL) {
@@ -370,7 +431,7 @@ function renderTable() {
     const fullName = r.lessonSuffix ? `${r.lessonName} — ${r.lessonSuffix}` : (r.lessonName||'—');
     const isDone = studied.has(r.lessonId);
     const shw = showState(r);
-    const shwCell = shw===null ? '' : `<button class="shw ${shw?'on':'off'}" data-id="${r.lessonId}">${shw?'●':'○'}</button>`;
+    const shwCell = shw===null ? '' : `<button class="shw ${showClass(shw)}" data-id="${r.lessonId}">${showGlyph(shw)}</button>`;
     tr.innerHTML = `
       <td class="status">${stCell}</td>
       <td style="font-size:9px;color:var(--dim2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px">${r.typeName||'—'}</td>
