@@ -192,9 +192,9 @@ try:
           due_ok, f"due_date={row['due_date'] if row else None}")
     con.close()
 
-    # Caso B: el problema se queda SIN ningun attempt run_id IS NOT NULL tras
-    # el borrado (era su unico run) -> sm2_state NO se toca (mismo criterio
-    # que recalc_sm2.py, que simplemente nunca visita ese par).
+    # Caso B (SB1, sustituye al criterio original de T19): el problema se
+    # queda SIN ningun attempt run_id IS NOT NULL tras el borrado (era su
+    # unico run) -> su sm2_state se BORRA y queda un tombstone.
     con = sqlite3.connect(DB)
     con.execute("INSERT INTO runs (id,source,type,status,total,done,started_at,uuid) VALUES (610,'tsumego_hero','chapter','closed',1,1,'2026-08-02T10:00:00Z','run-t19-c')")
     con.execute("INSERT INTO attempts (id,source,problem_id,run_id,result,time_ms,created_at,uuid) VALUES (610,'tsumego_hero','t19p2',610,'correct',900,'2026-08-02T10:00:00Z','att-t19-c1')")
@@ -204,11 +204,56 @@ try:
     check("T19: borrado del run sin otros attempts restantes ok", st == 200, f"st={st}")
     con = sqlite3.connect(DB); con.row_factory = sqlite3.Row
     row = con.execute("SELECT * FROM sm2_state WHERE source='tsumego_hero' AND problem_id='t19p2'").fetchone()
-    check("T19: sin historial restante -> sm2_state NO se toca (misma fila que antes)",
-          row is not None and row["due_date"] == "2026-08-20" and row["repetitions"] == 1
-          and abs(row["interval"] - 6) < 0.01 and abs(row["easiness"] - 2.5) < 0.001,
-          f"row={dict(row) if row else None}")
+    check("SB1: sin historial restante -> sm2_state se borra", row is None, f"row={dict(row) if row else None}")
+    tomb = con.execute("SELECT * FROM sm2_tombstones WHERE source='tsumego_hero' AND problem_id='t19p2'").fetchone()
+    check("SB1: ... y queda su tombstone con deleted_at de ahora",
+          tomb is not None and tomb["deleted_at"] >= "2026-12-01", f"tomb={dict(tomb) if tomb else None}")
+    att = con.execute("SELECT run_id FROM attempts WHERE uuid='att-t19-c1'").fetchone()
+    check("SB1: el attempt se conserva como Free (run_id NULL)", att is not None and att[0] is None, f"{att}")
     con.close()
+
+    # SB1: problem_id ENTERO en attempts (TEXT en sm2_state) -> mismo borrado
+    con = sqlite3.connect(DB)
+    con.execute("INSERT INTO runs (id,source,type,status,total,done,started_at,uuid) VALUES (630,'go_problems','chapter','closed',1,1,'2026-08-02T10:00:00Z','run-st1-int')")
+    con.execute("INSERT INTO attempts (id,source,problem_id,run_id,result,time_ms,created_at,uuid) VALUES (630,'go_problems',77001,630,'correct',900,'2026-08-02T10:00:00Z','att-st1-int')")
+    con.execute("INSERT INTO sm2_state (source,problem_id,due_date,interval,easiness,repetitions,updated_at) VALUES ('go_problems','77001','2026-08-20',6,2.5,1,'2026-08-02T10:00:01Z')")
+    con.commit(); con.close()
+    st, _, _ = req("/db/runs/delete", "POST", {"uuids": ["run-st1-int"]})
+    con = sqlite3.connect(DB)
+    gone = con.execute("SELECT COUNT(*) FROM sm2_state WHERE source='go_problems' AND problem_id='77001'").fetchone()[0]
+    tomb_pid = con.execute("SELECT problem_id, typeof(problem_id) FROM sm2_tombstones WHERE source='go_problems'").fetchone()
+    con.close()
+    check("SB1: problem_id entero en attempts -> sm2_state borrado", st == 200 and gone == 0, f"st={st} gone={gone}")
+    check("SB1: tombstone guarda problem_id como TEXT", tomb_pid == ("77001", "text"), f"{tomb_pid}")
+
+    # SB1: el pull devuelve los borrados desde el cursor (>=), y no los anteriores
+    st, body, _ = req("/sync/sm2/pull?since=2026-01-01T00:00:00Z")
+    dl = {(d["source"], d["problem_id"]) for d in body.get("sm2_deleted", [])}
+    check("SB1: /sync/sm2/pull devuelve sm2_deleted",
+          st == 200 and ("tsumego_hero", "t19p2") in dl and ("go_problems", "77001") in dl, f"{body.get('sm2_deleted')}")
+    st, body, _ = req("/sync/sm2/pull?since=2999-01-01T00:00:00Z")
+    check("SB1: pull con cursor posterior no repite borrados", st == 200 and body.get("sm2_deleted") == [], f"{body.get('sm2_deleted')}")
+
+    # SB1: un push con una copia vieja (anterior al tombstone) NO resucita la fila
+    old = {"source": "tsumego_hero", "problem_id": "t19p2", "due_date": "2026-08-20",
+           "interval": 6, "easiness": 2.5, "repetitions": 1, "updated_at": "2026-08-02T10:00:01Z"}
+    st, _, _ = req("/sync/sm2/push", "POST", {"sm2_state": [old]})
+    con = sqlite3.connect(DB)
+    n = con.execute("SELECT COUNT(*) FROM sm2_state WHERE source='tsumego_hero' AND problem_id='t19p2'").fetchone()[0]
+    con.close()
+    check("SB1: push de copia anterior al tombstone no resucita la fila", st == 200 and n == 0, f"st={st} n={n}")
+    # ... ni con problem_id entero
+    st, _, _ = req("/sync/sm2/push", "POST", {"sm2_state": [dict(old, source="go_problems", problem_id=77001)]})
+    con = sqlite3.connect(DB)
+    n = con.execute("SELECT COUNT(*) FROM sm2_state WHERE source='go_problems' AND problem_id='77001'").fetchone()[0]
+    con.close()
+    check("SB1: push de copia vieja con problem_id entero tampoco resucita", st == 200 and n == 0, f"st={st} n={n}")
+    # ... pero un estado POSTERIOR (vuelve a estudiarse en un run) gana
+    st, _, _ = req("/sync/sm2/push", "POST", {"sm2_state": [dict(old, updated_at="2999-01-01T00:00:00Z")]})
+    con = sqlite3.connect(DB)
+    n = con.execute("SELECT COUNT(*) FROM sm2_state WHERE source='tsumego_hero' AND problem_id='t19p2'").fetchone()[0]
+    con.close()
+    check("SB1: push de estado posterior al tombstone se acepta (LWW)", st == 200 and n == 1, f"st={st} n={n}")
 
     # Caso C: filtro anti-churn -- repetitions/interval/easiness YA coinciden
     # tras el borrado -> due_date NO se re-sortea (se deja una fecha imposible
@@ -233,6 +278,7 @@ try:
     # registro frontera").
     con = sqlite3.connect(DB)
     con.execute("DELETE FROM sm2_state WHERE problem_id IN ('t19p1','t19p2','t19p3')")
+    con.execute("DELETE FROM sm2_tombstones")
     con.commit(); con.close()
 
     # check_runs
@@ -695,7 +741,12 @@ try:
     st, _, _ = req("/db/last_run_stats?source=tsumego_hero&set_id=abc")
     check("set_id no numerico → 400", st == 400, f"st={st}")
 
-    # sm2 pull con >= (registro frontera incluido)
+    # sm2 pull con >= (registro frontera incluido). SB1: la fila sembrada del
+    # problema 11 ya no existe (sus runs se borraron arriba y se quedo sin
+    # historial de run): se vuelve a sembrar para probar solo el cursor.
+    con = sqlite3.connect(DB)
+    con.execute("INSERT OR REPLACE INTO sm2_state (source,problem_id,due_date,interval,easiness,repetitions,updated_at) VALUES ('tsumego_hero','11','2026-07-10',3,2.5,2,'2026-07-05T09:00:00Z')")
+    con.commit(); con.close()
     st, body, _ = req("/sync/sm2/pull?since=2026-07-05T09:00:00Z")
     check("sm2 pull incluye registro frontera (>=)", st == 200 and len(body.get("sm2_state", [])) == 1, f"{body}")
 
@@ -895,6 +946,13 @@ con.executescript("""
         VALUES ('aud-g-mal','2026-01-02T10:00:00Z','X','katago:rank_15k','humanv0',12,'japanese',6.5,'passes',3,'(;)',0,'2026-01-02T10:00:00Z','2026-01-02T10:00:00Z');
     INSERT INTO ai_games (uuid,played_at,my_color,ai_level,model,handicap,rules,komi,end_type,score,sgf,deleted,updated_at,server_at)
         VALUES ('aud-g-signo','2026-01-02T10:00:00Z','W','katago:max','b15c192',0,'chinese',7.5,'resign_me',4.5,'(;)',0,'2026-01-02T10:00:00Z','2026-01-02T10:00:00Z');
+    -- SB1: sm2_state no posterior a su tombstone (11t=ERROR) + una posterior (NO debe salir)
+    INSERT INTO sm2_tombstones (source,problem_id,deleted_at) VALUES ('aud_src','9102','2026-01-05T10:00:00Z');
+    INSERT INTO sm2_state (source,problem_id,due_date,interval,easiness,repetitions,updated_at)
+        VALUES ('aud_src','9102','2026-01-10',6,2.5,1,'2026-01-04T10:00:00Z');
+    INSERT INTO sm2_tombstones (source,problem_id,deleted_at) VALUES ('aud_src','9104','2026-01-05T10:00:00Z');
+    INSERT INTO sm2_state (source,problem_id,due_date,interval,easiness,repetitions,updated_at)
+        VALUES ('aud_src','9104','2026-01-10',6,2.5,1,'2026-01-06T10:00:00Z');
     -- J2: josekis — una cadena coherente (NO debe aparecer) + 3 anomalias
     INSERT INTO joseki_sm2 (card_id,due_date,interval,easiness,repetitions,updated_at)
         VALUES ('aud#ok#B','2026-01-10',6,2.5,1,'2026-01-04T10:00:00Z');
@@ -931,6 +989,10 @@ try:
           and ex13[0]["stored"]["repetitions"] == 6,
           f"{ex13[:1]}")
     check("T20 detecta sm2 con valores imposibles (12=ERROR)", _sev("12") == "ERROR" and _cnt("12") >= 1, f"{found.get('12')}")
+    ex11t = found.get("11t", {}).get("examples", [])
+    check("SB1 audit detecta sm2_state no posterior a su tombstone (11t=ERROR) y no la posterior",
+          _sev("11t") == "ERROR" and _cnt("11t") == 1 and ex11t and str(ex11t[0].get("problem_id")) == "9102",
+          f"{found.get('11t')}")
     check("T20 detecta sm2 sin problem (11=WARNING)", _sev("11") == "WARNING" and _cnt("11") >= 1, f"{found.get('11')}")
     check("T20 interval>=90 listado como investigación (15=INFO)", _sev("15") == "INFO" and _cnt("15") >= 1, f"{found.get('15')}")
     check("T20 ok=false y summary cuenta errores", body.get("ok") is False and body["summary"]["errors"] >= 5, f"{body.get('summary')}")
@@ -1723,6 +1785,50 @@ try:
 finally:
     stop(p)
 _logging.disable(_logging.NOTSET)
+
+# ══ SB1: tools/purge_orphan_sm2.py (limpieza unica del check 13n) ══
+_PURGE = os.path.join(os.path.dirname(HERE), "tools", "purge_orphan_sm2.py")
+_PDB = os.path.join(TESTDIR, "purge.db")
+if os.path.exists(_PDB): os.remove(_PDB)
+_c = sqlite3.connect(_PDB)
+_c.executescript("""
+    CREATE TABLE attempts (id INTEGER PRIMARY KEY, source TEXT, problem_id INTEGER, run_id INTEGER, result TEXT, created_at TEXT);
+    CREATE TABLE sm2_state (source TEXT, problem_id TEXT, due_date TEXT, interval REAL, easiness REAL, repetitions INTEGER, updated_at TEXT, PRIMARY KEY (source, problem_id));
+    INSERT INTO attempts VALUES (1,'gp',501,10,'correct','2026-01-01T00:00:00Z');   -- 501: con historial de run
+    INSERT INTO attempts VALUES (2,'gp',502,NULL,'correct','2026-01-01T00:00:00Z'); -- 502: solo Free
+    INSERT INTO attempts VALUES (3,'mf','txt_1',NULL,'wrong','2026-01-01T00:00:00Z');
+    INSERT INTO sm2_state VALUES ('gp','501','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
+    INSERT INTO sm2_state VALUES ('gp','502','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
+    INSERT INTO sm2_state VALUES ('gp','503','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
+    INSERT INTO sm2_state VALUES ('mf','txt_1','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
+""")
+_c.commit(); _c.close()
+def _purge(*a):
+    r = subprocess.run([sys.executable, _PURGE, _PDB, *a], capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+rc, out = _purge()
+check("SB1 purge: sin tabla sm2_tombstones (servidor no desplegado) -> se niega", rc == 1 and "sm2_tombstones" in out, out)
+_c = sqlite3.connect(_PDB)
+_c.execute("CREATE TABLE sm2_tombstones (source TEXT NOT NULL, problem_id TEXT NOT NULL, deleted_at TEXT NOT NULL, PRIMARY KEY (source, problem_id))")
+_c.commit(); _c.close()
+rc, out = _purge()
+_c = sqlite3.connect(_PDB)
+n_sm2 = _c.execute("SELECT COUNT(*) FROM sm2_state").fetchone()[0]
+n_tomb = _c.execute("SELECT COUNT(*) FROM sm2_tombstones").fetchone()[0]
+_c.close()
+check("SB1 purge: sin --apply solo lista (3 huerfanos) y no escribe",
+      rc == 0 and "sin ningun attempt de run: 3" in out and n_sm2 == 4 and n_tomb == 0, f"rc={rc} sm2={n_sm2} tomb={n_tomb} {out}")
+rc, out = _purge("--apply")
+_c = sqlite3.connect(_PDB)
+left = sorted(tuple(r) for r in _c.execute("SELECT source, problem_id FROM sm2_state"))
+tombs = sorted(tuple(r) for r in _c.execute("SELECT source, problem_id FROM sm2_tombstones"))
+n_att = _c.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
+_c.close()
+check("SB1 purge --apply: solo queda el problema con historial de run", left == [("gp", "501")], f"{left} {out}")
+check("SB1 purge --apply: tombstone por cada borrado", tombs == [("gp", "502"), ("gp", "503"), ("mf", "txt_1")], f"{tombs}")
+check("SB1 purge --apply: attempts intactos", n_att == 3, f"{n_att}")
+rc, out = _purge("--apply")
+check("SB1 purge: segunda ejecucion no encuentra nada (idempotente)", rc == 0 and "sin ningun attempt de run: 0" in out, out)
 
 print()
 print("RESULTADO:", "TODO OK" if not FAILS else f"{len(FAILS)} FALLOS: {FAILS}")

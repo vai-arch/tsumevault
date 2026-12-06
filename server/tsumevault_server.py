@@ -241,6 +241,27 @@ def _replay_sm2(results, rand_source):
     return interval, easiness, repetitions, days_until_due
 
 
+def _delete_sm2_with_tombstone(con, source, problem_id, deleted_at):
+    """SB1: borra la fila de sm2_state de (source, problem_id), si existe, y
+    deja su tombstone con `deleted_at` (hora del servidor). Si no habia fila
+    no hace nada: no hay nada que propagar. problem_id se normaliza a TEXT
+    (sm2_state.problem_id es TEXT; attempts.problem_id puede llegar como
+    entero). Debe llamarse dentro de la transaccion del llamante."""
+    pid = str(problem_id)
+    cur = con.execute(
+        "DELETE FROM sm2_state WHERE source=? AND problem_id=?", (source, pid)
+    )
+    if cur.rowcount:
+        con.execute(
+            """INSERT INTO sm2_tombstones (source, problem_id, deleted_at)
+               VALUES (?, ?, ?)
+               ON CONFLICT(source, problem_id) DO UPDATE SET
+                   deleted_at = excluded.deleted_at""",
+            (source, pid, deleted_at),
+        )
+    return cur.rowcount
+
+
 def _recalc_sm2_for_pairs(con, pairs):
     """T19: recalcula sm2_state para cada (source, problem_id) en `pairs`,
     reproduciendo _replay_sm2 sobre el historial COMPLETO que queda
@@ -249,9 +270,12 @@ def _recalc_sm2_for_pairs(con, pairs):
     origina (atomicidad: si el recalculo fallara, el borrado no debe quedar
     a medias).
 
-    Si un par se queda sin ningun attempt con run_id IS NOT NULL tras el
-    borrado, su fila en sm2_state NO se toca (ni se borra ni se resetea) --
-    mismo criterio que recalc_sm2.py, que simplemente nunca la visita.
+    SB1 (dic. 2026, sustituye el criterio original de T19): si un par se
+    queda sin ningun attempt con run_id IS NOT NULL tras el borrado, su fila
+    de sm2_state se BORRA (el problema sale de Review y vuelve a contar como
+    no visto para SM-2) y se deja un tombstone para propagarlo al resto de
+    dispositivos. Antes se dejaba intacta y quedaba como "sm2_state sin
+    ningun attempt de run" (check 13n del audit).
 
     Filtro anti-churn (igual que recalc_sm2.py): due_date solo se re-sortea
     si repetitions/interval/easiness cambian de verdad respecto al valor ya
@@ -268,7 +292,8 @@ def _recalc_sm2_for_pairs(con, pairs):
             (source, problem_id),
         ).fetchall()
         if not rows:
-            continue  # T19: sin historial restante -> no tocar sm2_state
+            _delete_sm2_with_tombstone(con, source, problem_id, now)  # SB1
+            continue
 
         results = [r["result"] for r in rows]
         # T19: aproximacion UTC (created_at[:10]), igual que recalc_sm2.py --
@@ -712,6 +737,16 @@ def run_audit(con, limit=20, skip_integrity=False):
     add(11, "SM2", "sm2_state sin problem", rows, "WARNING",
         note="T20.1: comparación como TEXT en ambos lados (fuentes con ids de texto, p.ej. many_faces, son válidas; el CAST a INTEGER original las marcaba huérfanas falsamente)", t=t)
 
+    # SB1: un tombstone debe ganar a toda fila igual o anterior; si convive
+    # con una, el borrado no se aplico o el guard del push fallo.
+    t = time.perf_counter()
+    rows = q("""SELECT s.source, s.problem_id, s.updated_at, t.deleted_at
+                FROM sm2_state s JOIN sm2_tombstones t
+                  ON t.source=s.source AND t.problem_id=s.problem_id
+                WHERE s.updated_at <= t.deleted_at""")
+    add("11t", "SM2", "sm2_state no posterior a su tombstone (borrado no aplicado)", rows, "ERROR",
+        note="SB1: al borrar runs, el sm2_state de un problema sin historial de run se borra con tombstone; solo puede coexistir una fila MAS NUEVA que el tombstone", t=t)
+
     t = time.perf_counter()
     sospechosos = []
     for s in sm2_rows:
@@ -794,7 +829,7 @@ def run_audit(con, limit=20, skip_integrity=False):
     add("13i", "REPETITIONS", "interval/easiness ≠ reconstrucción (repetitions coincide)", warn_ie, "WARNING",
         note="tolerancias 0.01/0.001 (las de _recalc_sm2_for_pairs); legado pre-T16 posible si recalc_sm2 no visitó la fila")
     add("13n", "REPETITIONS", "sm2_state sin ningún attempt de run", info_sin_hist, "INFO",
-        note="herencia legítima de runs borrados (T18 desvincula attempts; T19 no toca sm2 si no queda historial): no verificable")
+        note="desde SB1 el borrado de runs elimina estas filas (con tombstone); lo que quede es herencia anterior: limpiar con tools/purge_orphan_sm2.py")
     add("14a", "REPETITIONS", "último attempt = wrong con repetitions > 0", diag_wrong_pos, "WARNING",
         note="diagnóstico del spec; si el check 13 coincide, no debería aparecer")
     add("14b", "REPETITIONS", "último attempt = correct con repetitions = 0", diag_correct_cero, "INFO",
@@ -1194,6 +1229,22 @@ def migrate_db():
         """)
         con.execute(
             "CREATE INDEX IF NOT EXISTS idx_sm2_updated ON sm2_state(updated_at)"
+        )
+        # SB1: tombstones de sm2_state. Al borrar runs, un problema que se queda
+        # sin ningun attempt de run pierde su sm2_state (sale de Review); el
+        # tombstone propaga ese borrado al resto de dispositivos via
+        # /sync/sm2/pull y bloquea en /sync/sm2/push que una copia vieja lo
+        # resucite (LWW: gana lo mas reciente, borrado o estado).
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS sm2_tombstones (
+                source      TEXT NOT NULL,
+                problem_id  TEXT NOT NULL,
+                deleted_at  TEXT NOT NULL,
+                PRIMARY KEY (source, problem_id)
+            )
+        """)
+        con.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sm2_tomb_deleted ON sm2_tombstones(deleted_at)"
         )
         con.commit()
         # T13: aplicar también v2 y sellar directamente en schema_version=2.
@@ -2016,7 +2067,15 @@ def handle_sync_sm2_pull(qs):
                 (since,),
             ).fetchall()
         )
-    return {"sm2_state": rows}
+        # SB1: borrados de sm2_state desde el cursor (mismo >= que arriba). Los
+        # clientes antiguos ignoran la clave.
+        deleted = rows_to_list(
+            con.execute(
+                "SELECT source, problem_id, deleted_at FROM sm2_tombstones WHERE deleted_at >= ? ORDER BY deleted_at ASC",
+                (since,),
+            ).fetchall()
+        )
+    return {"sm2_state": rows, "sm2_deleted": deleted}
 
 
 def handle_sync_sm2_push(body):
@@ -2043,6 +2102,16 @@ def handle_sync_sm2_push(body):
                 "SELECT updated_at FROM sm2_state WHERE source=? AND problem_id=?",
                 (r["source"], r["problem_id"]),
             ).fetchone()
+            # SB1: un estado igual o anterior a su tombstone es una copia vieja
+            # de un borrado (p.ej. de un dispositivo que aun no ha recibido el
+            # tombstone): no se resucita. Uno posterior (el problema vuelve a
+            # estudiarse en un run) gana y se inserta con normalidad.
+            tomb = con.execute(
+                "SELECT deleted_at FROM sm2_tombstones WHERE source=? AND problem_id=?",
+                (r["source"], str(r["problem_id"])),
+            ).fetchone()
+            if tomb is not None and r["updated_at"] <= tomb[0]:
+                continue
             # Solo actualizar si el registro del cliente es mas reciente
             if existing is None or r["updated_at"] > existing[0]:
                 con.execute(

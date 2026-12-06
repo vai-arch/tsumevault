@@ -3605,7 +3605,7 @@
           signal: AbortSignal.timeout(timeoutMs)
         });
         if (!r.ok) return;
-        const { sm2_state: pulled } = await r.json();
+        const { sm2_state: pulled, sm2_deleted: deleted } = await r.json();
         for (const row of pulled) {
           const existing = dbQueryOne(
             'SELECT updated_at FROM sm2_state WHERE source=? AND problem_id=?',
@@ -3624,7 +3624,22 @@
             `, [row.source, row.problem_id, row.due_date, row.interval, row.easiness, row.repetitions, row.updated_at]);
           }
         }
+        applySm2Tombstones(deleted);   // SB1
       } catch (_) { /* offline o timeout: se sigue con el estado local, sin bloquear */ }
+    }
+    // SB1: aplica los borrados de sm2_state que manda el servidor (problemas que
+    // se quedaron sin historial de run al borrar runs). LWW: solo se borra la
+    // fila local igual o anterior al borrado; una posterior (el problema se ha
+    // vuelto a estudiar en un run) se conserva. Devuelve el mayor deleted_at
+    // recibido para que doSync avance su cursor.
+    function applySm2Tombstones(deleted) {
+      let maxAt = null;
+      for (const t of (Array.isArray(deleted) ? deleted : [])) {
+        dbExec('DELETE FROM sm2_state WHERE source=? AND problem_id=? AND updated_at <= ?',
+          [t.source, String(t.problem_id), t.deleted_at]);
+        if (maxAt === null || t.deleted_at > maxAt) maxAt = t.deleted_at;
+      }
+      return maxAt;
     }
     // ── SV1: aviso de datos rancios ──
     // Origen (3-dic-2026): una tablet olvidada desde junio sincronizo y subio al
@@ -4168,7 +4183,7 @@
           signal: AbortSignal.timeout(8000)
         });
         if (sm2PullR.ok) {
-          const { sm2_state: pulled } = await sm2PullR.json();
+          const { sm2_state: pulled, sm2_deleted: sm2Deleted } = await sm2PullR.json();
           for (const r of pulled) {
             if (r.updated_at > sm2Cursor) sm2Cursor = r.updated_at;
             const existing = dbQueryOne(
@@ -4189,6 +4204,10 @@
               `, [r.source, r.problem_id, r.due_date, r.interval, r.easiness, r.repetitions, r.updated_at]);
             }
           }
+          // SB1: borrados ANTES del push, para no reenviar al servidor una fila
+          // que él ya ha borrado; el cursor avanza también con deleted_at.
+          const tombAt = applySm2Tombstones(sm2Deleted);
+          if (tombAt && tombAt > sm2Cursor) sm2Cursor = tombAt;
         }
         // Push: enviar estados modificados desde el último sync (>=: el
         // registro frontera se incluye para cubrir escrituras en el mismo
