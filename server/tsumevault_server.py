@@ -1105,6 +1105,27 @@ def _migrate_v7_ai_cache(con):
     con.execute("PRAGMA user_version = 7")  # AN3: sellar la version
     con.commit()
     log.info("[migrate] Migraciones completadas (schema_version=7).")
+    _migrate_v8_sm2_tombstones(con)  # SB1: encadenar v8
+
+
+def _migrate_v8_sm2_tombstones(con):
+    """SB1: schema v8 — tombstones de sm2_state. Al borrar runs, un problema
+    que se queda sin ningun attempt de run pierde su sm2_state (sale de
+    Review); el tombstone propaga ese borrado al resto de dispositivos via
+    /sync/sm2/pull y bloquea en /sync/sm2/push que una copia vieja lo
+    resucite (LWW: gana lo mas reciente, borrado o estado). Idempotente.
+    """
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS sm2_tombstones (
+            source      TEXT NOT NULL,
+            problem_id  TEXT NOT NULL,
+            deleted_at  TEXT NOT NULL,
+            PRIMARY KEY (source, problem_id))"""
+    )
+    con.execute("CREATE INDEX IF NOT EXISTS idx_sm2_tomb_deleted ON sm2_tombstones(deleted_at)")
+    con.execute("PRAGMA user_version = 8")  # SB1: sellar la version
+    con.commit()
+    log.info("[migrate] Migraciones completadas (schema_version=8).")
 
 
 def migrate_db():
@@ -1114,8 +1135,12 @@ def migrate_db():
         # CREATE ... IF NOT EXISTS y dedup re-ejecutable) quedan bajo la
         # version 1. Migraciones futuras: "if version < N: ...; sellar N".
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 7:
+        if version >= 8:
             log.info("[migrate] schema_version=%d — nada que migrar.", version)
+            return
+        if version >= 7:
+            # SB1: v7 ya aplicada — solo falta v8 (tombstones de sm2_state).
+            _migrate_v8_sm2_tombstones(con)
             return
         if version >= 6:
             # AN3: v6 ya aplicada — solo falta v7 (caché de análisis).
@@ -1229,22 +1254,6 @@ def migrate_db():
         """)
         con.execute(
             "CREATE INDEX IF NOT EXISTS idx_sm2_updated ON sm2_state(updated_at)"
-        )
-        # SB1: tombstones de sm2_state. Al borrar runs, un problema que se queda
-        # sin ningun attempt de run pierde su sm2_state (sale de Review); el
-        # tombstone propaga ese borrado al resto de dispositivos via
-        # /sync/sm2/pull y bloquea en /sync/sm2/push que una copia vieja lo
-        # resucite (LWW: gana lo mas reciente, borrado o estado).
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS sm2_tombstones (
-                source      TEXT NOT NULL,
-                problem_id  TEXT NOT NULL,
-                deleted_at  TEXT NOT NULL,
-                PRIMARY KEY (source, problem_id)
-            )
-        """)
-        con.execute(
-            "CREATE INDEX IF NOT EXISTS idx_sm2_tomb_deleted ON sm2_tombstones(deleted_at)"
         )
         con.commit()
         # T13: aplicar también v2 y sellar directamente en schema_version=2.

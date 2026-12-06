@@ -733,7 +733,7 @@ try:
     # J2: la migracion v4 (josekis) sellaba schema_version=4.
     # FC1: la migracion v5 (Focus) sellaba schema_version=5.
     # IA2: la migracion v6 (ai_games) sella ahora schema_version=6.
-    check("user_version sellado a 7 tras migrar DB legacy (AN3)", uv == 7, f"uv={uv}")
+    check("user_version sellado a 8 tras migrar DB legacy (SB1)", uv == 8, f"uv={uv}")
 
     # T11-D: query params no numericos → 400 (no 500)
     st, _, _ = req("/sync/pull?since_attempt_id=abc&since_run_id=0")
@@ -1092,7 +1092,7 @@ try:
     jt = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     n_tags = con.execute("SELECT COUNT(*) FROM tags").fetchone()[0]
     con.close()
-    check("J2: v3 -> v4 crea las tablas y sella 7 (FC1 v5, IA2 v6 y AN3 v7 encadenadas)", uv == 7 and {"joseki_sm2", "joseki_attempts"} <= jt, f"uv={uv} {sorted(jt)}")
+    check("J2: v3 -> v4 crea las tablas y sella 8 (FC1 v5, IA2 v6 y AN3 v7 y SB1 v8 encadenadas)", uv == 8 and {"joseki_sm2", "joseki_attempts"} <= jt, f"uv={uv} {sorted(jt)}")
     check("J2: la migración v4 no toca datos de v3 (tags intactos)", n_tags == 1, f"n_tags={n_tags}")
     st, body, _ = req("/sync/joseki_sm2/push", "POST", {"joseki_sm2": [{"card_id": "persist#B", "due_date": "2026-11-01",
                       "interval": 6, "easiness": 2.5, "repetitions": 1, "updated_at": "2026-10-16T10:00:00Z"}]})
@@ -1105,7 +1105,7 @@ try:
     uv = con.execute("PRAGMA user_version").fetchone()[0]
     n = con.execute("SELECT COUNT(*) FROM joseki_sm2 WHERE card_id='persist#B'").fetchone()[0]
     con.close()
-    check("J2: rearranque sobre v4 es idempotente (sella 7, conserva filas)", uv == 7 and n == 1, f"uv={uv} n={n}")
+    check("J2: rearranque sobre v4 es idempotente (sella 8, conserva filas)", uv == 8 and n == 1, f"uv={uv} n={n}")
 finally:
     stop(p)
 
@@ -1132,8 +1132,8 @@ try:
     n_att = con.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
     n_js = con.execute("SELECT COUNT(*) FROM joseki_sm2").fetchone()[0]
     con.close()
-    check("FC1: v4 -> v5 crea las tablas de Focus y la columna, y sella 7 (IA2 y AN3 encadenadas)",
-          uv == 7 and {"focus", "focus_chapters", "focus_sessions"} <= ft and "session_uuid" in acols,
+    check("FC1: v4 -> v5 crea las tablas de Focus y la columna, y sella 8 (IA2, AN3 y SB1 encadenadas)",
+          uv == 8 and {"focus", "focus_chapters", "focus_sessions"} <= ft and "session_uuid" in acols,
           f"uv={uv} {sorted(ft)} cols={acols}")
     check("FC1: la migración v5 no toca datos previos (attempts y josekis intactos)",
           n_att == n_att_before and n_js == 1, f"att={n_att}/{n_att_before} js={n_js}")
@@ -1148,7 +1148,7 @@ try:
     uv = con.execute("PRAGMA user_version").fetchone()[0]
     n = con.execute("SELECT COUNT(*) FROM focus WHERE uuid='persist-f'").fetchone()[0]
     con.close()
-    check("FC1: rearranque sobre v5 es idempotente (sella 7, conserva filas)", uv == 7 and n == 1, f"uv={uv} n={n}")
+    check("FC1: rearranque sobre v5 es idempotente (sella 8, conserva filas)", uv == 8 and n == 1, f"uv={uv} n={n}")
 finally:
     stop(p)
 
@@ -1168,7 +1168,7 @@ try:
     gt = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     n_focus = con.execute("SELECT COUNT(*) FROM focus").fetchone()[0]
     con.close()
-    check("IA2: v5 -> v6 crea ai_games y sella 7 (AN3 encadenada) sin tocar datos previos", uv == 7 and "ai_games" in gt and n_focus == 1,
+    check("IA2: v5 -> v6 crea ai_games y sella 8 (AN3 y SB1 encadenadas) sin tocar datos previos", uv == 8 and "ai_games" in gt and n_focus == 1,
           f"uv={uv} {sorted(gt)} focus={n_focus}")
     st, body, _ = req("/sync/ai_games/push", "POST", {"ai_games": [{"uuid": "persist-g", "played_at": "2026-11-13T18:00:00Z",
         "my_color": "B", "ai_level": "katago:max", "model": "b15c192", "handicap": 0, "rules": "chinese", "komi": 7.5,
@@ -1182,7 +1182,7 @@ try:
     uv = con.execute("PRAGMA user_version").fetchone()[0]
     n = con.execute("SELECT COUNT(*) FROM ai_games WHERE uuid='persist-g'").fetchone()[0]
     con.close()
-    check("IA2: rearranque sobre v6 es idempotente (sella 7, conserva filas)", uv == 7 and n == 1, f"uv={uv} n={n}")
+    check("IA2: rearranque sobre v6 es idempotente (sella 8, conserva filas)", uv == 8 and n == 1, f"uv={uv} n={n}")
 finally:
     stop(p)
 
@@ -1200,8 +1200,40 @@ try:
     tt = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     n_games2 = con.execute("SELECT COUNT(*) FROM ai_games").fetchone()[0]
     con.close()
-    check("AN3: v6 -> v7 crea ai_analysis_cache y sella 7 sin tocar las partidas", uv == 7 and "ai_analysis_cache" in tt and n_games2 == n_games == 1,
+    check("AN3: v6 -> v7 crea ai_analysis_cache y sella 8 (SB1 encadenada) sin tocar las partidas", uv == 8 and "ai_analysis_cache" in tt and n_games2 == n_games == 1,
           f"uv={uv} {sorted(tt)} {n_games} {n_games2}")
+finally:
+    stop(p)
+
+# ══ FASE H3: SB1 — migración v7 -> v8 (tombstones de sm2_state) ══
+# Caso real de producción (6-dic-2026): BD ya en v7; la tabla debe crearse por
+# la cadena de migraciones versionada, no solo en el camino legacy.
+con = sqlite3.connect(DB)
+con.execute("DROP TABLE IF EXISTS sm2_tombstones")
+con.execute("PRAGMA user_version = 7")
+con.commit()
+n_sm2 = con.execute("SELECT COUNT(*) FROM sm2_state").fetchone()[0]
+con.close()
+p = start_server({})
+try:
+    con = sqlite3.connect(DB)
+    uv = con.execute("PRAGMA user_version").fetchone()[0]
+    tt = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    n_sm2b = con.execute("SELECT COUNT(*) FROM sm2_state").fetchone()[0]
+    con.close()
+    check("SB1: v7 -> v8 crea sm2_tombstones y sella 8 sin tocar sm2_state",
+          uv == 8 and "sm2_tombstones" in tt and n_sm2b == n_sm2, f"uv={uv} {sorted(tt)} {n_sm2} {n_sm2b}")
+    st, body, _ = req("/sync/sm2/pull?since=1970-01-01T00:00:00Z")
+    check("SB1: tras migrar v7 -> v8, /sync/sm2/pull responde 200 con sm2_deleted",
+          st == 200 and body.get("sm2_deleted") == [], f"st={st} {body.get('sm2_deleted')}")
+finally:
+    stop(p)
+p = start_server({})
+try:
+    con = sqlite3.connect(DB)
+    uv = con.execute("PRAGMA user_version").fetchone()[0]
+    con.close()
+    check("SB1: rearranque sobre v8 es idempotente", uv == 8, f"uv={uv}")
 finally:
     stop(p)
 
@@ -1467,7 +1499,7 @@ try:
     st, body, _ = req("/server/status")
     ai = body.get("ai", {})
     check("ST1: /server/status responde con versión de BD, disco, memoria, caché y motor",
-          st == 200 and body.get("ok") is True and body.get("schema_version") == 7 and body.get("uptime_s", -1) >= 0
+          st == 200 and body.get("ok") is True and body.get("schema_version") == 8 and body.get("uptime_s", -1) >= 0
           and body.get("disk", {}).get("free", 0) > 0 and "rows" in body.get("cache", {}) and ai.get("available") is True
           and ai.get("worker", {}).get("enabled") is True, f"st={st} {body}")
     GJ = {"rules": "japanese", "komi": 5.5, "handicap_stones": [], "moves": [["B", "R16"], ["W", "C4"], ["B", "pass"]]}
