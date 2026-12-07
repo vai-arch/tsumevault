@@ -251,6 +251,65 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
         `${g('2026-10-21')} ${g('2026-10-23')} ${g('2026-10-24')}`);
     }
     check('FC16: un Focus sin capítulos En trabajo → mapa vacío', ctx.localFocusLevels(G, [], 90).size === 0);
+    {
+      const chK = ctx.localFocusChapters(K), info = ctx.localFocusLevelInfo(K, chK, 90, '2026-10-11'), lv11 = ctx.localFocusLevels(K, chK, 90, '2026-10-11');
+      check('FC18: localFocusLevels = el nivel de localFocusLevelInfo (mismo recorrido)',
+        info.size === lv11.size && info.size > 0 && [...lv11].every(([cid, l]) => info.get(cid).level === l), J([...info]));
+    }
+  }
+
+  // ── FC18: atasco (sesiones sin llegar a ⭐) y días En trabajo ──
+  {
+    run(`
+      dbExec("INSERT INTO collections (source,set_id,name,folder) VALUES ('th',10,'Col T','t')", []);
+      dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name) VALUES (10,'th',10,1,0,'Diez')", []);
+      dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path) VALUES ('th','e1',10,10,1,'x')", []);
+    `);
+    const M = ctx.localFocusCreate('Atascos').uuid;
+    ctx.localFocusAddChapter(M, 10);
+    run(`dbExec("UPDATE focus_chapters SET updated_at='2026-11-01T00:00:00Z' WHERE focus_uuid=? AND chapter_id=10", ['${M}'])`);
+    let k = 0;
+    const ses = (day, r, hour = 10) => {
+      const u = 'st-' + (++k), t = `2026-11-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00Z`;
+      run(`dbExec("INSERT INTO focus_sessions (uuid,focus_uuid,started_at,ended_at,completed,updated_at,synced) VALUES (?,?,?,?,1,?,0)", ['${u}','${M}','${t}','${t}','${t}'])`);
+      run(`localInsertAttempt('th', 'e1', null, '${r}', 100, '${u}')`);
+    };
+    const inf = (day) => { const i = ctx.localFocusLevelInfo(M, ctx.localFocusChapters(M), 90, `2026-11-${String(day).padStart(2, '0')}`).get(10); return i ? `${i.level}/${i.stuck}` : 'none'; };
+    check('FC18: sin sesiones → nivel 0, 0 sesiones sin ⭐', inf(1) === '0/0', inf(1));
+    ses(2, 'wrong'); ses(3, 'wrong'); ses(4, 'wrong');
+    check('FC18: cada día con sesión (mala) suma 1', inf(4) === '0/3', inf(4));
+    check('FC18: un día sin sesión no suma (baja el nivel, no el contador)', inf(6) === '0/3', inf(6));
+    ses(6, 'correct'); ses(7, 'correct');
+    check('FC18: días buenos sin llegar a ⭐ también suman', inf(7) === '2/5', inf(7));
+    ses(8, 'correct');
+    check('FC18: llegar a ⭐ (nivel 3) pone la cuenta a 0', inf(8) === '3/0', inf(8));
+    ses(9, 'correct');
+    check('FC18: seguir en ⭐ no suma', inf(9) === '3/0', inf(9));
+    ses(10, 'wrong', 8); ses(10, 'correct', 20);
+    check('FC18: caer de ⭐ empieza a contar; solo la primera sesión del día cuenta', inf(10) === '0/1', inf(10));
+    ses(11, 'wrong'); ses(11, 'wrong', 21); ses(12, 'wrong');
+    check('FC18: varias sesiones el mismo día cuentan 1', inf(12) === '0/3', inf(12));
+    // focusIsStuck usa el umbral global FOCUS_STUCK (⚙, por defecto 10)
+    run('var FOCUS_STUCK = 3');
+    const stuckNow = ctx.focusIsStuck(ctx.localFocusLevelInfo(M, ctx.localFocusChapters(M), 90, '2026-11-12').get(10));
+    run('FOCUS_STUCK = 4');
+    const notYet = ctx.focusIsStuck(ctx.localFocusLevelInfo(M, ctx.localFocusChapters(M), 90, '2026-11-12').get(10));
+    check('FC18: atascado cuando la cuenta llega al umbral (≥), no antes', stuckNow === true && notYet === false, `${stuckNow} ${notYet}`);
+    run('FOCUS_STUCK = 1');
+    check('FC18: con nivel 3 nunca está atascado; sin info tampoco',
+      ctx.focusIsStuck({ level: 3, stuck: 50 }) === false && ctx.focusIsStuck(undefined) === false && ctx.focusIsStuck({ level: 2, stuck: 1 }) === true);
+    run('FOCUS_STUCK = 10');
+    // devolver a En trabajo reinicia (since nuevo)
+    ctx.localFocusSetPromoted(M, 10, true); ctx.localFocusSetPromoted(M, 10, false);
+    {
+      const i = ctx.localFocusLevelInfo(M, ctx.localFocusChapters(M), 90).get(10);
+      check('FC18: devuelto a En trabajo la cuenta empieza de 0', i && i.stuck === 0 && i.level === 0, J(i));
+    }
+    check('FC18: días En trabajo (naturales, locales)', ctx.focusDaysSince('2026-11-01T10:00:00Z', '2026-11-24') === 23
+      && ctx.focusDaysSince('2026-11-01T10:00:00Z', '2026-11-01') === 0 && ctx.focusDaysSince(null) === null,
+      `${ctx.focusDaysSince('2026-11-01T10:00:00Z', '2026-11-24')}`);
+    check('FC18: cruzando el cambio de hora (oct → nov) sigue contando días enteros',
+      ctx.focusDaysSince('2026-10-20T10:00:00Z', '2026-11-03') === 14, `${ctx.focusDaysSince('2026-10-20T10:00:00Z', '2026-11-03')}`);
   }
 
   console.log('\n' + (fails.length === 0 ? 'TODO OK' : `FALLOS: ${fails.length}`));
