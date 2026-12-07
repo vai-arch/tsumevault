@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SB1 — limpieza unica de sm2_state "sin ningun attempt de run" (check 13n del audit).
+"""SB1/SB2 — limpieza de sm2_state "sin ningun attempt de run de estudio" (check 13n del audit).
 
 Contexto: hasta SB1, al borrar un run, un problema que se quedaba sin ningun
 attempt de run conservaba su sm2_state (criterio original de T19) y seguia
@@ -7,9 +7,12 @@ apareciendo en Review. Desde SB1 el servidor borra esa fila y deja un
 tombstone en sm2_tombstones, que propaga el borrado a todos los dispositivos.
 Este script aplica lo mismo a las filas heredadas de antes de SB1.
 
-Criterio: fila de sm2_state cuyo (source, problem_id) no tiene ningun attempt
-con run_id IS NOT NULL (comparando problem_id como TEXT, igual que el audit).
-Los attempts NO se tocan (siguen contando como Free) ni los problemas.
+Criterio (SB2): fila de sm2_state cuyo (source, problem_id) no tiene ningun
+attempt en un run de ESTUDIO (cualquier tipo salvo 'review'), comparando
+problem_id como TEXT, igual que el audit. Incluye los que no tienen ningun
+attempt de run (SB1) y los que solo tienen attempts de sesiones de Review.
+No se toca nada mas: ni attempts, ni runs (las sesiones de Review se
+conservan con sus attempts), ni problemas.
 
 Uso:
     python3 purge_orphan_sm2.py [ruta_db]            -> solo lista (no escribe)
@@ -30,13 +33,30 @@ _SRV = os.path.join(os.path.dirname(SCRIPT_DIR), "server")
 SERVER_DIR = _SRV if os.path.isdir(_SRV) else SCRIPT_DIR
 DEFAULT_DB_PATH = os.path.join(SERVER_DIR, "tsumeVault.db")
 
+# SB2: mismo SQL que STUDY_ATTEMPT_SQL en server/tsumevault_server.py.
+# Attempt en un run de estudio (cualquier tipo salvo 'review'); un run_id que
+# apunta a un run inexistente cuenta como estudio (ante la duda, no se borra).
+STUDY_ATTEMPT_SQL = """
+    SELECT a.source, a.problem_id FROM attempts a
+    LEFT JOIN runs r ON r.id = a.run_id
+    WHERE a.run_id IS NOT NULL AND (r.id IS NULL OR r.type <> 'review')"""
+
 
 def find_orphans(con):
-    with_hist = {(r[0], str(r[1]).strip()) for r in con.execute(
-        "SELECT DISTINCT source, problem_id FROM attempts WHERE run_id IS NOT NULL")}
-    return [r for r in con.execute(
-        "SELECT source, problem_id, due_date, repetitions, updated_at FROM sm2_state ORDER BY source, problem_id")
-        if (r[0], str(r[1]).strip()) not in with_hist]
+    """Filas de sm2_state sin attempt de run de estudio. Cada una lleva al
+    final el numero de attempts de Review que tiene (0 = sin ningun run)."""
+    study = {(r[0], str(r[1]).strip()) for r in con.execute(STUDY_ATTEMPT_SQL)}
+    n_run = {}
+    for r in con.execute("SELECT source, problem_id FROM attempts WHERE run_id IS NOT NULL"):
+        k = (r[0], str(r[1]).strip())
+        n_run[k] = n_run.get(k, 0) + 1
+    out = []
+    for r in con.execute(
+            "SELECT source, problem_id, due_date, repetitions, updated_at FROM sm2_state ORDER BY source, problem_id"):
+        k = (r[0], str(r[1]).strip())
+        if k not in study:
+            out.append(tuple(r) + (n_run.get(k, 0),))
+    return out
 
 
 def main():
@@ -58,10 +78,11 @@ def main():
     orphans = find_orphans(con)
     by_src = {}
     for o in orphans:
-        by_src[o[0]] = by_src.get(o[0], 0) + 1
-    print(f"sm2_state sin ningun attempt de run: {len(orphans)}")
-    for src, n in sorted(by_src.items()):
-        print(f"  {src}: {n}")
+        d = by_src.setdefault(o[0], [0, 0])
+        d[0 if o[-1] else 1] += 1
+    print(f"sm2_state sin ningun attempt de run de estudio: {len(orphans)}")
+    for src, (solo_review, sin_run) in sorted(by_src.items()):
+        print(f"  {src}: {solo_review + sin_run}  (solo Review: {solo_review}, sin ningun run: {sin_run})")
     if not orphans or not apply:
         con.close()
         return

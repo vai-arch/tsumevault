@@ -262,6 +262,29 @@ def _delete_sm2_with_tombstone(con, source, problem_id, deleted_at):
     return cur.rowcount
 
 
+# SB2: criterio unico de "sigue en SM-2". Un problema solo conserva su
+# sm2_state si le queda al menos un attempt en un run de ESTUDIO (cualquier
+# tipo que no sea 'review': chapter, collection, virtual...). Las sesiones de
+# Review mantienen y ajustan el calendario (cuentan en el replay), pero por si
+# solas no lo sostienen. Un attempt cuyo run_id apunta a un run inexistente
+# (huerfano, check 1 del audit) cuenta como estudio: ante la duda, no se borra.
+# Mismo SQL en tools/purge_orphan_sm2.py y tools/recalc_sm2.py.
+STUDY_ATTEMPT_SQL = """
+    SELECT a.source, a.problem_id FROM attempts a
+    LEFT JOIN runs r ON r.id = a.run_id
+    WHERE a.run_id IS NOT NULL AND (r.id IS NULL OR r.type <> 'review')"""
+
+
+def _has_study_run_attempt(con, source, problem_id):
+    """SB2: True si (source, problem_id) tiene algun attempt en un run de
+    estudio (ver STUDY_ATTEMPT_SQL). problem_id se compara tal cual llega de
+    attempts (mismo valor que usa el replay)."""
+    return con.execute(
+        STUDY_ATTEMPT_SQL + " AND a.source=? AND a.problem_id=? LIMIT 1",
+        (source, problem_id),
+    ).fetchone() is not None
+
+
 def _recalc_sm2_for_pairs(con, pairs):
     """T19: recalcula sm2_state para cada (source, problem_id) en `pairs`,
     reproduciendo _replay_sm2 sobre el historial COMPLETO que queda
@@ -277,6 +300,11 @@ def _recalc_sm2_for_pairs(con, pairs):
     dispositivos. Antes se dejaba intacta y quedaba como "sm2_state sin
     ningun attempt de run" (check 13n del audit).
 
+    SB2 (dic. 2026): el borrado se aplica tambien si solo le quedan attempts
+    de sesiones de Review (ningun run de estudio): ver STUDY_ATTEMPT_SQL. Si
+    queda algun run de estudio, el replay sigue usando TODO el historial de
+    run, Review incluido (sin cambios).
+
     Filtro anti-churn (igual que recalc_sm2.py): due_date solo se re-sortea
     si repetitions/interval/easiness cambian de verdad respecto al valor ya
     guardado; si no, se deja la fila tal cual (evita barajar fechas de
@@ -291,8 +319,8 @@ def _recalc_sm2_for_pairs(con, pairs):
                ORDER BY created_at ASC, id ASC""",
             (source, problem_id),
         ).fetchall()
-        if not rows:
-            _delete_sm2_with_tombstone(con, source, problem_id, now)  # SB1
+        if not rows or not _has_study_run_attempt(con, source, problem_id):
+            _delete_sm2_with_tombstone(con, source, problem_id, now)  # SB1 / SB2
             continue
 
         results = [r["result"] for r in rows]
@@ -697,6 +725,9 @@ def run_audit(con, limit=20, skip_integrity=False):
         attempts_by_key.setdefault((r["source"], str(r["problem_id"])), []).append(
             {"created_at": r["created_at"], "result": r["result"], "run_id": r["run_id"]}
         )
+    # SB2: claves con algun attempt en un run de estudio (no Review)
+    study_keys = {(r["source"], str(r["problem_id"]).strip())
+                  for r in con.execute(STUDY_ATTEMPT_SQL)}
     sm2_rows = q("SELECT source, problem_id, due_date, interval, easiness, repetitions, updated_at FROM sm2_state")
     sm2_keys = {(s["source"], str(s["problem_id"]).strip()) for s in sm2_rows}
     prep_ms = _ms(t_prep)
@@ -711,11 +742,11 @@ def run_audit(con, limit=20, skip_integrity=False):
     ):
         key = (r["source"], str(r["problem_id"]))
         hist = attempts_by_key.get(key)
-        if hist and key not in sm2_keys:
+        if hist and key in study_keys and key not in sm2_keys:  # SB2: solo Review -> sin sm2 es correcto
             faltan.append({"source": r["source"], "problem_id": r["problem_id"],
                            "run_attempts": len(hist), "last_attempt": hist[-1]})
-    add(10, "SM2", "problema activo con attempts de run y SIN sm2_state", faltan, "WARNING",
-        note="POST /db/attempt no toca sm2_state (llega por sync del cliente): puede ser ventana de sync. Se usan attempts de RUN (Free no crea sm2)", t=t)
+    add(10, "SM2", "problema activo con attempts de run de estudio y SIN sm2_state", faltan, "WARNING",
+        note="POST /db/attempt no toca sm2_state (llega por sync del cliente): puede ser ventana de sync. Se usan attempts de RUN (Free no crea sm2); SB2: un problema con solo attempts de Review no debe tener sm2", t=t)
 
     t = time.perf_counter()
     rows = q("""SELECT source, problem_id, COUNT(*) AS n FROM sm2_state
@@ -785,9 +816,9 @@ def run_audit(con, limit=20, skip_integrity=False):
         stored = {"repetitions": s["repetitions"], "interval": s["interval"],
                   "easiness": s["easiness"], "due_date": s["due_date"],
                   "updated_at": s["updated_at"]}
-        if not hist:
+        if not hist or key not in study_keys:  # SB2: sin run de estudio (solo Review o nada)
             info_sin_hist.append({"source": s["source"], "problem_id": s["problem_id"],
-                                  "stored": stored})
+                                  "stored": stored, "review_attempts": len(hist or [])})
             continue
         results = [h["result"] for h in hist]
         rng = random.Random(0)  # el jitter solo afecta a due_date, que no se compara
@@ -828,8 +859,8 @@ def run_audit(con, limit=20, skip_integrity=False):
         note="hay attempts con el mismo created_at y distinto result: el orden por id de servidor puede diferir del orden local real")
     add("13i", "REPETITIONS", "interval/easiness ≠ reconstrucción (repetitions coincide)", warn_ie, "WARNING",
         note="tolerancias 0.01/0.001 (las de _recalc_sm2_for_pairs); legado pre-T16 posible si recalc_sm2 no visitó la fila")
-    add("13n", "REPETITIONS", "sm2_state sin ningún attempt de run", info_sin_hist, "INFO",
-        note="desde SB1 el borrado de runs elimina estas filas (con tombstone); lo que quede es herencia anterior: limpiar con tools/purge_orphan_sm2.py")
+    add("13n", "REPETITIONS", "sm2_state sin ningún attempt de run de estudio (solo Review o nada)", info_sin_hist, "INFO",
+        note="desde SB1/SB2 el borrado de runs elimina estas filas (con tombstone); lo que quede es herencia anterior: limpiar con tools/purge_orphan_sm2.py")
     add("14a", "REPETITIONS", "último attempt = wrong con repetitions > 0", diag_wrong_pos, "WARNING",
         note="diagnóstico del spec; si el check 13 coincide, no debería aparecer")
     add("14b", "REPETITIONS", "último attempt = correct con repetitions = 0", diag_correct_cero, "INFO",

@@ -42,6 +42,14 @@ from collections import defaultdict
 
 from sm2_replay import replay_sm2
 
+# SB2: mismo SQL que STUDY_ATTEMPT_SQL en server/tsumevault_server.py.
+# Attempt en un run de estudio (cualquier tipo salvo 'review'); un run_id que
+# apunta a un run inexistente cuenta como estudio (ante la duda, no se borra).
+STUDY_ATTEMPT_SQL = """
+    SELECT a.source, a.problem_id FROM attempts a
+    LEFT JOIN runs r ON r.id = a.run_id
+    WHERE a.run_id IS NOT NULL AND (r.id IS NULL OR r.type <> 'review')"""
+
 
 def local_date_str(d):
     return d.strftime('%Y-%m-%d')
@@ -124,6 +132,16 @@ def main():
         last_attempt_date[key] = r['created_at'][:10]
 
     print(f"Problemas con historial de Runs/Review: {len(by_problem)}")
+
+    # SB2: solo se recalculan (o crean) filas de problemas con algun attempt en
+    # un run de ESTUDIO. Los que solo tienen sesiones de Review no deben tener
+    # sm2_state: recrearlos aqui los devolveria a Review con un updated_at
+    # posterior a su tombstone (y se propagaria a todos los dispositivos).
+    study = {(r[0], str(r[1]).strip()) for r in con.execute(STUDY_ATTEMPT_SQL)}
+    solo_review = [k for k in by_problem if (k[0], str(k[1]).strip()) not in study]
+    for k in solo_review:
+        del by_problem[k]
+    print(f"Omitidos por tener solo attempts de Review (SB2): {len(solo_review)}")
 
     now_iso = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 

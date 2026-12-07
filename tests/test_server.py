@@ -273,11 +273,88 @@ try:
           row is not None and row["due_date"] == "2099-01-01", f"row={dict(row) if row else None}")
     con.close()
 
+    # ── SB2: solo los runs de ESTUDIO (tipo <> 'review') sostienen sm2_state ──
+    def _sb2_seed(sql_list):
+        c = sqlite3.connect(DB)
+        for q_ in sql_list: c.execute(q_)
+        c.commit(); c.close()
+    def _sb2_run(rid, typ, day):
+        return f"INSERT INTO runs (id,source,type,status,total,done,started_at,uuid) VALUES ({rid},'tsumego_hero','{typ}','closed',1,1,'2026-08-{day:02d}T10:00:00Z','run-sb2-{rid}')"
+    def _sb2_att(aid, pid, rid, res, day):
+        r_ = 'NULL' if rid is None else rid
+        return f"INSERT INTO attempts (id,source,problem_id,run_id,result,time_ms,created_at,uuid) VALUES ({aid},'tsumego_hero','{pid}',{r_},'{res}',900,'2026-08-{day:02d}T10:00:00Z','att-sb2-{aid}')"
+    def _sb2_sm2(pid):
+        return f"INSERT INTO sm2_state (source,problem_id,due_date,interval,easiness,repetitions,updated_at) VALUES ('tsumego_hero','{pid}','2026-08-20',6,2.5,1,'2026-08-10T10:00:01Z')"
+    def _sb2_state(pid):
+        c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
+        row = c.execute("SELECT * FROM sm2_state WHERE source='tsumego_hero' AND problem_id=?", (pid,)).fetchone()
+        tomb = c.execute("SELECT * FROM sm2_tombstones WHERE source='tsumego_hero' AND problem_id=?", (pid,)).fetchone()
+        c.close()
+        return (dict(row) if row else None), (dict(tomb) if tomb else None)
+
+    # D: estudio (correct) + Review (wrong); se borra el run de ESTUDIO ->
+    # solo quedan attempts de Review -> sale de SM-2 (borrado + tombstone);
+    # la sesion de Review y su attempt NO se tocan.
+    _sb2_seed([_sb2_run(640, 'chapter', 1), _sb2_run(641, 'review', 2),
+               _sb2_att(640, 'sb2pD', 640, 'correct', 1), _sb2_att(641, 'sb2pD', 641, 'wrong', 2), _sb2_sm2('sb2pD')])
+    st, _, _ = req("/db/runs/delete", "POST", {"uuids": ["run-sb2-640"]})
+    row, tomb = _sb2_state('sb2pD')
+    c = sqlite3.connect(DB)
+    rev_att = c.execute("SELECT run_id FROM attempts WHERE uuid='att-sb2-641'").fetchone()
+    rev_run = c.execute("SELECT COUNT(*) FROM runs WHERE id=641").fetchone()[0]
+    c.close()
+    check("SB2: borrar el run de estudio con solo Review restante -> sm2_state borrado con tombstone",
+          st == 200 and row is None and tomb is not None, f"st={st} row={row} tomb={tomb}")
+    check("SB2: ... la sesion de Review y su attempt se conservan", rev_att == (641,) and rev_run == 1, f"{rev_att} {rev_run}")
+
+    # E: estudio (correct) + Review (correct) + Review (wrong); se borra la
+    # Review del fallo -> queda run de estudio -> se RECALCULA con TODO el
+    # historial restante (estudio + Review): racha 2, sin tombstone.
+    _sb2_seed([_sb2_run(650, 'chapter', 1), _sb2_run(651, 'review', 2), _sb2_run(652, 'review', 3),
+               _sb2_att(650, 'sb2pE', 650, 'correct', 1), _sb2_att(651, 'sb2pE', 651, 'correct', 2),
+               _sb2_att(652, 'sb2pE', 652, 'wrong', 3), _sb2_sm2('sb2pE')])
+    st, _, _ = req("/db/runs/delete", "POST", {"uuids": ["run-sb2-652"]})
+    row, tomb = _sb2_state('sb2pE')
+    check("SB2: borrar una Review con run de estudio restante -> se recalcula con estudio + Review (racha 2)",
+          st == 200 and row is not None and row["repetitions"] == 2 and tomb is None, f"st={st} row={row} tomb={tomb}")
+
+    # F: solo sesiones de Review (dos); se borra una -> sigue sin estudio -> fuera
+    _sb2_seed([_sb2_run(660, 'review', 1), _sb2_run(661, 'review', 2),
+               _sb2_att(660, 'sb2pF', 660, 'correct', 1), _sb2_att(661, 'sb2pF', 661, 'correct', 2), _sb2_sm2('sb2pF')])
+    st, _, _ = req("/db/runs/delete", "POST", {"uuids": ["run-sb2-661"]})
+    row, tomb = _sb2_state('sb2pF')
+    check("SB2: solo Review y se borra una de ellas -> sm2_state borrado con tombstone",
+          st == 200 and row is None and tomb is not None, f"st={st} row={row} tomb={tomb}")
+
+    # G: attempt con run_id HUERFANO (run inexistente) + Review; se borra la
+    # Review -> el huerfano cuenta como estudio (ante la duda, no se borra).
+    _sb2_seed([_sb2_run(671, 'review', 2),
+               _sb2_att(670, 'sb2pG', 99670, 'correct', 1), _sb2_att(671, 'sb2pG', 671, 'wrong', 2), _sb2_sm2('sb2pG')])
+    st, _, _ = req("/db/runs/delete", "POST", {"uuids": ["run-sb2-671"]})
+    row, tomb = _sb2_state('sb2pG')
+    check("SB2: attempt de run huerfano cuenta como estudio -> se conserva (recalculado, racha 1)",
+          st == 200 and row is not None and row["repetitions"] == 1 and tomb is None, f"st={st} row={row} tomb={tomb}")
+
+    # H: run de COLECCION y VIRTUAL tambien son estudio; se borra la Review -> se conserva
+    _sb2_seed([_sb2_run(680, 'collection', 1), _sb2_run(681, 'review', 2), _sb2_run(682, 'virtual', 1), _sb2_run(683, 'review', 2),
+               _sb2_att(680, 'sb2pH', 680, 'correct', 1), _sb2_att(681, 'sb2pH', 681, 'wrong', 2), _sb2_sm2('sb2pH'),
+               _sb2_att(682, 'sb2pI', 682, 'correct', 1), _sb2_att(683, 'sb2pI', 683, 'wrong', 2), _sb2_sm2('sb2pI')])
+    st, _, _ = req("/db/runs/delete", "POST", {"uuids": ["run-sb2-681", "run-sb2-683"]})
+    rowH, tombH = _sb2_state('sb2pH')
+    rowI, tombI = _sb2_state('sb2pI')
+    check("SB2: run de coleccion cuenta como estudio -> se conserva",
+          st == 200 and rowH is not None and rowH["repetitions"] == 1 and tombH is None, f"st={st} row={rowH} tomb={tombH}")
+    check("SB2: run virtual cuenta como estudio -> se conserva",
+          rowI is not None and rowI["repetitions"] == 1 and tombI is None, f"row={rowI} tomb={tombI}")
+
     # T19: limpieza -- estas filas de sm2_state no deben contaminar tests
     # posteriores que cuentan filas por fecha (p.ej. "sm2 pull incluye
     # registro frontera").
     con = sqlite3.connect(DB)
     con.execute("DELETE FROM sm2_state WHERE problem_id IN ('t19p1','t19p2','t19p3')")
+    con.execute("DELETE FROM sm2_state WHERE problem_id LIKE 'sb2p%'")
+    con.execute("DELETE FROM attempts WHERE uuid LIKE 'att-sb2-%'")
+    con.execute("DELETE FROM runs WHERE uuid LIKE 'run-sb2-%'")
     con.execute("DELETE FROM sm2_tombstones")
     con.commit(); con.close()
 
@@ -953,6 +1030,22 @@ con.executescript("""
     INSERT INTO sm2_tombstones (source,problem_id,deleted_at) VALUES ('aud_src','9104','2026-01-05T10:00:00Z');
     INSERT INTO sm2_state (source,problem_id,due_date,interval,easiness,repetitions,updated_at)
         VALUES ('aud_src','9104','2026-01-10',6,2.5,1,'2026-01-06T10:00:00Z');
+    -- SB2: sesion de Review coherente con dos problemas activos que SOLO tienen
+    -- attempts de Review: 9105 con sm2_state (-> 13n) y 9106 sin sm2_state
+    -- (correcto desde SB2 -> NO debe salir en el check 10)
+    INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path,hidden) VALUES
+        ('aud_src',9105,9001,9001,5,'p',0),
+        ('aud_src',9106,9001,9001,6,'p',0);
+    INSERT INTO runs (id,source,type,status,total,done,started_at,closed_at,uuid)
+        VALUES (9005,'aud_src','review','closed',2,2,'2026-01-06T10:00:00Z','2026-01-06T11:00:00Z','aud-run-9005');
+    INSERT INTO run_items (run_id,source,problem_id,order_in_run,result) VALUES
+        (9005,'aud_src',9105,1,'correct'),
+        (9005,'aud_src',9106,2,'correct');
+    INSERT INTO attempts (source,problem_id,run_id,result,created_at,uuid) VALUES
+        ('aud_src',9105,9005,'correct','2026-01-06T10:01:00Z','aud-a6'),
+        ('aud_src',9106,9005,'correct','2026-01-06T10:02:00Z','aud-a7');
+    INSERT INTO sm2_state (source,problem_id,due_date,interval,easiness,repetitions,updated_at)
+        VALUES ('aud_src','9105','2026-01-12',6,2.5,1,'2026-01-06T10:01:00Z');
     -- J2: josekis — una cadena coherente (NO debe aparecer) + 3 anomalias
     INSERT INTO joseki_sm2 (card_id,due_date,interval,easiness,repetitions,updated_at)
         VALUES ('aud#ok#B','2026-01-10',6,2.5,1,'2026-01-04T10:00:00Z');
@@ -993,6 +1086,14 @@ try:
     check("SB1 audit detecta sm2_state no posterior a su tombstone (11t=ERROR) y no la posterior",
           _sev("11t") == "ERROR" and _cnt("11t") == 1 and ex11t and str(ex11t[0].get("problem_id")) == "9102",
           f"{found.get('11t')}")
+    ex13n = {(e.get("source"), str(e.get("problem_id"))): e for e in found.get("13n", {}).get("examples", [])}
+    check("SB2 audit: sm2_state con solo attempts de Review sale en 13n (INFO)",
+          _sev("13n") == "INFO" and ("aud_src", "9105") in ex13n and ex13n[("aud_src", "9105")].get("review_attempts") == 1,
+          f"{found.get('13n')}")
+    check("SB2 audit anti-vacuo: 9101 (con run de estudio) NO sale en 13n", ("aud_src", "9101") not in ex13n, f"{list(ex13n)}")
+    ex10 = {(e.get("source"), str(e.get("problem_id"))) for e in found.get("10", {}).get("examples", [])}
+    check("SB2 audit: problema con solo Review y sin sm2_state NO sale en el check 10",
+          ("aud_src", "9106") not in ex10, f"{found.get('10')}")
     check("T20 detecta sm2 sin problem (11=WARNING)", _sev("11") == "WARNING" and _cnt("11") >= 1, f"{found.get('11')}")
     check("T20 interval>=90 listado como investigación (15=INFO)", _sev("15") == "INFO" and _cnt("15") >= 1, f"{found.get('15')}")
     check("T20 ok=false y summary cuenta errores", body.get("ok") is False and body["summary"]["errors"] >= 5, f"{body.get('summary')}")
@@ -1824,14 +1925,23 @@ _PDB = os.path.join(TESTDIR, "purge.db")
 if os.path.exists(_PDB): os.remove(_PDB)
 _c = sqlite3.connect(_PDB)
 _c.executescript("""
+    CREATE TABLE runs (id INTEGER PRIMARY KEY, source TEXT, type TEXT);
     CREATE TABLE attempts (id INTEGER PRIMARY KEY, source TEXT, problem_id INTEGER, run_id INTEGER, result TEXT, created_at TEXT);
     CREATE TABLE sm2_state (source TEXT, problem_id TEXT, due_date TEXT, interval REAL, easiness REAL, repetitions INTEGER, updated_at TEXT, PRIMARY KEY (source, problem_id));
-    INSERT INTO attempts VALUES (1,'gp',501,10,'correct','2026-01-01T00:00:00Z');   -- 501: con historial de run
+    INSERT INTO runs VALUES (10,'gp','chapter'), (11,'gp','review'), (12,'gp','collection');
+    INSERT INTO attempts VALUES (1,'gp',501,10,'correct','2026-01-01T00:00:00Z');   -- 501: con run de estudio
     INSERT INTO attempts VALUES (2,'gp',502,NULL,'correct','2026-01-01T00:00:00Z'); -- 502: solo Free
     INSERT INTO attempts VALUES (3,'mf','txt_1',NULL,'wrong','2026-01-01T00:00:00Z');
+    INSERT INTO attempts VALUES (4,'gp',504,11,'correct','2026-01-01T00:00:00Z');   -- 504: solo Review (SB2)
+    INSERT INTO attempts VALUES (5,'gp',505,11,'correct','2026-01-01T00:00:00Z');   -- 505: Review + coleccion
+    INSERT INTO attempts VALUES (6,'gp',505,12,'correct','2026-01-01T00:00:00Z');
+    INSERT INTO attempts VALUES (7,'gp',506,77,'correct','2026-01-01T00:00:00Z');   -- 506: run huerfano -> estudio
     INSERT INTO sm2_state VALUES ('gp','501','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
     INSERT INTO sm2_state VALUES ('gp','502','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
     INSERT INTO sm2_state VALUES ('gp','503','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
+    INSERT INTO sm2_state VALUES ('gp','504','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
+    INSERT INTO sm2_state VALUES ('gp','505','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
+    INSERT INTO sm2_state VALUES ('gp','506','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
     INSERT INTO sm2_state VALUES ('mf','txt_1','2026-02-01',6,2.5,1,'2026-01-01T00:00:00Z');
 """)
 _c.commit(); _c.close()
@@ -1848,19 +1958,46 @@ _c = sqlite3.connect(_PDB)
 n_sm2 = _c.execute("SELECT COUNT(*) FROM sm2_state").fetchone()[0]
 n_tomb = _c.execute("SELECT COUNT(*) FROM sm2_tombstones").fetchone()[0]
 _c.close()
-check("SB1 purge: sin --apply solo lista (3 huerfanos) y no escribe",
-      rc == 0 and "sin ningun attempt de run: 3" in out and n_sm2 == 4 and n_tomb == 0, f"rc={rc} sm2={n_sm2} tomb={n_tomb} {out}")
+check("SB1/SB2 purge: sin --apply solo lista (4: 3 sin run + 1 solo Review) y no escribe",
+      rc == 0 and "sin ningun attempt de run de estudio: 4" in out and "gp: 3  (solo Review: 1, sin ningun run: 2)" in out
+      and n_sm2 == 7 and n_tomb == 0, f"rc={rc} sm2={n_sm2} tomb={n_tomb} {out}")
 rc, out = _purge("--apply")
 _c = sqlite3.connect(_PDB)
 left = sorted(tuple(r) for r in _c.execute("SELECT source, problem_id FROM sm2_state"))
 tombs = sorted(tuple(r) for r in _c.execute("SELECT source, problem_id FROM sm2_tombstones"))
 n_att = _c.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
 _c.close()
-check("SB1 purge --apply: solo queda el problema con historial de run", left == [("gp", "501")], f"{left} {out}")
-check("SB1 purge --apply: tombstone por cada borrado", tombs == [("gp", "502"), ("gp", "503"), ("mf", "txt_1")], f"{tombs}")
-check("SB1 purge --apply: attempts intactos", n_att == 3, f"{n_att}")
+check("SB1/SB2 purge --apply: quedan solo los que tienen run de estudio (capitulo, coleccion, huerfano)",
+      left == [("gp", "501"), ("gp", "505"), ("gp", "506")], f"{left} {out}")
+check("SB1/SB2 purge --apply: tombstone por cada borrado (incluido el de solo Review)",
+      tombs == [("gp", "502"), ("gp", "503"), ("gp", "504"), ("mf", "txt_1")], f"{tombs}")
+check("SB1 purge --apply: attempts intactos", n_att == 7, f"{n_att}")
 rc, out = _purge("--apply")
-check("SB1 purge: segunda ejecucion no encuentra nada (idempotente)", rc == 0 and "sin ningun attempt de run: 0" in out, out)
+check("SB1 purge: segunda ejecucion no encuentra nada (idempotente)", rc == 0 and "sin ningun attempt de run de estudio: 0" in out, out)
+
+# ══ SB2: tools/recalc_sm2.py no recrea sm2_state de problemas con solo Review ══
+_RECALC = os.path.join(os.path.dirname(HERE), "tools", "recalc_sm2.py")
+_RDB = os.path.join(TESTDIR, "recalc.db")
+if os.path.exists(_RDB): os.remove(_RDB)
+_c = sqlite3.connect(_RDB)
+_c.executescript("""
+    CREATE TABLE runs (id INTEGER PRIMARY KEY, source TEXT, type TEXT);
+    CREATE TABLE attempts (id INTEGER PRIMARY KEY, source TEXT, problem_id INTEGER, run_id INTEGER, result TEXT, created_at TEXT);
+    CREATE TABLE sm2_state (source TEXT, problem_id TEXT, due_date TEXT, interval REAL, easiness REAL, repetitions INTEGER, updated_at TEXT, PRIMARY KEY (source, problem_id));
+    INSERT INTO runs VALUES (10,'gp','chapter'), (11,'gp','review');
+    INSERT INTO attempts VALUES (1,'gp',701,10,'correct','2026-01-01T00:00:00Z');   -- 701: estudio -> se crea
+    INSERT INTO attempts VALUES (2,'gp',701,11,'correct','2026-01-05T00:00:00Z');   --      + Review (cuenta en el replay)
+    INSERT INTO attempts VALUES (3,'gp',702,11,'correct','2026-01-05T00:00:00Z');   -- 702: solo Review -> NO se crea
+""")
+_c.commit(); _c.close()
+_r = subprocess.run([sys.executable, _RECALC, _RDB, "--apply"], capture_output=True, text=True, cwd=TESTDIR)
+_c = sqlite3.connect(_RDB)
+_rows = {r[0]: r[1] for r in _c.execute("SELECT problem_id, repetitions FROM sm2_state")}
+_c.close()
+check("SB2 recalc_sm2: crea el problema con run de estudio usando tambien la Review (racha 2)",
+      _r.returncode == 0 and _rows.get("701") == 2, f"rc={_r.returncode} {_rows} {_r.stdout[-400:]} {_r.stderr[-400:]}")
+check("SB2 recalc_sm2: NO recrea sm2_state de un problema con solo Review",
+      "702" not in _rows and "Omitidos por tener solo attempts de Review (SB2): 1" in _r.stdout, f"{_rows} {_r.stdout[-400:]}")
 
 print()
 print("RESULTADO:", "TODO OK" if not FAILS else f"{len(FAILS)} FALLOS: {FAILS}")
