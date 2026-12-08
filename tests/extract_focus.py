@@ -35,7 +35,7 @@ for m in ("function dbExec(", "function dbQuery(", "function dbQueryOne(", "func
           "function focusNorm(", "function focusStamp(", "function localFocusGet(", "function localFocusList(",
           "function localFocusNameTaken(", "function focusTouch(", "function focusSetChapterRow(",
           "function localFocusCreate(", "function localFocusRename(", "function localFocusDelete(",
-          "function localFocusOfChapter(", "function localFocusChapterMap(", "function localFocusAddChapter(",
+          "function localFocusOfChapter(", "function localFocusChapterMap(", "function localFocusChapterBadges(", "function localFocusAddChapter(",
           "function localFocusRemoveChapter(", "function localChapterHasCompletedRun(", "function focusChapterState(",
           "function localFocusSetPromoted(", "function localFocusChapters(", "function localFocusArchiveCheck(",
           "function localFocusArchive(", "function localFocusReopen(", "function localFocusSessionProblems(",

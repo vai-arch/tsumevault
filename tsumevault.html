@@ -272,7 +272,7 @@
     }
 
     /* FC4: botón Focus de cada capítulo en Collections */
-    .chap-focus-btn { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chap-focus-btn { display: inline-flex; align-items: center; justify-content: center; }   /* FC19: solo icono */
     .chap-focus-btn.chap-focus-in { border-color: var(--gold-dim); color: var(--gold); }
     .chap-focus-btn.chap-focus-arch { border-style: dashed; color: var(--dim2); }
 
@@ -2968,6 +2968,23 @@
         WHERE fc.chapter_id=? AND fc.active=1 AND f.deleted=0 ORDER BY f.archived ASC, fc.updated_at DESC LIMIT 1`, [chapter_id]);
     }
     // Lo mismo para todos los capitulos de una vez (Colecciones): Map chapter_id -> {uuid,name,archived}.
+    // FC19: lo que pinta el botón de Focus de Collections: el Focus del capítulo, su
+    // estado ('work'/'ready'/'promoted') y, En trabajo, su nivel 0–3 (mismo cálculo que
+    // la pestaña Focus). Se calcula una vez por Focus activo, no por capítulo.
+    function localFocusChapterBadges(threshold) {
+      const map = localFocusChapterMap(), byFocus = new Map();
+      for (const m of map.values()) {
+        if (m.archived || byFocus.has(m.uuid)) continue;
+        const chapters = localFocusChapters(m.uuid);
+        byFocus.set(m.uuid, { states: new Map(chapters.map(c => [c.chapter_id, c.state])), levels: localFocusLevelInfo(m.uuid, chapters, threshold) });
+      }
+      for (const [chId, m] of map) {
+        const f = byFocus.get(m.uuid); if (!f) continue;
+        m.state = f.states.get(chId) || null;
+        m.level = m.state === 'work' ? (f.levels.get(chId)?.level ?? 0) : null;
+      }
+      return map;
+    }
     function localFocusChapterMap() {
       const m = new Map();
       for (const r of dbQuery(`SELECT fc.chapter_id, f.uuid, f.name, f.archived FROM focus_chapters fc JOIN focus f ON f.uuid=fc.focus_uuid
@@ -5814,7 +5831,7 @@
         const runStats = lastRunStatsAll[key] || localGetLastRunStats(col.source, col.set_id);   // perf: lastRunStatsAll ya esta fresco (se refresca al volver a la pestaña / cerrar run)
         chaptersCache[key] = chapters;
         refreshColPct(key);
-        const focusMap = localFocusChapterMap(); // FC4: una sola consulta para todos los capítulos
+        const focusMap = localFocusChapterBadges(PCT_GREEN); // FC4/FC19: una vez para todos los capítulos
         const llLessonsOf = new Map();   // LP2: chapter_id -> [lessonId] (guo_juan, una consulta por colección)
         if (col.source === LL_LESSON_SOURCE) {
           const paths = new Map();
@@ -6869,15 +6886,22 @@
     }
 
     // ── FC4: botón 🎯 de Collections y su menú ──
+    // FC19: solo icono (el nombre del Focus va en el tooltip). En trabajo: la estrella de
+    // su nivel; Listo para Run: ▶ dorado; Promocionado o archivado: 🎯.
     function paintFocusBtn(btn, m) {
-      btn.textContent = m ? `🎯 ${m.name}` : '🎯';
+      btn.textContent = '';
       btn.classList.toggle('chap-focus-in', !!m && !m.archived);
       btn.classList.toggle('chap-focus-arch', !!m && !!m.archived);
-      btn.title = !m ? 'Añadir a un Focus' : (m.archived ? `En el Focus archivado «${m.name}»` : `En el Focus «${m.name}» (pulsa para sacarlo)`);
+      if (!m) { btn.textContent = '🎯'; btn.title = 'Añadir a un Focus'; return; }
+      if (m.archived) { btn.textContent = '🎯'; btn.title = `En el Focus archivado «${m.name}»`; return; }
+      const out = ' (pulsa para sacarlo)';
+      if (m.state === 'work') { btn.appendChild(focusStar(m.level ?? 0, 12)); btn.title = `En el Focus «${m.name}» · ${FOCUS_LEVEL_TIPS[m.level ?? 0]}${out}`; }
+      else if (m.state === 'ready') { btn.textContent = '▶'; btn.title = `Listo para Run en el Focus «${m.name}»${out}`; }
+      else { btn.textContent = '🎯'; btn.title = `Promocionado en el Focus «${m.name}»${out}`; }
     }
     function paintAllFocusButtons() {
       const btns = document.querySelectorAll('#col-list .chap-focus-btn'); if (!btns.length) return;
-      const map = localFocusChapterMap();
+      const map = localFocusChapterBadges(PCT_GREEN);
       btns.forEach(b => paintFocusBtn(b, map.get(Number(b.dataset.chapid)) || null));
     }
     function closeFocusPop() { const pop = document.getElementById('focus-pop'); if (pop) pop.style.display = 'none'; }
