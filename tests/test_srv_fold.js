@@ -26,7 +26,7 @@ check('cerrado por defecto (sin atributo open)', !!det && !/<details[^>]*\bopen\
 const summ = det && det[0].match(/<summary[\s\S]*?<\/summary>/);
 check('el summary lleva el punto y el ↻', !!summ && summ[0].includes('id="cfg-srv-dot"') && summ[0].includes('id="cfg-srv-refresh"'));
 check('el detalle va fuera del summary', !!det && !!summ && !summ[0].includes('cfg-srv-status') && det[0].includes('id="cfg-srv-status"'));
-check('se recuerda abierto/cerrado', /srvBox\.open = lsGet\(SRV_STATUS_OPEN_KEY\) === '1';/.test(src) && /addEventListener\('toggle', \(\) => lsSet\(SRV_STATUS_OPEN_KEY/.test(src));
+check('se recuerda abierto/cerrado (C3: tabla común, misma clave de siempre)', /'cfg-srv': 'srv_status_open'/.test(src) && /cfgInitFolds\(\);/.test(src));   // el mecanismo lo prueba test_cfg_folds.js
 check('↻ no pliega el desplegable', /srvBtn\.addEventListener\('click', e => \{ e\.preventDefault\(\); renderServerStatus\(\); \}\)/.test(src));
 
 // 2. renderServerStatus (código real) con DOM simulado

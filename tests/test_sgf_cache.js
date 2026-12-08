@@ -232,8 +232,7 @@ const mkRows = (n, source = 'src') => Array.from({ length: n }, (_, i) => ({ sgf
   check('cerrado por defecto (sin open)', !!board && !/\bopen\b/.test(board[0].split('\n')[0]));
   check('título «Tablero y piedras» con flecha', !!board && /<summary class="cfg-section-title"><span class="fold-arrow">▸<\/span>Tablero y piedras<\/summary>/.test(board[0]));
   check('dentro va todo: Apply to, Board, Stones, tema y Offset', !!board && ['id="bs-target"', 'id="board-colors"', 'id="stones-nav"', 'id="stones-theme-sel"', 'id="bs-jitter"'].every(s => board[0].includes(s)));
-  check('se recuerda abierto/cerrado', /boardBox\.open = lsGet\(BOARD_CFG_OPEN_KEY\) === '1';/.test(src) && /boardBox\.addEventListener\('toggle', \(\) => lsSet\(BOARD_CFG_OPEN_KEY, boardBox\.open \? '1' : '0'\)\)/.test(src)
-    && /const BOARD_CFG_OPEN_KEY = 'cfg_board_open';/.test(src));
+  check('se recuerda abierto/cerrado (C3: tabla común, misma clave de siempre)', /'cfg-board': 'cfg_board_open'/.test(src) && /cfgInitFolds\(\);/.test(src));
   check('Servidor usa la misma clase de plegable', /<details class="cfg-section cfg-fold" id="cfg-srv"/.test(html) && /\.cfg-fold\[open\] \.fold-arrow \{ transform:rotate\(90deg\); \}/.test(html) && !/srv-arrow|#cfg-srv/.test(html));
 
   FINISHED = true;

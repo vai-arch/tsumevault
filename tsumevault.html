@@ -814,12 +814,14 @@
     .tag-chip { display:inline-flex; align-items:center; gap:5px; font-family:var(--mono); font-size:9px; color:var(--gold); border:1px solid var(--gold-dim); border-radius:10px; padding:2px 7px; line-height:1.4; }
     .tag-chip .tag-x { cursor:pointer; color:var(--dim2); font-size:10px; }
     .tag-chip .tag-x:hover { color:#e5484d; }
-    /* SP1/C2: bloques plegables de ⚙ (Servidor, Tablero y piedras) */
+    /* SP1/C2/C3: secciones plegables de ⚙; .fold-ind = indicador junto al título (cerrada) */
     .cfg-fold > summary { list-style:none; display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none; }
     .cfg-fold > summary::-webkit-details-marker { display:none; }
     .cfg-fold:not([open]) > summary { margin-bottom:0; }
     .cfg-fold .fold-arrow { display:inline-block; transition:transform .15s; letter-spacing:0; }
     .cfg-fold[open] .fold-arrow { transform:rotate(90deg); }
+    .cfg-fold .fold-ind { letter-spacing:0; text-transform:none; font-size:10px; color:var(--dim2); }
+    .cfg-fold .fold-dot { font-size:12px; }
     .cfg-section-title {
       font-family: var(--mono);
       font-size: 10px;
@@ -1369,9 +1371,9 @@
             </div>
           </details>
 
-          <!-- SYNC -->
-          <div class="cfg-section">
-            <div class="cfg-section-title">Sync</div>
+          <!-- SYNC (C3: todas las secciones de ⚙ son plegables, hermanas y cerradas por defecto; cada una recuerda su estado) -->
+          <details class="cfg-section cfg-fold" id="cfg-sync">
+            <summary class="cfg-section-title"><span class="fold-arrow">▸</span>Sync<span id="cfg-sync-ind" class="fold-ind"></span></summary>
             <div id="cfg-sync-status"></div>
             <div id="cfg-sync-pending" style="font-size:9px;color:var(--dim2);margin-top:2px"></div>
             <div class="cfg-input-row">
@@ -1392,103 +1394,110 @@
               <span class="s-rem" id="cfg-pill-rem">—</span>
               <span class="s-tot" id="cfg-pill-total"></span>
             </div>
-            <!-- ST1: estado del servidor (SP1: plegable, cerrado por defecto; se recuerda abierto/cerrado) -->
-            <details class="cfg-section cfg-fold" id="cfg-srv">
-              <summary class="cfg-section-title"><span class="fold-arrow">▸</span>Servidor
-                <span id="cfg-srv-dot" title="Consultando…" style="font-size:12px;letter-spacing:0;color:var(--dim2);">●</span>
-                <button id="cfg-srv-refresh" type="button" title="Actualizar" style="margin-left:auto;font-family:var(--mono);font-size:10px;background:transparent;border:1px solid var(--border2);color:var(--dim);border-radius:2px;padding:1px 7px;cursor:pointer;">↻</button></summary>
-              <div id="cfg-srv-status" style="font-family:var(--mono);font-size:10px;line-height:1.7;color:var(--dim);">—</div>
-            </details>
-            <div class="cfg-section">
-              <label
-                style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);">
-                <input type="checkbox" id="cfg-sound-enabled" style="accent-color:var(--gold);cursor:pointer;">
-                Sonido activado
-              </label>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Volumen SFX:</span>
-                <input id="cfg-sfx-volume" type="range" min="0" max="100"
-                  style="flex:1;accent-color:var(--gold);cursor:pointer;">
-                <span id="cfg-sfx-volume-val" style="font-family:var(--mono);font-size:10px;color:var(--dim2);width:32px;text-align:right;">100%</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;" title="Últimos segundos del byoyomi que se dicen en voz; 0 = ninguno. La vibración sigue desde el 9">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Cuenta hablada:</span>
-                <input id="cfg-spoken-count" type="number" min="0" max="9" step="1"
-                  style="width:48px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">s</span>
-              </div>
-              <label
-                style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:10px;">
-                <input type="checkbox" id="cfg-tap-confirm" style="accent-color:var(--gold);cursor:pointer;">
-                Tap para confirmar (móvil)
-              </label>
-              <label
-                style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:10px;">
-                <input type="checkbox" id="cfg-second-chance" style="accent-color:var(--gold);cursor:pointer;">
-                Second chance (repesca de fallos al final del run)
-              </label>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:10px;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Delay tras acertar:</span>
-                <input id="cfg-next-delay" type="number" min="0" max="5000" step="100"
-                  style="width:64px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">ms</span>
-              </div>
-              <label
-                style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:10px;">
-                <input type="checkbox" id="cfg-music-enabled" style="accent-color:var(--gold);cursor:pointer;">
-                Música activada
-              </label>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Volumen música:</span>
-                <input id="cfg-music-volume" type="range" min="0" max="100"
-                  style="flex:1;accent-color:var(--gold);cursor:pointer;">
-                <span id="cfg-music-volume-val" style="font-family:var(--mono);font-size:10px;color:var(--dim2);width:32px;text-align:right;">50%</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Playlist:</span>
-                <select id="cfg-music-playlist" class="fsel" style="flex:1;margin-bottom:0;"></select>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:12px;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Umbral verde / needs work:</span>
-                <input id="cfg-pct-green" type="number" min="1" max="100"
-                  style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">%</span>
-              </div>
-              <div style="font-family:var(--mono);font-size:9px;color:var(--dim2);margin-top:4px;line-height:1.6">
-                Accuracy mínima para pintar stats de verde y excluir del filtro &quot;Needs work&quot;.
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:12px;" title="Scheduled ahead (Review): problemas por día a partir de los cuales el día sale en rojo; dorado desde la mitad. Igual para todas las fuentes y para All. En la vista Weekly se usa ×7.">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Umbral carga diaria:</span>
-                <input id="cfg-load-threshold" type="number" min="1" max="9999"
-                  style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">/día</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;margin-top:12px;" title="Focus: un capítulo En trabajo se marca con ⚠ (atascado) cuando lleva este número de sesiones sin llegar a ⭐. Solo cuenta la primera sesión completada de cada día; la cuenta vuelve a 0 al llegar a ⭐ o al volver a En trabajo. Se guarda en este dispositivo.">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Atasco Focus:</span>
-                <input id="cfg-focus-stuck" type="number" min="1" max="999"
-                  style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
-                <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">sesiones sin ⭐</span>
-              </div>
+          </details>
+
+          <!-- ST1: estado del servidor (SP1: plegable, cerrado por defecto; se recuerda abierto/cerrado) -->
+          <details class="cfg-section cfg-fold" id="cfg-srv">
+            <summary class="cfg-section-title"><span class="fold-arrow">▸</span>Servidor
+              <span id="cfg-srv-dot" title="Consultando…" style="font-size:12px;letter-spacing:0;color:var(--dim2);">●</span>
+              <button id="cfg-srv-refresh" type="button" title="Actualizar" style="margin-left:auto;font-family:var(--mono);font-size:10px;background:transparent;border:1px solid var(--border2);color:var(--dim);border-radius:2px;padding:1px 7px;cursor:pointer;">↻</button></summary>
+            <div id="cfg-srv-status" style="font-family:var(--mono);font-size:10px;line-height:1.7;color:var(--dim);">—</div>
+          </details>
+
+          <!-- PARÁMETROS -->
+          <details class="cfg-section cfg-fold" id="cfg-params">
+            <summary class="cfg-section-title"><span class="fold-arrow">▸</span>Parámetros</summary>
+            <label
+              style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);">
+              <input type="checkbox" id="cfg-sound-enabled" style="accent-color:var(--gold);cursor:pointer;">
+              Sonido activado
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Volumen SFX:</span>
+              <input id="cfg-sfx-volume" type="range" min="0" max="100"
+                style="flex:1;accent-color:var(--gold);cursor:pointer;">
+              <span id="cfg-sfx-volume-val" style="font-family:var(--mono);font-size:10px;color:var(--dim2);width:32px;text-align:right;">100%</span>
             </div>
-            <!-- T23: ETIQUETAS -->
-            <div class="cfg-section">
-              <div class="cfg-section-title">Etiquetas (tags)</div>
-              <div style="display:flex;gap:6px;align-items:center">
-                <input id="cfg-tag-new" type="text" maxlength="40" placeholder="Nueva etiqueta (p. ej. ko, seki, tesuji)" autocomplete="off"
-                  style="flex:1;font-family:var(--mono);font-size:9px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:5px 8px;border-radius:2px;outline:none;">
-                <button id="cfg-tag-add"
-                  style="font-family:var(--mono);font-size:9px;white-space:nowrap;padding:5px 10px;background:transparent;border:1px solid var(--gold-dim);color:var(--gold);cursor:pointer;border-radius:2px;transition:all .18s;">
-                  + Añadir
-                </button>
-              </div>
-              <div id="cfg-tag-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:14px"></div>
-              <div style="font-family:var(--mono);font-size:9px;color:var(--dim2);margin-top:6px;line-height:1.6">
-                Se asignan desde el panel &quot;Problem&quot; (Run o Free). Borrar una etiqueta requiere conexión y que ningún problema la tenga asignada.
-              </div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;" title="Últimos segundos del byoyomi que se dicen en voz; 0 = ninguno. La vibración sigue desde el 9">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Cuenta hablada:</span>
+              <input id="cfg-spoken-count" type="number" min="0" max="9" step="1"
+                style="width:48px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">s</span>
             </div>
-            <!-- CACHE SGF -->
-            <div class="cfg-section">
-			  <div class="cfg-section-title">Cache offline</div>
+            <label
+              style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:10px;">
+              <input type="checkbox" id="cfg-tap-confirm" style="accent-color:var(--gold);cursor:pointer;">
+              Tap para confirmar (móvil)
+            </label>
+            <label
+              style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:10px;">
+              <input type="checkbox" id="cfg-second-chance" style="accent-color:var(--gold);cursor:pointer;">
+              Second chance (repesca de fallos al final del run)
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:10px;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Delay tras acertar:</span>
+              <input id="cfg-next-delay" type="number" min="0" max="5000" step="100"
+                style="width:64px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">ms</span>
+            </div>
+            <label
+              style="display:flex;align-items:center;gap:8px;cursor:pointer;font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:10px;">
+              <input type="checkbox" id="cfg-music-enabled" style="accent-color:var(--gold);cursor:pointer;">
+              Música activada
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Volumen música:</span>
+              <input id="cfg-music-volume" type="range" min="0" max="100"
+                style="flex:1;accent-color:var(--gold);cursor:pointer;">
+              <span id="cfg-music-volume-val" style="font-family:var(--mono);font-size:10px;color:var(--dim2);width:32px;text-align:right;">50%</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Playlist:</span>
+              <select id="cfg-music-playlist" class="fsel" style="flex:1;margin-bottom:0;"></select>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:12px;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Umbral verde / needs work:</span>
+              <input id="cfg-pct-green" type="number" min="1" max="100"
+                style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">%</span>
+            </div>
+            <div style="font-family:var(--mono);font-size:9px;color:var(--dim2);margin-top:4px;line-height:1.6">
+              Accuracy mínima para pintar stats de verde y excluir del filtro &quot;Needs work&quot;.
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:12px;" title="Scheduled ahead (Review): problemas por día a partir de los cuales el día sale en rojo; dorado desde la mitad. Igual para todas las fuentes y para All. En la vista Weekly se usa ×7.">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Umbral carga diaria:</span>
+              <input id="cfg-load-threshold" type="number" min="1" max="9999"
+                style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">/día</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:12px;" title="Focus: un capítulo En trabajo se marca con ⚠ (atascado) cuando lleva este número de sesiones sin llegar a ⭐. Solo cuenta la primera sesión completada de cada día; la cuenta vuelve a 0 al llegar a ⭐ o al volver a En trabajo. Se guarda en este dispositivo.">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Atasco Focus:</span>
+              <input id="cfg-focus-stuck" type="number" min="1" max="999"
+                style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
+              <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">sesiones sin ⭐</span>
+            </div>
+          </details>
+
+          <!-- T23: ETIQUETAS -->
+          <details class="cfg-section cfg-fold" id="cfg-tags">
+            <summary class="cfg-section-title"><span class="fold-arrow">▸</span>Etiquetas (tags)<span id="cfg-tags-ind" class="fold-ind"></span></summary>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input id="cfg-tag-new" type="text" maxlength="40" placeholder="Nueva etiqueta (p. ej. ko, seki, tesuji)" autocomplete="off"
+                style="flex:1;font-family:var(--mono);font-size:9px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:5px 8px;border-radius:2px;outline:none;">
+              <button id="cfg-tag-add"
+                style="font-family:var(--mono);font-size:9px;white-space:nowrap;padding:5px 10px;background:transparent;border:1px solid var(--gold-dim);color:var(--gold);cursor:pointer;border-radius:2px;transition:all .18s;">
+                + Añadir
+              </button>
+            </div>
+            <div id="cfg-tag-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:14px"></div>
+            <div style="font-family:var(--mono);font-size:9px;color:var(--dim2);margin-top:6px;line-height:1.6">
+              Se asignan desde el panel &quot;Problem&quot; (Run o Free). Borrar una etiqueta requiere conexión y que ningún problema la tenga asignada.
+            </div>
+          </details>
+
+          <!-- CACHE SGF -->
+          <details class="cfg-section cfg-fold" id="cfg-cache">
+			  <summary class="cfg-section-title"><span class="fold-arrow">▸</span>Cache offline<span id="cfg-cache-dot" class="fold-ind fold-dot" title="—">●</span></summary>
 			  <div id="cfg-cache-status" style="font-family:var(--mono);font-size:11px;color:var(--dim);margin-bottom:8px;">—</div>
 			  <div style="display:flex;gap:8px;margin-bottom:6px;">
 				<button onclick="cfgVerifyCache()"
@@ -1510,8 +1519,7 @@
 				</button>
 			  </div>
 			  <div id="cfg-cache-progress" style="font-family:var(--mono);font-size:9px;color:var(--dim2);display:none;"></div>
-			</div>
-          </div>
+			</details>
 
 
         </div>
@@ -4287,8 +4295,15 @@
       const p = countPendingSync();
       const badge = document.getElementById('pending-badge');
       if (badge) { badge.style.display = p.total > 0 ? 'block' : 'none'; badge.textContent = p.total > 99 ? '99+' : String(p.total); }
+      const msg = p.total > 0 ? `⏳ ${p.attempts} attempts · ${p.runs} runs sin sincronizar` : '✓ Todo sincronizado';
       const det = document.getElementById('cfg-sync-pending');
-      if (det) det.textContent = p.total > 0 ? `⏳ ${p.attempts} attempts · ${p.runs} runs sin sincronizar` : '✓ Todo sincronizado';
+      if (det) det.textContent = msg;
+      const ind = document.getElementById('cfg-sync-ind');   // C3: indicador en el título de Sync
+      if (ind) {
+        ind.textContent = p.total > 0 ? `⏳ ${p.total}` : '✓';
+        ind.style.color = p.total > 0 ? 'var(--gold)' : 'var(--ok-bright)';
+        ind.title = msg;
+      }
     }
     function setSyncStatus(state) {
 	  // T6/3.10: el setTimeout de 3 s del estado "ok" podia rehabilitar el boton
@@ -4501,6 +4516,8 @@
       const box = document.getElementById('cfg-tag-list'); if (!box) return;
       box.innerHTML = '';
       const tags = db ? localGetTags() : [];
+      const ind = document.getElementById('cfg-tags-ind');   // C3: número de etiquetas en el título
+      if (ind) { ind.textContent = tags.length ? String(tags.length) : ''; ind.title = `${tags.length} etiqueta${tags.length === 1 ? '' : 's'}`; }
       if (!tags.length) { const e = document.createElement('span'); e.style.cssText = 'font-family:var(--mono);font-size:9px;color:var(--dim2)'; e.textContent = 'Sin etiquetas todavía'; box.appendChild(e); return; }
       for (const t of tags) {
         const chip = document.createElement('span'); chip.className = 'tag-chip';
@@ -4610,19 +4627,13 @@
       renderCfgTags();
       renderCfgCacheSources();   // T27
       renderServerStatus();      // ST1
-      const srvBtn = document.getElementById('cfg-srv-refresh'), srvBox = document.getElementById('cfg-srv');
+      cfgVerifyCache();          // C3: punto de «Cache offline» en el título
+      const srvBtn = document.getElementById('cfg-srv-refresh');
       if (!srvBtn.dataset.bound) {
         srvBtn.dataset.bound = '1';
         srvBtn.addEventListener('click', e => { e.preventDefault(); renderServerStatus(); });   // dentro del summary: que no pliegue
-        srvBox.open = lsGet(SRV_STATUS_OPEN_KEY) === '1';
-        srvBox.addEventListener('toggle', () => lsSet(SRV_STATUS_OPEN_KEY, srvBox.open ? '1' : '0'));
       }
-      const boardBox = document.getElementById('cfg-board');   // C2: Tablero y piedras plegable
-      if (!boardBox.dataset.bound) {
-        boardBox.dataset.bound = '1';
-        boardBox.open = lsGet(BOARD_CFG_OPEN_KEY) === '1';
-        boardBox.addEventListener('toggle', () => lsSet(BOARD_CFG_OPEN_KEY, boardBox.open ? '1' : '0'));
-      }
+      cfgInitFolds();            // C3: secciones plegables (estado recordado)
       const tagAdd = document.getElementById('cfg-tag-add'), tagNew = document.getElementById('cfg-tag-new');
       if (!tagAdd.dataset.bound) { tagAdd.dataset.bound = '1'; tagAdd.addEventListener('click', cfgAddTag); }
       if (!tagNew.dataset.bound) { tagNew.dataset.bound = '1'; tagNew.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); cfgAddTag(); } }); }
@@ -7869,8 +7880,22 @@
 
     // ══ ST1: ESTADO DEL SERVIDOR (sección de ⚙) ══
     // SP1: plegable; cerrado solo se ve el punto de color (nivel y avisos en su tooltip).
-    const SRV_STATUS_OPEN_KEY = 'srv_status_open';
-    const BOARD_CFG_OPEN_KEY = 'cfg_board_open';   // C2: ⚙ «Tablero y piedras» abierto/cerrado
+    // C3: todas las secciones de ⚙ son plegables, cerradas por defecto, y cada una
+    // recuerda su estado: id del <details> → clave de localStorage (Servidor y
+    // Tablero conservan las claves que ya tenían).
+    const CFG_FOLD_KEYS = {
+      'cfg-board': 'cfg_board_open', 'cfg-sync': 'cfg_sync_open', 'cfg-srv': 'srv_status_open',
+      'cfg-params': 'cfg_params_open', 'cfg-tags': 'cfg_tags_open', 'cfg-cache': 'cfg_cache_open',
+    };
+    function cfgInitFolds() {
+      for (const [id, key] of Object.entries(CFG_FOLD_KEYS)) {
+        const box = document.getElementById(id);
+        if (!box || box.dataset.bound) continue;   // el modal persiste: se engancha una vez
+        box.dataset.bound = '1';
+        box.open = lsGet(key) === '1';
+        box.addEventListener('toggle', () => lsSet(key, box.open ? '1' : '0'));
+      }
+    }
     function paintSrvDot(color, tip) {
       const dot = document.getElementById('cfg-srv-dot'); if (!dot) return;
       dot.style.color = color; dot.title = tip;
@@ -9863,16 +9888,21 @@
     // «Verificar»: cuenta de verdad cuántos SGF visibles hay en la caché.
     async function cfgVerifyCache() {
       const el = document.getElementById('cfg-cache-status'); if (!el) return;
-      if (!('caches' in window) || !db) { el.textContent = 'Caché no disponible'; el.style.color = 'var(--dim)'; return; }
+      const dot = document.getElementById('cfg-cache-dot');   // C3: el mismo estado, en el título
+      const paint = (text, color, dotColor) => {
+        el.textContent = text; el.style.color = color;
+        if (dot) { dot.style.color = dotColor || color; dot.title = text; }
+      };
+      if (!('caches' in window) || !db) { paint('Caché no disponible', 'var(--dim)', 'var(--dim2)'); return; }
       el.textContent = 'Comprobando…'; el.style.color = 'var(--dim)';
       try {
         const items = sgfVisibleItems();
         const missing = await sgfMissing(await caches.open(SGF_DATA_CACHE), items);
         const n = items.length - missing.length;
-        el.textContent = `${n} / ${items.length} SGFs cacheados` + (missing.length ? ` — faltan: ${sgfBySource(missing)}` : '');
-        el.style.color = missing.length ? 'var(--gold)' : 'var(--green, #4caf50)';
+        paint(`${n} / ${items.length} SGFs cacheados` + (missing.length ? ` — faltan: ${sgfBySource(missing)}` : ''),
+          missing.length ? 'var(--gold)' : 'var(--green, #4caf50)');
       } catch (e) {
-        el.textContent = 'No se pudo leer la caché'; el.style.color = 'var(--accent)';
+        paint('No se pudo leer la caché', 'var(--accent)');
       }
     }
 
