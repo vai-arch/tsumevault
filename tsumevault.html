@@ -1303,7 +1303,7 @@
       <button id="stats-btn" onclick="openStats()" title="Statistics" style="background:transparent;border:1px solid var(--border2);color:var(--dim);font-size:15px;cursor:pointer;padding:4px 9px;border-radius:2px;transition:all .15s;margin-right:6px;" onmouseover="this.style.color='var(--gold)';this.style.borderColor='var(--gold-dim)'" onmouseout="this.style.color='var(--dim)';this.style.borderColor='var(--border2)'">📊</button>
       <button id="archive-btn" onclick="window.location.href='archive.html'" title="Archive of professional games" style="background:transparent;border:1px solid var(--border2);color:var(--dim);font-size:15px;cursor:pointer;padding:4px 9px;border-radius:2px;transition:all .18s;margin-right:6px;" onmouseover="this.style.color='var(--gold)';this.style.borderColor='var(--gold-dim)'" onmouseout="this.style.color='var(--dim)';this.style.borderColor='var(--border2)'">棋</button>
       <button id="lessons-btn" onclick="window.location.href='lessons'" title="Go Lessons" style="background:transparent;border:1px solid var(--border2);color:var(--dim);font-size:15px;cursor:pointer;padding:4px 9px;border-radius:2px;transition:all .15s;margin-right:6px;" onmouseover="this.style.color='var(--gold)';this.style.borderColor='var(--gold-dim)'" onmouseout="this.style.color='var(--dim)';this.style.borderColor='var(--border2)'">📚</button>
-      <button id="cfg-btn" onclick="openConfig()" title="Settings" style="position:relative">⚙<span id="sync-error-dot" style="display:none;position:absolute;top:1px;right:1px;width:7px;height:7px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span><span id="pending-badge" title="Pendiente de sincronizar" style="display:none;position:absolute;bottom:-2px;right:-2px;min-width:12px;height:12px;border-radius:6px;background:var(--gold,#c9a86a);color:#141414;font-size:8px;line-height:12px;text-align:center;padding:0 2px;font-family:var(--mono,monospace);box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span></button>
+      <button id="cfg-btn" onclick="openConfig()" title="Settings" style="position:relative">⚙<span id="update-dot" title="Nueva versión disponible" style="display:none;position:absolute;top:1px;left:1px;width:7px;height:7px;border-radius:50%;background:var(--ok-bright,#4caf50);box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span><span id="sync-error-dot" style="display:none;position:absolute;top:1px;right:1px;width:7px;height:7px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span><span id="pending-badge" title="Pendiente de sincronizar" style="display:none;position:absolute;bottom:-2px;right:-2px;min-width:12px;height:12px;border-radius:6px;background:var(--gold,#c9a86a);color:#141414;font-size:8px;line-height:12px;text-align:center;padding:0 2px;font-family:var(--mono,monospace);box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span></button>
     </header>
 
     <!-- CONFIG MODAL -->
@@ -1311,6 +1311,8 @@
       <div id="cfg-modal">
         <div id="cfg-modal-header">
           <span>Configuration</span>
+          <!-- V1: solo visible cuando hay una versión nueva instalada -->
+          <button id="cfg-update-btn" onclick="swApplyUpdate()" title="Hay una versión nueva: guarda y recarga la app con ella" style="display:none;margin-left:auto;margin-right:8px;font-family:var(--mono);font-size:10px;background:transparent;border:1px solid var(--ok-bright,#4caf50);color:var(--ok-bright,#4caf50);padding:3px 9px;border-radius:2px;cursor:pointer;">⟳ Actualizar</button>
           <button id="cfg-close" onclick="closeConfig()">✕</button>
         </div>
         <div id="cfg-modal-body">
@@ -4617,6 +4619,7 @@
     }
     async function openConfig() {
       document.getElementById('cfg-overlay').classList.add('open');
+      swCheckUpdate();   // V1
       document.getElementById('cfg-sync-url').value = SYNC_SERVER;
       document.getElementById('cfg-sync-token').value = localStorage.getItem(SYNC_TOKEN_KEY) || '';
       if (!visualConfigLoaded) await loadVisualConfig();
@@ -7257,6 +7260,31 @@
     // Primer hijo del nodo actual que es jugada real del jugador y gana; null si ninguno.
     function hintPickMove(node) { return (node && node.children || []).find(c => hintIsRealMove(c) && hintWinsPlayer(c)) || null; }
 
+	// V1: aviso de versión nueva. La página sabe su versión (SW_VERSION) y el SW
+	// activo la suya (CACHE_VERSION); el bump pone las dos iguales, así que si
+	// difieren hay instalada otra versión que esta página aún no usa. Se compara al
+	// arrancar y en cada cambio de SW (no depende de no perderse ningún evento).
+	// La búsqueda de versión nueva se fuerza al volver a la app y al abrir ⚙, como
+	// mucho una vez cada 5 min y solo con conexión (el navegador ya busca al abrir).
+	const SW_UPDATE_MIN_MS = 5 * 60 * 1000;
+	let swReg = null, swLastUpdateCheck = 0;
+	function swCheckUpdate(now = Date.now()) {
+	  if (!swReg || !navigator.onLine || now - swLastUpdateCheck < SW_UPDATE_MIN_MS) return false;
+	  swLastUpdateCheck = now;
+	  swReg.update().catch(() => { });
+	  return true;
+	}
+	function swShowUpdateReady() {
+	  const dot = document.getElementById('update-dot'); if (dot) dot.style.display = 'block';
+	  const btn = document.getElementById('cfg-update-btn'); if (btn) btn.style.display = '';
+	  const cfg = document.getElementById('cfg-btn'); if (cfg) cfg.title = 'Settings · Nueva versión disponible';
+	}
+	async function swApplyUpdate() {
+	  const btn = document.getElementById('cfg-update-btn'); if (btn) btn.disabled = true;
+	  try { await flushSaveDB(); } catch (e) { }   // como al cerrar la app: guardar antes
+	  location.reload();
+	}
+	function swIsNewer(version) { return !!version && version !== '?' && version !== SW_VERSION; }
 	async function updateSwVersionLabel() {
 	  if (!('serviceWorker' in navigator)) return;
 	  try {
@@ -7271,6 +7299,7 @@
 		});
 		const el = document.getElementById('cfg-sw-version');
 		if (el) el.textContent = version;
+		if (swIsNewer(version)) swShowUpdateReady();   // V1
 	  } catch {}
 	}
     // ⇢ js/board_core.js #11
@@ -9773,9 +9802,13 @@
       jsInitControls(); // J3
       aiInitControls(); // IA3
 	  if ('serviceWorker' in navigator) {
-		navigator.serviceWorker.register('/tsumevault/sw.js?' + SW_VERSION).then(() => {
+		// V1: al cambiar de SW (despliegue detectado) se vuelve a comparar la versión
+		navigator.serviceWorker.addEventListener('controllerchange', () => updateSwVersionLabel());
+		navigator.serviceWorker.register('/tsumevault/sw.js?' + SW_VERSION).then(reg => {
+		  swReg = reg;
 		  updateSwVersionLabel();
 		});
+		document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') swCheckUpdate(); });
 	  }
 	  // C1: descarga automática y suave de los SGF que falten (no en local)
 	  if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') sgfPrecache('auto');

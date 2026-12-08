@@ -42,9 +42,11 @@ const STATIC_ASSETS = [
 self.addEventListener('install', e => {
   e.waitUntil(
     caches.open(CACHE_VERSION).then(async cache => {
+      // V1: cache 'reload' = directo al servidor, sin pasar por la caché HTTP del
+      // navegador; si no, justo tras desplegar podía guardarse el HTML viejo.
       for (const url of STATIC_ASSETS) {
         try {
-          await cache.add(url);
+          await cache.add(new Request(url, { cache: 'reload' }));
         } catch {}
       }
     })
