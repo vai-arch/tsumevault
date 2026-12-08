@@ -7119,6 +7119,10 @@
       }
       const name = el('span', 'flex:1;min-width:120px;color:var(--dim);');
       if (c.missing) { name.textContent = `⚠ Capítulo no encontrado (id ${c.chapter_id})`; name.style.color = 'var(--accent)'; name.title = 'Ya no existe (¿reimportado con otro id?). Sácalo del Focus.'; }
+      else if (!c.problems) { // FC20: todos sus problemas ocultos (ya no sale en Collections)
+        name.textContent = `⚠ Sin problemas visibles · ${c.collection_name || '—'} · ${c.chapter_name || '—'}`; name.style.color = 'var(--accent)';
+        name.title = 'Todos sus problemas están ocultos: no saldrá en las sesiones. Sácalo del Focus o vuelve a mostrar alguno.';
+      }
       else {
         name.textContent = `${c.collection_name || '—'} · ${c.chapter_name || '—'} `; name.appendChild(el('span', 'color:var(--dim2)', `${c.source} · ${c.problems}p`));
         if (c.state === 'work') { const dd = focusDaysSince(c.since); if (dd != null) name.title = `En trabajo desde hace ${dd} día${dd === 1 ? '' : 's'} (${localDateStr(new Date(c.since))})`; } // FC18
@@ -7126,14 +7130,20 @@
       row.appendChild(name);
       row.appendChild(pctChip(prog ? prog.pct : null));
       if (!f.archived) {
-        if (c.missing) row.appendChild(btn('✕ Sacar', 'Quitar del Focus', () => { if (!focusAlertErr(localFocusRemoveChapter(f.uuid, c.chapter_id))) focusAfterChange(); }));
-        else if (c.state === 'work') row.appendChild(btn('⬆ Promocionar', 'Listo para su Run (activa show para que entre en Review)', () => focusPromote(f, c)));
-        else {
+        if (c.state === 'work' && !c.missing) row.appendChild(btn('⬆ Promocionar', 'Listo para su Run (activa show para que entre en Review)', () => focusPromote(f, c)));
+        else if (!c.missing) {   // un capítulo que ya no existe solo puede sacarse (✕)
           if (c.state === 'ready') row.appendChild(btn('▶ Run', 'Lanzar el Run del capítulo', () => focusLaunchRun(c)));
           row.appendChild(btn('⬇ En trabajo', 'Devolver a En trabajo (no toca SM-2, historial ni show)', () => { if (!focusAlertErr(localFocusSetPromoted(f.uuid, c.chapter_id, false))) focusAfterChange(); }));
         }
+        row.appendChild(btn('✕', 'Sacar del Focus', () => focusRemoveChapterAsk(f, c))); // FC20: en todas las filas
       }
       return row;
+    }
+    // FC20: sacar un capítulo desde la pestaña Focus (misma operación que el menú de Collections)
+    function focusRemoveChapterAsk(f, c) {
+      const what = c.missing ? `el capítulo ${c.chapter_id} (no encontrado)` : `«${c.collection_name || '—'} · ${c.chapter_name || '—'}»`;
+      if (!confirm(`¿Sacar ${what} del Focus «${f.name}»?`)) return;
+      if (!focusAlertErr(localFocusRemoveChapter(f.uuid, c.chapter_id))) focusAfterChange();
     }
     function focusRename(f) {
       const name = prompt('Nuevo nombre del Focus:', f.name); if (name == null) return;
