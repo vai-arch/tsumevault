@@ -337,6 +337,19 @@
       color: var(--dim2);
     }
 
+    /* RN1/RN2: modal Runs */
+    #runs-filters { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:8px 14px; border-bottom:1px solid var(--border); flex-shrink:0; font-family:var(--mono); font-size:10px; color:var(--dim); }
+    #runs-filters .fsel { width:auto; margin-bottom:0; }
+    #runs-filters label { display:flex; align-items:center; gap:4px; cursor:pointer; }
+    #runs-filters input { accent-color:var(--gold); cursor:pointer; }
+    #runs-summary { padding:6px 14px; font-family:var(--mono); font-size:10px; color:var(--dim2); border-bottom:1px solid var(--border); flex-shrink:0; }
+    .run-actions { display:flex; gap:6px; margin-top:4px; }
+    .runs-more { display:block; margin:10px auto 14px; }
+    #runs-detail-head { padding:10px 14px; border-bottom:1px solid var(--border); flex-shrink:0; font-family:var(--mono); font-size:10px; color:var(--dim); }
+    #runs-detail-head .run-title { margin:6px 0 3px; }
+    .rd-row { display:flex; align-items:center; gap:10px; padding:5px 14px; border-bottom:1px solid rgba(255,255,255,.03); font-family:var(--mono); font-size:10px; color:var(--dim); }
+    .rd-row .rd-pid { flex:1; color:var(--text); }
+
     .runs-empty {
       padding: 24px 14px;
       font-family: var(--mono);
@@ -1603,14 +1616,30 @@
       </div></div>
 
     <!-- FC3: RUNS MODAL (antes pestaña Runs; z-index como Config/Stats) -->
+    <!-- RN1: Runs — modal amplio con filtros (guardados), resumen, paginación y detalle (RN2) -->
     <div id="runs-overlay" onclick="onRunsOverlayClick(event)" style="display:none;position:fixed;inset:0;isolation:isolate;z-index:1300;background:rgba(0,0,0,.6);align-items:center;justify-content:center;">
-      <div style="background:var(--panel);border:1px solid var(--border2);border-radius:3px;width:min(460px,96vw);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 24px 80px rgba(0,0,0,.8);position:relative;z-index:301;">
+      <div style="background:var(--panel);border:1px solid var(--border2);border-radius:3px;width:min(720px,98vw);height:min(92vh,900px);display:flex;flex-direction:column;box-shadow:0 24px 80px rgba(0,0,0,.7);">
         <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid var(--border);flex-shrink:0;">
           <span style="font-family:var(--mono);font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:var(--gold);">Runs</span>
           <button onclick="closeRuns()" style="background:transparent;border:none;color:var(--dim);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px;">✕</button>
         </div>
-        <div id="runs-list" style="overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border2) transparent;flex:1;">
-          <div class="runs-empty">No runs yet</div>
+        <div id="runs-view-list" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+          <div id="runs-filters">
+            <select class="fsel" id="runs-f-source" title="Fuente (independiente de la fuente general)"></select>
+            <select class="fsel" id="runs-f-type" title="Runs: de capítulo o colección · Repaso: sesiones de Review">
+              <option value="runs">Runs</option><option value="review">Repaso</option><option value="all">Todos</option>
+            </select>
+            <label title="Solo runs abiertos"><input type="checkbox" id="runs-f-open"> Abiertos</label>
+            <label title="Solo Runs cerrados por debajo del umbral verde (un Run abandonado cuenta como flojo; los repasos no cuentan)"><input type="checkbox" id="runs-f-weak"> Flojos</label>
+          </div>
+          <div id="runs-summary"></div>
+          <div id="runs-list" style="overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border2) transparent;flex:1;">
+            <div class="runs-empty">No runs yet</div>
+          </div>
+        </div>
+        <div id="runs-view-detail" style="display:none;flex-direction:column;flex:1;min-height:0;">
+          <div id="runs-detail-head"></div>
+          <div id="runs-detail-list" style="overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border2) transparent;flex:1;"></div>
         </div>
       </div>
     </div>
@@ -2819,11 +2848,15 @@
     // siempre dentro de la misma coleccion (el caller la fija via set_id).
     // Tiene prioridad sobre chapter_id (que se mantiene para compat con
     // practiceChapterFree y llamadas de un solo capitulo).
+    // Estadísticas por problema (intentos en runs) que acompañan a cada fila de problema
+    // en Free; compartidas por localGetProblems y localRunFreeProblems (RN2).
+    const PROBLEM_STATS_COLS = `COALESCE(s.total_attempts,0) AS total_attempts, COALESCE(s.total_correct,0) AS total_correct, COALESCE(s.pct_correct,0) AS pct_correct, s.last_seen`;
+    const PROBLEM_STATS_JOIN = `LEFT JOIN (SELECT source,problem_id,COUNT(*) AS total_attempts,SUM(CASE WHEN result='correct' THEN 1 ELSE 0 END) AS total_correct,ROUND(AVG(CASE WHEN result='correct' THEN 100.0 ELSE 0 END),1) AS pct_correct,MAX(created_at) AS last_seen FROM attempts WHERE run_id IS NOT NULL GROUP BY source,problem_id) s ON p.source=s.source AND p.problem_id=s.problem_id`;
     function localGetProblems(source, { set_id, chapter_id, chapter_ids, onlyVisible, tags } = {}) {
       // source === null => todas las sources (F-AllSrc): se omite el filtro
       // p.source=? por completo. Los llamantes en ese modo tampoco pasan
       // set_id/chapter_ids (son conceptos por-source, la UI los bloquea).
-      let sql = `SELECT p.*, COALESCE(s.total_attempts,0) AS total_attempts, COALESCE(s.total_correct,0) AS total_correct, COALESCE(s.pct_correct,0) AS pct_correct, s.last_seen FROM problems p LEFT JOIN chapters ch ON ch.id=p.chapter_id LEFT JOIN (SELECT source,problem_id,COUNT(*) AS total_attempts,SUM(CASE WHEN result='correct' THEN 1 ELSE 0 END) AS total_correct,ROUND(AVG(CASE WHEN result='correct' THEN 100.0 ELSE 0 END),1) AS pct_correct,MAX(created_at) AS last_seen FROM attempts WHERE run_id IS NOT NULL GROUP BY source,problem_id) s ON p.source=s.source AND p.problem_id=s.problem_id WHERE p.hidden=0`;
+      let sql = `SELECT p.*, ${PROBLEM_STATS_COLS} FROM problems p LEFT JOIN chapters ch ON ch.id=p.chapter_id ${PROBLEM_STATS_JOIN} WHERE p.hidden=0`;
       const params = [];
       if (source != null) { sql += ' AND p.source=?'; params.push(source); }
       let multiChap = false;
@@ -3473,19 +3506,64 @@
       const fails = r => (r && r.total > 0) ? (r.fallados || 0) : null;
       return { today: fails(byDate.get(today)), tomorrow: fails(byDate.get(tomorrow)) };
     }
-	function localGetRuns(source) {
-      return dbQuery(`
-    SELECT r.*, CASE WHEN r.chapter_id IS NOT NULL THEN c.name || ' · ' || ch.name WHEN r.set_id IS NOT NULL THEN c.name ELSE 'Run #' || r.id END AS label,
-      COALESCE(ri_stats.ok_count,0) AS ok_count
-    FROM runs r
-    LEFT JOIN collections c  ON c.source=r.source AND c.set_id=r.set_id
-    LEFT JOIN chapters    ch ON ch.id=r.chapter_id
-    LEFT JOIN (SELECT run_id, SUM(CASE WHEN result='correct' THEN 1 ELSE 0 END) AS ok_count FROM run_items GROUP BY run_id) ri_stats ON ri_stats.run_id=r.id
-    WHERE r.source=? ORDER BY r.started_at DESC
-  `, [source]);
+    // ── RN1: datos del modal Runs (🗂) ──
+    // f = { source: '' (todas) | fuente, type: 'runs' | 'review' | 'all', open, weak }.
+    // Flojo = Run (no repaso) cerrado y con su % (aciertos / todos sus problemas,
+    // contestados o no) por debajo de PCT_GREEN: mismo criterio que el ▶ de Review
+    // (abandonado = flojo). Los repasos no cuentan: ni se repiten ni son deberes.
+    const RUNS_PAGE = 30;
+    function localRunsWhere(f) {
+      const where = [], params = [];
+      if (f.source) { where.push('r.source = ?'); params.push(f.source); }
+      if (f.type === 'runs') where.push("r.type <> 'review'");
+      else if (f.type === 'review') where.push("r.type = 'review'");
+      if (f.open) where.push("r.status = 'open'");
+      if (f.weak) { where.push("r.type <> 'review' AND r.status = 'closed' AND COALESCE(st.n, 0) > 0 AND ROUND(st.ok * 100.0 / st.n) < ?"); params.push(PCT_GREEN); }
+      return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
     }
+    const RUNS_FROM = `FROM runs r
+      LEFT JOIN collections c ON c.source = r.source AND c.set_id = r.set_id
+      LEFT JOIN chapters ch ON ch.id = r.chapter_id
+      LEFT JOIN (SELECT run_id, COUNT(*) AS n, SUM(CASE WHEN result IS NOT NULL THEN 1 ELSE 0 END) AS answered,
+                 SUM(CASE WHEN result = 'correct' THEN 1 ELSE 0 END) AS ok FROM run_items GROUP BY run_id) st ON st.run_id = r.id`;
+    const RUNS_DURATION = `CASE WHEN r.closed_at IS NOT NULL
+      THEN CAST(ROUND((julianday(r.closed_at) - julianday(r.started_at)) * 86400000) AS INTEGER) - COALESCE(r.paused_ms, 0) END`;
+    function localRunsPage(f, limit = RUNS_PAGE, offset = 0) {
+      const w = localRunsWhere(f);
+      return dbQuery(`SELECT r.*, c.name AS collection_name, ch.name AS chapter_name, ch.diff_avg,
+          CASE WHEN r.type = 'review' THEN 'Repaso'
+               WHEN r.chapter_id IS NOT NULL THEN COALESCE(c.name, '—') || ' · ' || COALESCE(ch.name, '—')
+               WHEN r.set_id IS NOT NULL THEN COALESCE(c.name, '—') ELSE 'Run #' || r.id END AS label,
+          COALESCE(st.ok, 0) AS ok_count, COALESCE(st.n, 0) AS n_items, ${RUNS_DURATION} AS duration_ms
+        ${RUNS_FROM} ${w.sql} ORDER BY r.started_at DESC, r.id DESC LIMIT ? OFFSET ?`, [...w.params, limit, offset]);
+    }
+    // Resumen de TODO lo filtrado (no solo de la página): nº de runs, % de aciertos
+    // sobre lo contestado y tiempo total de los cerrados.
+    function localRunsSummary(f) {
+      const w = localRunsWhere(f);
+      const s = dbQueryOne(`SELECT COUNT(*) AS runs, COALESCE(SUM(st.ok), 0) AS ok, COALESCE(SUM(st.answered), 0) AS answered,
+          COALESCE(SUM(${RUNS_DURATION}), 0) AS ms ${RUNS_FROM} ${w.sql}`, w.params) || { runs: 0, ok: 0, answered: 0, ms: 0 };
+      return { runs: s.runs, pct: s.answered > 0 ? Math.round(s.ok / s.answered * 100) : null, ms: s.ms };
+    }
+    // Fuentes con runs, para el selector del modal (orden por grupos, como Review)
+    function localRunsSources() { return sortSourcesByGroup(dbQuery('SELECT DISTINCT source FROM runs', []).map(r => r.source)); }
     function localGetRunItems(run_id) {
       return dbQuery(`SELECT ri.*, p.sgf_path, p.difficulty_raw, p.difficulty_num, p.color_to_play FROM run_items ri JOIN problems p ON p.source=ri.source AND p.problem_id=ri.problem_id WHERE ri.run_id=? ORDER BY ri.order_in_run ASC`, [run_id]);
+    }
+    // RN2: detalle de un run en el modal: sus problemas en orden, con el resultado
+    // (null = sin contestar) y la dificultad; `hidden` si el problema se ocultó después.
+    function localRunDetail(run_id) {
+      return dbQuery(`SELECT ri.order_in_run, ri.source, ri.problem_id, ri.result, p.difficulty_num, COALESCE(p.hidden, 1) AS hidden
+        FROM run_items ri LEFT JOIN problems p ON p.source = ri.source AND p.problem_id = ri.problem_id
+        WHERE ri.run_id = ? ORDER BY ri.order_in_run`, [run_id]);
+    }
+    // RN2: los problemas (visibles) de un run con las mismas columnas que
+    // localGetProblems, para abrirlos en Free en el orden del run.
+    function localRunFreeProblems(run_id) {
+      return dbQuery(`SELECT p.*, ${PROBLEM_STATS_COLS}
+        FROM run_items ri JOIN problems p ON p.source = ri.source AND p.problem_id = ri.problem_id
+        ${PROBLEM_STATS_JOIN}
+        WHERE ri.run_id = ? AND p.hidden = 0 ORDER BY ri.order_in_run`, [run_id]);
     }
     function localInsertAttempt(source, problem_id, run_id, result, time_ms, session_uuid) {
       const created_at = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
@@ -5178,9 +5256,6 @@
       }
     }
     // FC3: lista de Runs en modal (antes pestaña)
-    function openRuns() { document.getElementById('runs-overlay').style.display = 'flex'; loadRuns(); }
-    function closeRuns() { const o = document.getElementById('runs-overlay'); if (o) o.style.display = 'none'; }
-    function onRunsOverlayClick(e) { if (e.target === document.getElementById('runs-overlay')) closeRuns(); }
     function openStats() {
       document.getElementById('stats-overlay').style.display = 'flex';
       switchStatsTab('collections');
@@ -5291,7 +5366,7 @@
         refreshTagViews();   // T23: etiquetas recibidas de otros dispositivos
         refreshFocusViews(); // FC5: Focus recibidos de otros dispositivos
         if (activeRunId) runItems = localGetRunItems(activeRunId);
-        if (document.getElementById('runs-overlay').style.display === 'flex') loadRuns(); // FC3
+        loadRuns({ keep: true }); // FC3 (RN1: no hace nada si el modal está cerrado)
       } else if (lastSyncError) {
         alert('Sync error: ' + (lastSyncError.message || lastSyncError));
       }
@@ -5905,49 +5980,197 @@
       } catch (e) { console.warn('[deleteRun] server delete failed', e); }
     }
 	
-    async function loadRuns() {
-      const list = document.getElementById('runs-list');
-      list.innerHTML = `<div class="runs-empty">Loading…</div>`;
+    // ── RN1: modal Runs (🗂) ──
+    // Filtros propios (no tocan la fuente general), guardados entre sesiones. La lista se
+    // carga de RUNS_PAGE en RUNS_PAGE ("Ver más") y el resumen cuenta todo lo filtrado.
+    const RUNS_FILTERS_KEY = 'runs_filters';
+    const RUNS_FILTERS_DEFAULT = { source: '', type: 'runs', open: false, weak: false };
+    let runsFilters = null, runsLoaded = 0, runsTotal = 0, runsListScroll = 0;
+    function runsFiltersLoad() {
+      let f = {};
+      try { f = JSON.parse(lsGet(RUNS_FILTERS_KEY) || '{}') || {}; } catch (e) { f = {}; }
+      return {
+        source: typeof f.source === 'string' ? f.source : RUNS_FILTERS_DEFAULT.source,
+        type: ['runs', 'review', 'all'].includes(f.type) ? f.type : RUNS_FILTERS_DEFAULT.type,
+        open: f.open === true, weak: f.weak === true,
+      };
+    }
+    function runsFiltersSave() { lsSet(RUNS_FILTERS_KEY, JSON.stringify(runsFilters)); }
+    function openRuns() {
+      document.getElementById('runs-overlay').style.display = 'flex';
+      runsShowView('list');
+      runsInitFilters();
+      loadRuns();
+    }
+    function closeRuns() { const o = document.getElementById('runs-overlay'); if (o) o.style.display = 'none'; }
+    function onRunsOverlayClick(e) { if (e.target === document.getElementById('runs-overlay')) closeRuns(); }
+    function runsInitFilters() {
+      if (!runsFilters) runsFilters = runsFiltersLoad();
+      const src = document.getElementById('runs-f-source');
+      const sources = localRunsSources();
+      if (runsFilters.source && !sources.includes(runsFilters.source)) runsFilters.source = '';   // fuente ya sin runs
+      src.innerHTML = '<option value="">Todas</option>' + sources.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+      src.value = runsFilters.source;
+      document.getElementById('runs-f-type').value = runsFilters.type;
+      document.getElementById('runs-f-open').checked = runsFilters.open;
+      document.getElementById('runs-f-weak').checked = runsFilters.weak;
+      if (src.dataset.bound) return;   // el modal persiste: listeners una sola vez
+      src.dataset.bound = '1';
+      const on = (id, prop, key) => document.getElementById(id).addEventListener('change', e => {
+        runsFilters[key] = e.target[prop]; runsFiltersSave(); loadRuns();
+      });
+      on('runs-f-source', 'value', 'source'); on('runs-f-type', 'value', 'type');
+      on('runs-f-open', 'checked', 'open'); on('runs-f-weak', 'checked', 'weak');
+    }
+    function fmtTotalTime(ms) {
+      const m = Math.round((ms || 0) / 60000), h = Math.floor(m / 60);
+      return h ? `${h} h ${m % 60} min` : `${m} min`;
+    }
+    // keep: recarga lo ya cargado (tras cerrar/borrar uno) sin volver arriba
+    function loadRuns({ keep = false } = {}) {
+      if (document.getElementById('runs-overlay').style.display !== 'flex') return;   // cerrado: se carga al abrir
+      if (!runsFilters) runsFilters = runsFiltersLoad();
+      const list = document.getElementById('runs-list'), scroll = list.scrollTop, prevLoaded = runsLoaded;
       try {
-        const runs = localGetRuns(currentSource);
-        if (!runs.length) { list.innerHTML = `<div class="runs-empty">No runs yet</div>`; return; }
-        list.innerHTML = '';
-        for (const run of runs) {
-          const item = document.createElement('div');
-          item.className = 'run-item' + (run.id === activeRunId ? ' active-run' : '');
-          const statusCls = run.status === 'open' ? 'run-status-open' : 'run-status-closed';
-          const done = run.done || 0, total = run.total || 0, compPct = total > 0 ? Math.round(done / total * 100) : 0;
-          const okCount = run.ok_count || 0, accPct = done > 0 ? Math.round(okCount / done * 100) : null;
-          const date = (run.started_at || '').slice(0, 10);
-          const accStr = accPct != null ? `<span style="color:${pctColor(accPct)}">${accPct}%✓</span>` : '';
-          item.innerHTML = `<div class="run-title">${esc(run.label || `Run #${run.id}`)}</div><div class="run-meta"><span class="${statusCls}">${esc(run.status)}</span><span>${done}/${total} (${compPct}%) ${accStr}</span><span style="color:var(--dim2)">${esc(date)}</span></div>`;
-          if (run.status === 'open') {
-            item.addEventListener('click', async () => { closeRuns(); focusSession = null; await pullSm2State(); resumeRun(run.id); }); // T15 / FC3 / FC6
-            const closeBtn = document.createElement('button');
-            closeBtn.className = 'chap-btn'; closeBtn.textContent = '✕ Close'; closeBtn.style.marginTop = '4px';
-            closeBtn.addEventListener('click', async e => {
-              e.stopPropagation(); localUpdateRunStatus(run.id, 'closed'); await saveDB();
-              if (activeRunId === run.id) { activeRunId = null; runMode = false; runItems = []; document.getElementById('run-progress').style.display = 'none'; }
-              loadRuns();
-            });
-            item.appendChild(closeBtn);
-          }
-          const deleteBtn = document.createElement('button');
-          deleteBtn.className = 'chap-btn';
-          deleteBtn.textContent = '🗑';
-          deleteBtn.style.cssText = 'position:absolute;top:6px;right:6px;padding:2px 6px;font-size:11px;';
-          deleteBtn.addEventListener('click', async e => {
-            e.stopPropagation();
-            if (!confirm('¿Borrar este run?')) return;
-            if (activeRunId === run.id) { activeRunId = null; runMode = false; runItems = []; document.getElementById('run-progress').style.display = 'none'; }
-            await deleteRun(run.id);
-            loadRuns();
-          });
-          item.appendChild(deleteBtn);
-          item.appendChild(deleteBtn);
-          list.appendChild(item);
+        const s = localRunsSummary(runsFilters);
+        runsTotal = s.runs;
+        document.getElementById('runs-summary').textContent =
+          `${s.runs} run${s.runs === 1 ? '' : 's'}` + (s.pct != null ? ` · ${s.pct}% ✓` : '') + (s.ms > 0 ? ` · ${fmtTotalTime(s.ms)}` : '');
+        list.innerHTML = ''; runsLoaded = 0;
+        if (!s.runs) { list.innerHTML = `<div class="runs-empty">No hay runs con estos filtros</div>`; return; }
+        runsAppend(localRunsPage(runsFilters, keep ? Math.max(RUNS_PAGE, prevLoaded) : RUNS_PAGE, 0));
+        if (keep) list.scrollTop = scroll;
+      } catch (e) { console.warn('[runs]', e); list.innerHTML = `<div class="runs-empty" style="color:var(--accent)">Error loading runs</div>`; }
+    }
+    function runsAppend(runs) {
+      const list = document.getElementById('runs-list');
+      list.querySelector('.runs-more')?.remove();
+      for (const run of runs) list.appendChild(runsRow(run));
+      runsLoaded += runs.length;
+      if (runsLoaded < runsTotal) {
+        const more = document.createElement('button');
+        more.className = 'chap-btn runs-more';
+        more.textContent = `Ver más (${runsTotal - runsLoaded})`;
+        more.addEventListener('click', () => runsAppend(localRunsPage(runsFilters, RUNS_PAGE, runsLoaded)));
+        list.appendChild(more);
+      }
+    }
+    function runsRepeatable(run) { return run.type !== 'review' && (run.chapter_id != null ? run.chapter_name != null : run.set_id != null && run.collection_name != null); }
+    function runsMetaHtml(run) {
+      const done = run.done || 0, total = run.total || 0, compPct = total > 0 ? Math.round(done / total * 100) : 0;
+      const okCount = run.ok_count || 0, accPct = done > 0 ? Math.round(okCount / done * 100) : null;
+      const parts = [`<span class="${run.status === 'open' ? 'run-status-open' : 'run-status-closed'}">${esc(run.status)}</span>`,
+        `<span>${done}/${total} (${compPct}%)${accPct != null ? ` <span style="color:${pctColor(accPct)}">${accPct}%✓</span>` : ''}</span>`];
+      if (run.chapter_id != null && run.diff_avg != null) parts.push(`<span>${esc(diffLabel(run.diff_avg))}</span>`);
+      if (run.duration_ms != null) parts.push(`<span>${esc(fmtDuration(run.duration_ms))}</span>`);
+      parts.push(`<span style="color:var(--dim2)">${esc((run.started_at || '').slice(0, 10))}</span>`);
+      if (!runsFilters || !runsFilters.source) parts.push(`<span style="color:var(--dim2)">${esc(run.source)}</span>`);
+      return parts.join('');
+    }
+    function runsRow(run) {
+      const item = document.createElement('div');
+      item.className = 'run-item' + (run.id === activeRunId ? ' active-run' : '');
+      item.innerHTML = `<div class="run-title">${esc(run.label)}</div><div class="run-meta">${runsMetaHtml(run)}</div>`;
+      item.addEventListener('click', () => run.status === 'open' ? runsResume(run) : runsOpenDetail(run));
+      const actions = document.createElement('div'); actions.className = 'run-actions';
+      if (run.status === 'open') {
+        const closeBtn = document.createElement('button');
+        closeBtn.className = 'chap-btn'; closeBtn.textContent = '✕ Close';
+        closeBtn.addEventListener('click', async e => {
+          e.stopPropagation(); localUpdateRunStatus(run.id, 'closed'); await saveDB();
+          if (activeRunId === run.id) { activeRunId = null; runMode = false; runItems = []; document.getElementById('run-progress').style.display = 'none'; }
+          loadRuns({ keep: true });
+        });
+        actions.appendChild(closeBtn);
+      }
+      if (runsRepeatable(run)) actions.appendChild(runsRepeatBtn(run));
+      if (actions.children.length) item.appendChild(actions);
+      const deleteBtn = document.createElement('button');
+      deleteBtn.className = 'chap-btn';
+      deleteBtn.textContent = '🗑';
+      deleteBtn.style.cssText = 'position:absolute;top:6px;right:6px;padding:2px 6px;font-size:11px;';
+      deleteBtn.addEventListener('click', async e => {
+        e.stopPropagation();
+        if (!confirm('¿Borrar este run?')) return;
+        if (activeRunId === run.id) { activeRunId = null; runMode = false; runItems = []; document.getElementById('run-progress').style.display = 'none'; }
+        await deleteRun(run.id);
+        loadRuns({ keep: true });
+      });
+      item.appendChild(deleteBtn);
+      return item;
+    }
+    function runsRepeatBtn(run) {
+      const b = document.createElement('button');
+      b.className = 'chap-btn'; b.textContent = '↻ Repetir';
+      b.title = 'Lanza un Run nuevo de este ' + (run.chapter_id != null ? 'capítulo' : 'colección');
+      b.addEventListener('click', e => { e.stopPropagation(); runsRepeat(run); });
+      return b;
+    }
+    async function runsRepeat(run) {
+      closeRuns();
+      if (run.chapter_id != null) return launchChapterRun({ source: run.source, chapter_id: run.chapter_id, collection_name: run.collection_name, chapter_name: run.chapter_name });
+      if (run.source !== currentSource) await changeSource(run.source, { keepTab: true });
+      return startRun({ source: run.source, type: 'collection', set_id: run.set_id, colName: run.collection_name });
+    }
+    async function runsResume(run) {
+      closeRuns(); focusSession = null;
+      if (run.source !== currentSource) await changeSource(run.source, { keepTab: true });   // con "Todas", puede ser de otra fuente
+      await pullSm2State(); resumeRun(run.id); // T15 / FC3 / FC6
+    }
+    // ── RN2: detalle de un run cerrado (dentro del modal) ──
+    function runsShowView(v) {
+      const L = document.getElementById('runs-view-list'), D = document.getElementById('runs-view-detail'), list = document.getElementById('runs-list');
+      if (v === 'detail') { runsListScroll = list.scrollTop; L.style.display = 'none'; D.style.display = 'flex'; }
+      else { D.style.display = 'none'; L.style.display = 'flex'; list.scrollTop = runsListScroll; }   // vuelve al mismo punto
+    }
+    function runsOpenDetail(run) {
+      const head = document.getElementById('runs-detail-head'), list = document.getElementById('runs-detail-list');
+      head.innerHTML = ''; list.innerHTML = '';
+      const back = document.createElement('button');
+      back.className = 'chap-btn'; back.textContent = '← Volver';
+      back.addEventListener('click', () => runsShowView('list'));
+      head.appendChild(back);
+      const title = document.createElement('div'); title.className = 'run-title'; title.textContent = run.label;
+      const meta = document.createElement('div'); meta.className = 'run-meta'; meta.innerHTML = runsMetaHtml(run);
+      head.appendChild(title); head.appendChild(meta);
+      if (runsRepeatable(run)) { const a = document.createElement('div'); a.className = 'run-actions'; a.appendChild(runsRepeatBtn(run)); head.appendChild(a); }
+      const items = localRunDetail(run.id);
+      if (!items.length) list.innerHTML = `<div class="runs-empty">Este run no tiene problemas guardados</div>`;
+      for (const it of items) {
+        const row = document.createElement('div'); row.className = 'rd-row';
+        const res = it.result === 'correct' ? ['✓', 'var(--ok-bright)'] : it.result === 'wrong' ? ['✗', 'var(--accent)'] : ['—', 'var(--dim2)'];
+        row.innerHTML = `<span style="color:${res[1]};width:12px;text-align:center">${res[0]}</span><span style="color:var(--dim2);width:28px">${it.order_in_run + 1}</span>`
+          + `<span class="rd-pid">${esc(String(it.problem_id))}</span><span>${esc(diffLabel(it.difficulty_num))}</span>`;
+        if (it.hidden) {
+          const h = document.createElement('span'); h.style.color = 'var(--dim2)'; h.textContent = 'oculto'; h.title = 'Problema oculto: no se puede abrir en Free'; row.appendChild(h);
+        } else {
+          const b = document.createElement('button');
+          b.className = 'chap-btn'; b.textContent = 'Free ↗';
+          b.title = 'Abre en Free los problemas de este run, empezando por este';
+          b.addEventListener('click', () => runsOpenInFree(run, it.problem_id));
+          row.appendChild(b);
         }
-      } catch (e) { list.innerHTML = `<div class="runs-empty" style="color:var(--accent)">Error loading runs</div>`; }
+        list.appendChild(row);
+      }
+      list.scrollTop = 0;
+      runsShowView('detail');
+    }
+    // Abre en Free los problemas (visibles) del run, en su orden, empezando por problem_id.
+    // No toca los filtros de Free: es una lista propia, como una sesión de Focus.
+    async function runsOpenInFree(run, problem_id) {
+      const probs = localRunFreeProblems(run.id);
+      const start = probs.findIndex(p => String(p.problem_id) === String(problem_id));
+      if (start < 0) return;
+      closeRuns();
+      if (run.source !== currentSource) await changeSource(run.source, { keepTab: true });
+      closeMobilePanel();
+      activeRunId = null; runMode = false; freeMode = true; runItems = []; document.getElementById('run-progress').style.display = 'none';
+      focusSession = null; retryQueue = []; retryQueued = new Set(); retryPhase = false;
+      allProblems = probs;
+      document.getElementById('st-total').textContent = probs.length;
+      document.getElementById('st-total-wrap').style.display = '';
+      document.getElementById('cfg-pill-total').textContent = `/ ${probs.length}`;
+      runIdx = start - 1; sessionOk = 0; sessionNo = 0; updateSessionUI(); renderFreeList(); nextProblem();
     }
 	
     async function resumeRun(runId) {
@@ -6600,7 +6823,7 @@
         const rvRun = dbQueryOne('SELECT id FROM runs WHERE uuid=?', [rvUuid]);
         activeRunId = rvRun ? rvRun.id : null;
         // T19 (bug "0%" en Runs pese a acertar): startReview() creaba el run
-        // pero nunca sus run_items, asi que localGetRuns() (que calcula
+        // pero nunca sus run_items, asi que la lista de Runs (localRunsPage, que calcula
         // ok_count a partir de run_items) siempre veia 0 aciertos para
         // reviews. Los run_items de Review son solo persistencia/historial
         // para la pestana Runs: la navegacion de la sesion sigue usando
