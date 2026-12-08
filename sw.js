@@ -1,5 +1,13 @@
 const CACHE_VERSION = 'tsumevault-20261208-0922';
 
+// C1: caché PERMANENTE de datos (SGF, josekis, WASM de sql.js). No lleva versión,
+// así que sobrevive a los despliegues; un SGF cambiado en origen se refresca con
+// ⚙ → «⟳ Redescargar seleccionadas». La página (tsumevault.html) usa el mismo nombre.
+const DATA_CACHE = 'tsumevault-data';
+// Cachés que activate no borra nunca, además de la de la versión actual.
+// tsumevault-archive-data: copia sin conexión del archivo de partidas (js/archive.js).
+const KEEP_CACHES = [DATA_CACHE, 'tsumevault-archive-data'];
+
 const STATIC_ASSETS = [
   '/tsumevault/tsumevault.html',
   '/tsumevault/wgo/wgo.min.js',
@@ -44,11 +52,15 @@ self.addEventListener('install', e => {
   self.skipWaiting();
 });
 
-// Activación: borrar caches antiguas
+// Activación: borrar solo las cachés de versiones anteriores de la app
+// (tsumevault-<fecha>); las de KEEP_CACHES y las ajenas a la app se conservan.
+function isOldAppCache(k) {
+  return k.startsWith('tsumevault-') && k !== CACHE_VERSION && !KEEP_CACHES.includes(k);
+}
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k)))
+      Promise.all(keys.filter(isOldAppCache).map(k => caches.delete(k)))
     )
   );
   self.clients.claim();
@@ -68,7 +80,7 @@ self.addEventListener('fetch', e => {
   // la última conocida). Se guarda por ruta, sin query.
   if (url.pathname.endsWith('/joseki/manifest.json')) {
     e.respondWith(
-      caches.open(CACHE_VERSION).then(async cache => {
+      caches.open(DATA_CACHE).then(async cache => {
         try {
           const response = await fetch(e.request, { cache: 'no-store' });
           if (response.ok) await cache.put(url.pathname, response.clone());
@@ -87,7 +99,7 @@ self.addEventListener('fetch', e => {
   // borran las versiones de la misma ruta con otro hash.
   if (url.pathname.includes('/joseki/') && url.pathname.endsWith('.json')) {
     e.respondWith(
-      caches.open(CACHE_VERSION).then(async cache => {
+      caches.open(DATA_CACHE).then(async cache => {
         const cached = await cache.match(e.request);
         if (cached) return cached;
         const response = await fetch(e.request);
@@ -104,10 +116,13 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // SGFs — cache-first con fallback a network
+  // SGFs — cache-first con fallback a network. Los de la app (/tsumevault/:
+  // problemas y partidas) van a la caché permanente; los demás (lecciones del
+  // player en /player/lessons/, que se regraban) siguen en la de la versión.
   if (url.pathname.endsWith('.sgf')) {
+    const sgfCache = url.pathname.startsWith('/tsumevault/') ? DATA_CACHE : CACHE_VERSION;
     e.respondWith(
-      caches.open(CACHE_VERSION).then(async cache => {
+      caches.open(sgfCache).then(async cache => {
         const cached = await cache.match(e.request);
         if (cached) return cached;
         try {
@@ -125,7 +140,7 @@ self.addEventListener('fetch', e => {
   // sql.js WASM desde CDN — cache on demand
   if (url.hostname === 'cdnjs.cloudflare.com') {
     e.respondWith(
-      caches.open(CACHE_VERSION).then(async cache => {
+      caches.open(DATA_CACHE).then(async cache => {
         const cached = await cache.match(e.request);
         if (cached) return cached;
         const response = await fetch(e.request);
@@ -148,33 +163,5 @@ self.addEventListener('message', e => {
     const port = e.ports?.[0];
     if (port) port.postMessage({ type: 'CACHE_VERSION', version: CACHE_VERSION });
     else e.source?.postMessage({ type: 'CACHE_VERSION', version: CACHE_VERSION });
-    return;
-  }
-
-  if (e.data?.type === 'PRECACHE_SGFS') {
-    const urls = e.data.urls || [];
-    const sessionId = e.data.sessionId;
-    const BATCH = 20;
-    caches.open(CACHE_VERSION).then(async cache => {
-      let done = 0;
-      for (let i = 0; i < urls.length; i += BATCH) {
-        const batch = urls.slice(i, i + BATCH);
-        await Promise.all(batch.map(async url => {
-          const cached = await cache.match(url);
-          if (!cached) {
-            try {
-              const response = await fetch(url);
-              if (response.ok) cache.put(url, response.clone());
-            } catch {}
-          }
-          done++;
-        }));
-        if (Math.floor(done / 25) > Math.floor((done - BATCH) / 25)) {
-          e.source?.postMessage({ type: 'PRECACHE_PROGRESS', done, total: urls.length, sessionId });
-        }
-      }
-      e.source?.postMessage({ type: 'PRECACHE_DONE', total: urls.length, sessionId });
-    });
-    return;
   }
 });

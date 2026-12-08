@@ -20,7 +20,7 @@ function fnSource(name) {
 }
 
 // 1. HTML
-const det = html.match(/<details class="cfg-section" id="cfg-srv"[^>]*>[\s\S]*?<\/details>/);
+const det = html.match(/<details class="cfg-section cfg-fold" id="cfg-srv"[^>]*>[\s\S]*?<\/details>/);   // C2: clase común de plegables
 check('el estado del servidor es un <details>', !!det);
 check('cerrado por defecto (sin atributo open)', !!det && !/<details[^>]*\bopen\b/.test(det[0].split('\n')[0]));
 const summ = det && det[0].match(/<summary[\s\S]*?<\/summary>/);

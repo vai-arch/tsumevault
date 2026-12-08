@@ -814,12 +814,12 @@
     .tag-chip { display:inline-flex; align-items:center; gap:5px; font-family:var(--mono); font-size:9px; color:var(--gold); border:1px solid var(--gold-dim); border-radius:10px; padding:2px 7px; line-height:1.4; }
     .tag-chip .tag-x { cursor:pointer; color:var(--dim2); font-size:10px; }
     .tag-chip .tag-x:hover { color:#e5484d; }
-    /* SP1: estado del servidor plegable */
-    #cfg-srv > summary { list-style:none; display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none; }
-    #cfg-srv > summary::-webkit-details-marker { display:none; }
-    #cfg-srv:not([open]) > summary { margin-bottom:0; }
-    #cfg-srv .srv-arrow { display:inline-block; transition:transform .15s; letter-spacing:0; }
-    #cfg-srv[open] .srv-arrow { transform:rotate(90deg); }
+    /* SP1/C2: bloques plegables de ⚙ (Servidor, Tablero y piedras) */
+    .cfg-fold > summary { list-style:none; display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none; }
+    .cfg-fold > summary::-webkit-details-marker { display:none; }
+    .cfg-fold:not([open]) > summary { margin-bottom:0; }
+    .cfg-fold .fold-arrow { display:inline-block; transition:transform .15s; letter-spacing:0; }
+    .cfg-fold[open] .fold-arrow { transform:rotate(90deg); }
     .cfg-section-title {
       font-family: var(--mono);
       font-size: 10px;
@@ -1313,8 +1313,9 @@
         </div>
         <div id="cfg-modal-body">
 
-          <!-- BOARD + STONES en dos columnas -->
-          <div class="cfg-section">
+          <!-- BOARD + STONES en dos columnas (C2: plegable, cerrado por defecto; se recuerda abierto/cerrado) -->
+          <details class="cfg-section cfg-fold" id="cfg-board">
+            <summary class="cfg-section-title"><span class="fold-arrow">▸</span>Tablero y piedras</summary>
             <!-- E2: destino de los cambios (estilo por defecto o una sección) -->
             <div id="bs-target-row">
               <span class="cfg-visual-col-title" style="margin:0">Apply to</span>
@@ -1366,7 +1367,7 @@
               </div>
 
             </div>
-          </div>
+          </details>
 
           <!-- SYNC -->
           <div class="cfg-section">
@@ -1392,8 +1393,8 @@
               <span class="s-tot" id="cfg-pill-total"></span>
             </div>
             <!-- ST1: estado del servidor (SP1: plegable, cerrado por defecto; se recuerda abierto/cerrado) -->
-            <details class="cfg-section" id="cfg-srv">
-              <summary class="cfg-section-title"><span class="srv-arrow">▸</span>Servidor
+            <details class="cfg-section cfg-fold" id="cfg-srv">
+              <summary class="cfg-section-title"><span class="fold-arrow">▸</span>Servidor
                 <span id="cfg-srv-dot" title="Consultando…" style="font-size:12px;letter-spacing:0;color:var(--dim2);">●</span>
                 <button id="cfg-srv-refresh" type="button" title="Actualizar" style="margin-left:auto;font-family:var(--mono);font-size:10px;background:transparent;border:1px solid var(--border2);color:var(--dim);border-radius:2px;padding:1px 7px;cursor:pointer;">↻</button></summary>
               <div id="cfg-srv-status" style="font-family:var(--mono);font-size:10px;line-height:1.7;color:var(--dim);">—</div>
@@ -1494,7 +1495,7 @@
 				  style="font-family:var(--mono);font-size:11px;background:var(--panel2,#333);color:var(--dim);border:1px solid var(--dim2);padding:5px 12px;cursor:pointer;border-radius:2px;">
 				  Verificar
 				</button>
-				<button id="cfg-cache-btn" onclick="cfgStartPrecache()"
+				<button id="cfg-cache-btn" onclick="sgfPrecache('manual')"
 				  style="font-family:var(--mono);font-size:11px;background:var(--gold);color:#000;border:none;padding:5px 12px;cursor:pointer;border-radius:2px;">
 				  Descargar pendientes
 				</button>
@@ -4615,6 +4616,12 @@
         srvBtn.addEventListener('click', e => { e.preventDefault(); renderServerStatus(); });   // dentro del summary: que no pliegue
         srvBox.open = lsGet(SRV_STATUS_OPEN_KEY) === '1';
         srvBox.addEventListener('toggle', () => lsSet(SRV_STATUS_OPEN_KEY, srvBox.open ? '1' : '0'));
+      }
+      const boardBox = document.getElementById('cfg-board');   // C2: Tablero y piedras plegable
+      if (!boardBox.dataset.bound) {
+        boardBox.dataset.bound = '1';
+        boardBox.open = lsGet(BOARD_CFG_OPEN_KEY) === '1';
+        boardBox.addEventListener('toggle', () => lsSet(BOARD_CFG_OPEN_KEY, boardBox.open ? '1' : '0'));
       }
       const tagAdd = document.getElementById('cfg-tag-add'), tagNew = document.getElementById('cfg-tag-new');
       if (!tagAdd.dataset.bound) { tagAdd.dataset.bound = '1'; tagAdd.addEventListener('click', cfgAddTag); }
@@ -7863,6 +7870,7 @@
     // ══ ST1: ESTADO DEL SERVIDOR (sección de ⚙) ══
     // SP1: plegable; cerrado solo se ve el punto de color (nivel y avisos en su tooltip).
     const SRV_STATUS_OPEN_KEY = 'srv_status_open';
+    const BOARD_CFG_OPEN_KEY = 'cfg_board_open';   // C2: ⚙ «Tablero y piedras» abierto/cerrado
     function paintSrvDot(color, tip) {
       const dot = document.getElementById('cfg-srv-dot'); if (!dot) return;
       dot.style.color = color; dot.title = tip;
@@ -9742,43 +9750,136 @@
 	  if ('serviceWorker' in navigator) {
 		navigator.serviceWorker.register('/tsumevault/sw.js?' + SW_VERSION).then(() => {
 		  updateSwVersionLabel();
-		  if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
-		    navigator.serviceWorker.ready.then(() => precacheSgfs());
-		  }
 		});
 	  }
+	  // C1: descarga automática y suave de los SGF que falten (no en local)
+	  if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') sgfPrecache('auto');
+	  try { localStorage.removeItem('sgf_cached_count'); } catch (e) { }   // C1: contador antiguo de «Verificar», ya sin uso
 	})();
 
-    function precacheSgfs() {
-      if (!('serviceWorker' in navigator)) return;
-      const urls = dbQuery(
-        'SELECT p.sgf_path FROM problems p JOIN chapters ch ON ch.id=p.chapter_id WHERE ch.mostrar=1 AND p.sgf_path IS NOT NULL',
-        []
-      ).map(r => sgfUrl(r.sgf_path)); // FC12
-      navigator.serviceWorker.ready.then(reg => { reg.active?.postMessage({ type: 'PRECACHE_SGFS', urls }); });
-    }
-	
-	
-	function cfgVerifyCache() {
-	  const el = document.getElementById('cfg-cache-status');
-	  const cached = localStorage.getItem('sgf_cached_count');
-	  const total = dbQuery('SELECT COUNT(*) as n FROM problems p JOIN chapters ch ON ch.id=p.chapter_id WHERE ch.mostrar=1 AND p.sgf_path IS NOT NULL', [])[0]?.n || 0;
-	  if (cached === null) {
-		el.textContent = `? / ${total} SGFs — nunca descargado`;
-		el.style.color = 'var(--dim)';
-	  } else {
-		const n = parseInt(cached);
-		el.textContent = `${n} / ${total} SGFs cacheados`;
-		el.style.color = n >= total ? 'var(--green, #4caf50)' : 'var(--gold)';
-	  }
-	}
+    // C1: caché offline de SGF. Vive en la caché PERMANENTE 'tsumevault-data' (la
+    // misma que DATA_CACHE de sw.js), que no se borra al desplegar. La descarga la
+    // hace la página y no el service worker: el navegador para el SW a los pocos
+    // minutos y cortaba la descarga a medias. Solo hay una descarga a la vez; la
+    // automática (al abrir la app) va más suave y el botón la acelera.
+    const SGF_DATA_CACHE = 'tsumevault-data';
+    const SGF_DL_CONC = { auto: 4, manual: 12 };   // descargas en paralelo por modo
+    const SGF_DL_TIMEOUT_MS = 15000;               // por fichero; un SGF colgado cuenta como fallido
+    let sgfDl = null;   // descarga en curso: { mode, total, done, failed, pendingBy, promise }
 
-	// R2/T27: modo force — el precache vive en el service worker (que salta los ya
-	// cacheados); en vez de tocar el SW, la pagina borra de TODAS las caches (Cache
-	// API) las URLs de los SGF de las SOURCES marcadas (todos sus problemas, visibles
-	// u ocultos: borrar de mas es inocuo) antes de relanzar el precache normal, que
-	// asi solo vuelve a bajar del origen lo borrado. Util cuando un SGF se corrige
-	// en origen (en la practica, my_collections).
+    // SGF de los capítulos visibles, sin repetir: [{ url (absoluta), source }]
+    function sgfVisibleItems() {
+      const rows = dbQuery('SELECT p.sgf_path, p.source FROM problems p JOIN chapters ch ON ch.id=p.chapter_id WHERE ch.mostrar=1 AND p.sgf_path IS NOT NULL', []);
+      const seen = new Map();
+      for (const r of rows) {
+        const url = new URL(sgfUrl(r.sgf_path), location.href).href; // FC12
+        if (!seen.has(url)) seen.set(url, { url, source: r.source });
+      }
+      return [...seen.values()];
+    }
+    async function sgfMissing(cache, items) {
+      const have = new Set((await cache.keys()).map(r => r.url));
+      return items.filter(it => !have.has(it.url));
+    }
+    function sgfBySource(items) {
+      const by = {};
+      for (const it of items) by[it.source] = (by[it.source] || 0) + 1;
+      return Object.entries(by).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s} ${n}`).join(', ');
+    }
+    async function sgfFetchOne(cache, url) {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), SGF_DL_TIMEOUT_MS);   // cubre también la lectura del cuerpo
+      try {
+        const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+        if (!r.ok) return false;
+        await cache.put(url, r);
+        return true;
+      } catch (e) { return false; }
+      finally { clearTimeout(t); }
+    }
+
+    // mode: 'auto' (al abrir la app, en silencio) | 'manual' (botón en ⚙).
+    // Si ya hay una descarga, no lanza otra: con 'manual' la acelera y muestra su progreso.
+    function sgfPrecache(mode = 'auto') {
+      if (sgfDl) { if (mode === 'manual') sgfDl.mode = 'manual'; sgfDlRender(); return sgfDl.promise; }
+      if (!('caches' in window) || !db) return Promise.resolve(null);
+      const st = sgfDl = { mode, total: null, done: 0, failed: 0, pendingBy: '', error: null, promise: null };
+      sgfDlRender();
+      st.promise = (async () => {
+        try {
+          const cache = await caches.open(SGF_DATA_CACHE);
+          const todo = await sgfMissing(cache, sgfVisibleItems());
+          st.total = todo.length; st.pendingBy = sgfBySource(todo);
+          sgfDlRender();
+          let next = 0, active = 0;
+          await new Promise(resolve => {
+            const pump = () => {
+              while (active < SGF_DL_CONC[st.mode] && next < todo.length) {
+                const url = todo[next++].url; active++;
+                sgfFetchOne(cache, url).then(ok => { if (!ok) st.failed++; }, () => { st.failed++; })
+                  .then(() => { active--; st.done++; sgfDlRender(); pump(); });
+              }
+              if (active === 0 && next >= todo.length) resolve();
+            };
+            pump();
+          });
+        } catch (e) {
+          console.warn('[precache]', e);
+          st.error = String((e && e.message) || e);
+        }
+        sgfDl = null;
+        sgfDlFinish(st);
+        return st;
+      })();
+      return st.promise;
+    }
+    function sgfDlRender() {
+      const st = sgfDl;
+      const btn = document.getElementById('cfg-cache-btn'), btnF = document.getElementById('cfg-cache-force-btn');
+      const prog = document.getElementById('cfg-cache-progress');
+      if (!st || !btn || !prog) return;
+      btn.disabled = st.mode === 'manual';   // en automática, el botón sigue activo para acelerarla
+      if (st.mode === 'manual') btn.textContent = 'Descargando...';
+      if (btnF) btnF.disabled = true;
+      if (st.mode === 'auto' && !st.total) return;   // la automática solo se ve si hay algo que bajar
+      prog.style.display = 'block';
+      prog.textContent = st.total == null ? 'Comprobando caché…'
+        : `${st.done} / ${st.total}` + (st.failed ? ` · fallidos: ${st.failed}` : '') + (st.pendingBy ? ` → ${st.pendingBy}` : '');
+    }
+    function sgfDlFinish(st) {
+      const btn = document.getElementById('cfg-cache-btn'), btnF = document.getElementById('cfg-cache-force-btn');
+      const prog = document.getElementById('cfg-cache-progress');
+      if (btn) { btn.disabled = false; btn.textContent = 'Descargar pendientes'; }
+      if (btnF) btnF.disabled = false;
+      if (prog && (st.mode === 'manual' || st.total || st.error)) {
+        prog.style.display = 'block';
+        prog.textContent = st.error ? `Error: ${st.error}`
+          : !st.total ? 'Nada pendiente'
+          : `Completado: ${st.done - st.failed} descargados` + (st.failed ? ` · ${st.failed} fallidos (se reintentan en la próxima descarga)` : '');
+      }
+      if (st.mode === 'manual' || st.total) cfgVerifyCache();
+    }
+
+    // «Verificar»: cuenta de verdad cuántos SGF visibles hay en la caché.
+    async function cfgVerifyCache() {
+      const el = document.getElementById('cfg-cache-status'); if (!el) return;
+      if (!('caches' in window) || !db) { el.textContent = 'Caché no disponible'; el.style.color = 'var(--dim)'; return; }
+      el.textContent = 'Comprobando…'; el.style.color = 'var(--dim)';
+      try {
+        const items = sgfVisibleItems();
+        const missing = await sgfMissing(await caches.open(SGF_DATA_CACHE), items);
+        const n = items.length - missing.length;
+        el.textContent = `${n} / ${items.length} SGFs cacheados` + (missing.length ? ` — faltan: ${sgfBySource(missing)}` : '');
+        el.style.color = missing.length ? 'var(--gold)' : 'var(--green, #4caf50)';
+      } catch (e) {
+        el.textContent = 'No se pudo leer la caché'; el.style.color = 'var(--accent)';
+      }
+    }
+
+	// R2/T27: redescarga por source — borra de la caché las URLs de los SGF de las
+	// SOURCES marcadas (todos sus problemas, visibles u ocultos: borrar de más es
+	// inocuo) y lanza la descarga normal, que así vuelve a bajar del origen lo
+	// borrado. Útil cuando un SGF se corrige en origen (en la práctica, my_collections).
 	function renderCfgCacheSources() {
 	  const box = document.getElementById('cfg-cache-src-list'); if (!box) return;
 	  box.innerHTML = '';
@@ -9790,68 +9891,20 @@
 		lab.appendChild(chk); lab.appendChild(document.createTextNode(s)); box.appendChild(lab);
 	  }
 	}
-	function cfgForcePrecache() {
+	async function cfgForcePrecache() {
+	  if (sgfDl || !('caches' in window)) return;
 	  const sources = [...document.querySelectorAll('.cfg-cache-src:checked')].map(c => c.value);
 	  if (!sources.length) { alert('Marca al menos una source.'); return; }
 	  if (!confirm('Se borrarán de la caché los SGF de: ' + sources.join(', ') + '\ny se volverán a descargar del origen.\n¿Continuar?')) return;
-	  cfgStartPrecache(sources);
-	}
-	// forceSources: null = solo descargar pendientes; array de sources = borrar antes
-	// de la cache los SGF de esas sources (T27).
-	function cfgStartPrecache(forceSources = null) {
-	  if (!('serviceWorker' in navigator)) return;
-	  const btn = document.getElementById('cfg-cache-btn');
-	  const btnF = document.getElementById('cfg-cache-force-btn');
-	  const progress = document.getElementById('cfg-cache-progress');
-	  btn.disabled = true; if (btnF) btnF.disabled = true;
-	  btn.textContent = 'Descargando...';
-	  progress.style.display = 'block';
-	  const force = Array.isArray(forceSources) && forceSources.length > 0;
-	  const toUrl = r => sgfUrl(r.sgf_path); // FC12
-	  const rows = dbQuery('SELECT p.sgf_path, p.source FROM problems p JOIN chapters ch ON ch.id=p.chapter_id WHERE ch.mostrar=1 AND p.sgf_path IS NOT NULL', []);
-	  const urls = rows.map(toUrl), urlSrc = rows.map(r => r.source);   // T27.1: source paralelo a cada url, para el desglose
-	  const delUrls = force ? dbQuery(`SELECT p.sgf_path FROM problems p WHERE p.sgf_path IS NOT NULL AND p.source IN (${forceSources.map(() => '?').join(',')})`, forceSources).map(toUrl) : [];
-	  progress.textContent = force ? `Borrando caché de ${delUrls.length} SGF…` : 'Iniciando...';
-	  const total = urls.length;
-	  const sessionId = Date.now();
-	  const prep = force && ('caches' in window)
-		? caches.keys().then(keys => Promise.all(keys.map(k =>
-			caches.open(k).then(c => Promise.all(delUrls.map(u => c.delete(u)))))))
-		  .catch(e => { console.warn('[precache] no se pudo limpiar la caché', e); })
-		: Promise.resolve();
-	  // T27.1: diagnostico — cuantos de los `urls` estan ya en alguna cache (el SW los
-	  // saltara) y cuantos va a descargar de verdad. El progreso del SW cuenta `done`
-	  // tambien para los saltados, asi que sin esto parece que se redescarga todo.
-	  let pendingN = null, pendingBy = '';
-	  const diag = ('caches' in window)
-		? prep.then(() => caches.keys()).then(keys => Promise.all(keys.map(k => caches.open(k).then(c => c.keys()))))
-		  .then(lists => {
-			const have = new Set(); for (const l of lists) for (const r of l) have.add(r.url);
-			const by = {}; pendingN = 0;
-			urls.forEach((u, i) => { if (!have.has(new URL(u, location.href).href)) { pendingN++; by[urlSrc[i]] = (by[urlSrc[i]] || 0) + 1; } });
-			pendingBy = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s} ${n}`).join(', ');
-		  })
-		  .catch(e => { console.warn('[precache] no se pudo inspeccionar la caché', e); })
-		: prep;
-	  const label = () => pendingN == null ? '' : ` (ya en caché: ${total - pendingN} · por descargar: ${pendingN}${pendingBy ? ' → ' + pendingBy : ''})`;
-	  diag.then(() => { progress.textContent = 'Iniciando...' + label(); return navigator.serviceWorker.ready; }).then(reg => {
-		reg.active?.postMessage({ type: 'PRECACHE_SGFS', urls, sessionId });
-	  });
-	  const handler = e => {
-		if (e.data?.sessionId !== sessionId) return;
-		if (e.data?.type === 'PRECACHE_PROGRESS') {
-		  progress.textContent = `${e.data.done} / ${total}` + label();
-		}
-		if (e.data?.type === 'PRECACHE_DONE') {
-		  navigator.serviceWorker.removeEventListener('message', handler);
-		  btn.disabled = false; if (btnF) btnF.disabled = false;
-		  btn.textContent = 'Descargar pendientes';
-		  progress.textContent = `Completado: ${total} SGFs`;
-		  localStorage.setItem('sgf_cached_count', total);
-		  cfgVerifyCache();
-		}
-	  };
-	  navigator.serviceWorker.addEventListener('message', handler);
+	  const delUrls = dbQuery(`SELECT p.sgf_path FROM problems p WHERE p.sgf_path IS NOT NULL AND p.source IN (${sources.map(() => '?').join(',')})`, sources)
+		.map(r => new URL(sgfUrl(r.sgf_path), location.href).href); // FC12
+	  const prog = document.getElementById('cfg-cache-progress');
+	  if (prog) { prog.style.display = 'block'; prog.textContent = `Borrando caché de ${delUrls.length} SGF…`; }
+	  try {
+		const cache = await caches.open(SGF_DATA_CACHE);
+		await Promise.all(delUrls.map(u => cache.delete(u)));
+	  } catch (e) { console.warn('[precache] no se pudo limpiar la caché', e); }
+	  sgfPrecache('manual');
 	}
   </script>
 </body>
