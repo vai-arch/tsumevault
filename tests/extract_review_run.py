@@ -34,8 +34,8 @@ chunks.append(lines[find_line("const CH_HAS_VISIBLE =")].strip())
 for m in ("function dbExec(", "function dbQuery(", "function dbQueryOne(", "function createSchema(",
           "function localDateStr(", "function diffLabel(", "function runItemCounts(", "function localGetLastRunStatsAll(",
           "const SOURCE_GROUPS =", "function sourceGroupRank(", "function sortSourcesByGroup(",
-          "function isRunFromReviewSource(", "function localNextRunCandidate(", "function localSourceRunDoneToday(",
-          "function runCandidateTitle("):
+          "function isRunFromReviewSource(", "function localRunCandidates(", "function localSourceRunDoneToday(",
+          "function runCandidateTitle(", "function rvRunButton("):
     grab(m)
 bundle = "\n\n".join(chunks)
 io.open(os.path.join(_HERE, "review_run_bundle.js"), "w", encoding="utf-8", newline="").write(bundle)

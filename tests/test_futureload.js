@@ -54,7 +54,7 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
     'renderFutureLoad', 'renderGlobalPending',
     'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity', 'refreshReviewMaturity',   // TVREQ-77
     'sourceGroupRank', 'sortSourcesByGroup', 'isRunFromReviewSource',
-    'diffLabel', 'runItemCounts', 'localGetLastRunStatsAll', 'localNextRunCandidate', 'localSourceRunDoneToday', 'runCandidateTitle', 'launchChapterRun'];   // Run desde Review: orden de filas (fuentes 'a'/'b' sin grupo → sin ▶)
+    'diffLabel', 'runItemCounts', 'localGetLastRunStatsAll', 'localRunCandidates', 'rvRunButton', 'localSourceRunDoneToday', 'runCandidateTitle', 'launchChapterRun'];   // Run desde Review: orden de filas (fuentes 'a'/'b' sin grupo → sin ▶)
   vm.runInContext(names.map(n => (src.includes('async function ' + n + '(') ? 'async ' : '') + fnSource(n)).join('\n\n'), ctx);
   vm.runInContext(src.match(/const SOURCE_GROUPS = \[[\s\S]*?\n\s*\];/)[0], ctx);
   vm.runInContext(src.match(/const CH_HAS_VISIBLE = [^\n]*/)[0], ctx);
@@ -178,7 +178,8 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   check('Run desde Review: filas All, puras, lecciones y sin grupo', J(rowNames()) === J(['All', 'tsumego_hero', 'guo_juan', 'a', 'b']), J(rowNames()));
   const thRow = rows()[1], btn = thRow.children[1].children && thRow.children[1].children[0];
   check('Run desde Review: la fuente pura con candidato lleva ▶ con tooltip y conserva el contador',
-    btn && btn.textContent === '▶' && btn.title === 'Col TH · TH1 · 17k · sin intentar' && thRow.children[1].children[1].textContent === '✓ done', btn && btn.title);
+    btn && btn.textContent === '▶ 1' && btn.title === '1 capítulo por trabajar (1 sin intentar · 0 flojos)\nSiguiente: Col TH · TH1 · 17k · sin intentar' &&   // RC1: ▶ N
+    thRow.children[1].children[1].textContent === '✓ done', btn && btn.title);
   check('Run desde Review: una fuente de lecciones no lleva ▶', rows()[2].children[1].textContent === '✓ done' && !(rows()[2].children[1].children || []).length);
   ((btn && btn.listeners.click) || []).forEach(f => f({ stopPropagation() { } }));
   await new Promise(r => setTimeout(r, 0));
@@ -189,7 +190,7 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   ctx.renderGlobalPending();
   const doneBtn = rows()[1].children[1].children && rows()[1].children[1].children[0];
   check('Run desde Review: tras un Run completado hoy (aunque flojo) el ▶ queda atenuado e inactivo, con tooltip',
-    !!doneBtn && doneBtn.textContent === '▶' && doneBtn.title === 'Run de hoy hecho' && doneBtn.style.opacity === '.4' && !(doneBtn.listeners.click || []).length && doneBtn.attrs['aria-disabled'] === 'true'
+    !!doneBtn && doneBtn.textContent === '▶ 1' && doneBtn.title === 'Run de hoy hecho · 1 capítulo por trabajar (0 sin intentar · 1 flojo)' && doneBtn.style.opacity === '.4' && !(doneBtn.listeners.click || []).length && doneBtn.attrs['aria-disabled'] === 'true'
     && rows()[1].children[1].children[1].textContent === '✓ done', doneBtn && doneBtn.title);
   run(`startRunCalls.length = 0`); ((doneBtn && doneBtn.listeners.click) || []).forEach(f => f({ stopPropagation() { } }));
   check('Run desde Review: pulsar el ▶ atenuado no lanza nada', run('startRunCalls.length') === 0);

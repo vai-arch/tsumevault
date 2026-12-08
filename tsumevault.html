@@ -2730,12 +2730,12 @@
       return [...sources].sort((a, b) => sourceGroupRank(a) - sourceGroupRank(b) || (a < b ? -1 : a > b ? 1 : 0));
     }
     function isRunFromReviewSource(source) { return sourceGroupRank(source) === 0; }
-    // Siguiente capitulo "Needs work" de una fuente, con el mismo criterio que el filtro
-    // de Collections: mostrar=1, con problemas visibles, y sin Run de capitulo cerrado o
+    // Capitulos "Needs work" de una fuente, con el mismo criterio que el filtro de
+    // Collections: mostrar=1, con problemas visibles, y sin Run de capitulo cerrado o
     // con su ultimo % por debajo de PCT_GREEN (un Run abandonado cuenta como flojo).
     // Orden: menor nivel (sin dificultad, al final), dentro del nivel primero los sin
     // intentar y luego los flojos; desempate por diff_avg y despues coleccion/capitulo.
-    function localNextRunCandidate(source) {
+    function localRunCandidates(source) {
       const stats = localGetLastRunStatsAll(source);
       const chaps = dbQuery(`
         SELECT chapters.id, chapters.set_id, chapters.name, chapters.chapter_num, chapters.diff_avg, c.name AS collection_name
@@ -2757,7 +2757,18 @@
         || (a.diff_avg ?? 0) - (b.diff_avg ?? 0)
         || str(a.collection_name).localeCompare(str(b.collection_name)) || str(a.chapter_name).localeCompare(str(b.chapter_name))
         || a.chapter_id - b.chapter_id);
-      return cands[0] || null;
+      return cands;
+    }
+    // RC1: ▶ de la fila de una fuente pura en Review. Lleva el numero de capitulos
+    // por trabajar; null = sin boton (nada que lanzar y Run de hoy no hecho).
+    function rvRunButton(cands, doneToday) {
+      const n = cands.length;
+      if (!n && !doneToday) return null;
+      const fresh = cands.filter(c => c.pct == null).length;
+      const left = n ? `${n} capítulo${n === 1 ? '' : 's'} por trabajar (${fresh} sin intentar · ${n - fresh} flojo${n - fresh === 1 ? '' : 's'})` : '';
+      const text = n ? `▶ ${n}` : '▶';
+      if (doneToday) return { text, active: false, cand: null, title: 'Run de hoy hecho' + (n ? ' · ' + left : '') };
+      return { text, active: true, cand: cands[0], title: `${left}\nSiguiente: ${runCandidateTitle(cands[0])}` };
     }
     // Limite de un Run al dia por fuente: true si hay un Run de la fuente (no de Review)
     // cerrado hoy (dia local) con todos sus problemas contestados (criterio de Focus).
@@ -6363,15 +6374,17 @@
         // ▶ siguiente Run "Needs work" (solo fuentes puras, maximo uno completado al dia).
         // Con el Run de hoy hecho el ▶ queda atenuado e inactivo (distinto de "nada que lanzar",
         // que no muestra ▶). Sin `disabled`: asi el tooltip sigue saliendo al pasar el S Pen.
-        const pure = isRunFromReviewSource(source), doneToday = pure && localSourceRunDoneToday(source);
-        const cand = pure && !doneToday ? localNextRunCandidate(source) : null;
-        if (cand || doneToday) {
+        // RC1: el boton lleva cuantos capitulos quedan por trabajar (▶ N).
+        const pure = isRunFromReviewSource(source);
+        const rb = pure ? rvRunButton(localRunCandidates(source), localSourceRunDoneToday(source)) : null;
+        const cand = rb && rb.cand;
+        if (rb) {
           const right = document.createElement('span');
           right.style.cssText = 'display:flex;align-items:center;gap:8px;';
           const runBtn = document.createElement('button');
           runBtn.className = 'rv-run-btn';
-          runBtn.textContent = '▶';
-          runBtn.title = cand ? runCandidateTitle(cand) : 'Run de hoy hecho';
+          runBtn.textContent = rb.text;
+          runBtn.title = rb.title;
           runBtn.style.cssText = `background:transparent;border:1px solid var(--border2);color:${cand ? 'var(--gold)' : 'var(--dim2)'};cursor:${cand ? 'pointer' : 'default'};font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;${cand ? '' : 'opacity:.4;'}`;
           if (cand) runBtn.addEventListener('click', e => { e.stopPropagation(); launchChapterRun(cand); });
           else runBtn.setAttribute('aria-disabled', 'true');

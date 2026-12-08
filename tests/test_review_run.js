@@ -19,7 +19,7 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
   ctx.createSchema();
   const run = (c) => vm.runInContext(c, ctx);
   const J = (x) => JSON.stringify(x);
-  const cand = (s) => ctx.localNextRunCandidate(s);
+  const cand = (s) => ctx.localRunCandidates(s)[0] || null;   // RC1: el ▶ lanza el primero de la lista
   let runSeq = 0;
   // Run cerrado de un capitulo con `ok` aciertos de `total`; `pending` items sin contestar.
   function addRun(source, chapter_id, ok, total, { pending = 0, type = 'chapter', closed_at = '2026-01-01T10:00:00Z', status = 'closed', set_id = 1 } = {}) {
