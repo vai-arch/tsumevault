@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.setrecursionlimit(20000)
-VERSION = 'v35 - :stones colgado de otro :stones (montaje piedra a piedra) se suma a la posicion en vez de reemplazarla; v34 - turno: sin jugada previa (inicio o tras un diagrama) juega siempre negro, las variaciones del arbol no deciden el color; v33 - los pases no deciden el color; v32 - :add en un nodo SIN variaciones se guarda dentro de ese nodo (no cambia el turno, se recupera al volver a el); en un nodo CON variaciones crea un nodo nuevo que reinicia el turno (juega negro) y en el que retroceder se para; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
+VERSION = 'v36 - :add: cuenta como nodo con variaciones tambien el que las tuvo en un clip anterior; v35 - :stones colgado de otro :stones (montaje piedra a piedra) se suma a la posicion en vez de reemplazarla; v34 - turno: sin jugada previa (inicio o tras un diagrama) juega siempre negro, las variaciones del arbol no deciden el color; v33 - los pases no deciden el color; v32 - :add en un nodo SIN variaciones se guarda dentro de ese nodo (no cambia el turno, se recupera al volver a el); en un nodo CON variaciones crea un nodo nuevo que reinicia el turno (juega negro) y en el que retroceder se para; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
 B, W = 1, -1
 FLAG_MODE = 'white'         # flag=true en :move: 'white' (piedra blanca, validado en video, como :add) | 'ignore' | 'invert'
 ADD_MODE = 'auto2'          # :add -> 'auto2' (v26): en el nodo si no tiene jugada, si no nodo hijo; retroceder salta los retoques | 'auto' | 'child' (v22-v25) | 'inplace'
@@ -560,6 +560,8 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
         return node
 
     persisted_on = persisted is not None and MARKS_PERSIST == 'clip'
+    # v36: nodos (por camino) que tuvieron variaciones en clips anteriores del curso; el arbol se rehace en cada clip
+    kids_seen = uid_sigs.setdefault('__con_hijos__', set()) if uid_sigs is not None else set()
 
     def sig_key(node):
         return tuple(signature(node))
@@ -700,7 +702,8 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
             aprop = f"AE[{co((x, y))}]" if eff == 0 else f"{'AB' if eff == B else 'AW'}[{co((x, y))}]"
             keep_root_empty = ROOT_ADDS == 'child' and _is_synthetic_root(cur)
             inplace = not keep_root_empty and (ADD_MODE == 'inplace' or (ADD_MODE in ('auto', 'auto2') and not cur.move))
-            if ADD_TURN == 'node' and cur.children:
+            has_kids = bool(cur.children) or sig_key(cur) in kids_seen
+            if ADD_TURN == 'node' and has_kids:
                 inplace = False              # v32: el nodo ya tiene variaciones: el bloque va en un nodo nuevo
             if inplace and head_point(cur) == (x, y):
                 # v31: la piedra de cabecera es la jugada del nodo padre; los :add sobre ella dentro del diagrama
@@ -720,7 +723,7 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
             nxt = Node(uid, None, cur, False)
             nxt.adds = [((x, y), eff)]
             # v32: sobre una jugada sin variaciones es un retoque; con variaciones, un nodo que cuenta como turno
-            nxt.folded = not (ADD_TURN == 'node' and cur.children)
+            nxt.folded = not (ADD_TURN == 'node' and has_kids)
             nxt.nn = nn_next
             nn_next += 1
             cur.children.append(nxt)
@@ -802,6 +805,12 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
                 mark(len(out) - 1)
         else:
             warn[f'evento desconocido {op}'] += 1
+    stack = [root]
+    while stack:
+        n_ = stack.pop()
+        if n_.children:
+            kids_seen.add(sig_key(n_))
+            stack.extend(n_.children)
     if persisted_on:
         nodes_map, stack = {}, [root]
         while stack:
