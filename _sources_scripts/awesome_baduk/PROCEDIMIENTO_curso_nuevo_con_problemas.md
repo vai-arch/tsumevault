@@ -57,7 +57,7 @@ Raíz del proyecto: `C:\Users\victor.diaz\Documents\All\Go\tsumevault`
 
 | Script | Para qué | Notas |
 |---|---|---|
-| `awesome_to_player.py` | Convierte lecciones del export al formato del player (`.sgf`, `.json`, `.ogg` y `_draw.json`). Contiene `difficulty_from_group` (regla de niveles) y `load_course`. | Origen único de la regla de niveles. Versión v32 (piedras añadidas y turno, ver sección 11.5). Modos `--draw-only` y `--board-only` en la sección 11. Se detiene si no hay `lesson_ids.json` con contenido (salvo `--new-ids`). |
+| `awesome_to_player.py` | Convierte lecciones del export al formato del player (`.sgf`, `.json`, `.ogg` y `_draw.json`). Contiene `difficulty_from_group` (regla de niveles) y `load_course`. | Origen único de la regla de niveles. Versión v33 (piedras añadidas y turno, ver sección 11.5). Modos `--draw-only` y `--board-only` en la sección 11. Se detiene si no hay `lesson_ids.json` con contenido (salvo `--new-ids`). |
 | `diag_ocupadas.py` | Solo lectura: lista las jugadas sobre punto ocupado de un curso (instante, punto, piedra que ya había, eventos previos). | Usa el `awesome_to_player.py` de la misma carpeta. |
 | `compare_board.py` | Solo lectura: compara lo que se ve en el tablero entre lo publicado y lo regenerado con `--board-only`. | Sección 11. |
 | `census_draw.py` | Censo de los `draw-events` de `lessons.json` (tipos, colores, rango de coordenadas). | Confirmó el lienzo de 600×600. |
@@ -614,6 +614,8 @@ Connection, Never play those moves!, Do Not Jump):
   reinicia el turno como un diagrama (la siguiente jugada es **negra**, sea cual sea la anterior) y en el que
   retroceder se para.
 - `--add-turn none` vuelve al comportamiento de v31.
+- v33: cuando no hay jugada previa (inicio o justo tras un diagrama) el color sale de las variaciones del árbol,
+  pero un **pase** no cuenta (Aggressive Or Defensive? clip 2, 2:42: negra). Frente a v32 cambian 17 lecciones.
 
 ### 11.2 Dibujo (`_draw.json`)
 

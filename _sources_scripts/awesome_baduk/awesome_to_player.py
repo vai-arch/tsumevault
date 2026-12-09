@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.setrecursionlimit(20000)
-VERSION = 'v32 - :add en un nodo SIN variaciones se guarda dentro de ese nodo (no cambia el turno, se recupera al volver a el); en un nodo CON variaciones crea un nodo nuevo que reinicia el turno (juega negro) y en el que retroceder se para; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
+VERSION = 'v33 - turno: un pase del arbol no cuenta como hijo para decidir quien juega (tras un diagrama cuyas lineas empiezan con pase, juega negro); v32 - :add en un nodo SIN variaciones se guarda dentro de ese nodo (no cambia el turno, se recupera al volver a el); en un nodo CON variaciones crea un nodo nuevo que reinicia el turno (juega negro) y en el que retroceder se para; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
 B, W = 1, -1
 FLAG_MODE = 'white'         # flag=true en :move: 'white' (piedra blanca, validado en video, como :add) | 'ignore' | 'invert'
 ADD_MODE = 'auto2'          # :add -> 'auto2' (v26): en el nodo si no tiene jugada, si no nodo hijo; retroceder salta los retoques | 'auto' | 'child' (v22-v25) | 'inplace'
@@ -273,8 +273,10 @@ def last_color(n):
 
 def next_color(n):
     """Color que juega en n: el de sus hijos si los hay (los hermanos comparten color),
-    y si no, alternando respecto a la ultima jugada del camino (negro por defecto)."""
-    kids = collections.Counter(c.move[1] for c in n.children if c.move)
+    y si no, alternando respecto a la ultima jugada del camino (negro por defecto).
+    v33: los pases no cuentan como hijos (validado: Aggressive Or Defensive? clip 2, 2:42, E18 negra
+    desde un diagrama cuya linea empieza con pase blanco)."""
+    kids = collections.Counter(c.move[1] for c in n.children if c.move and c.move[0] != 'pass')
     if kids:
         return kids.most_common(1)[0][0]
     lc = last_color(n)
