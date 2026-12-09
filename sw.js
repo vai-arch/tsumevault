@@ -118,9 +118,28 @@ self.addEventListener('fetch', e => {
     return;
   }
 
+  // LS1: SGFs de las lecciones del player (/player/lessons/) — red primero: se
+  // regraban en el servidor sin cambiar la versión de la app y tienen que ir a
+  // juego con su .json, que nunca se cachea. La copia guardada solo se usa sin
+  // conexión.
+  if (url.pathname.endsWith('.sgf') && url.pathname.startsWith('/player/lessons/')) {
+    e.respondWith(
+      caches.open(CACHE_VERSION).then(async cache => {
+        try {
+          const response = await fetch(e.request, { cache: 'no-store' });
+          if (response.ok) await cache.put(e.request, response.clone());
+          return response;
+        } catch {
+          const cached = await cache.match(e.request);
+          return cached || new Response('SGF not available offline', { status: 503 });
+        }
+      })
+    );
+    return;
+  }
+
   // SGFs — cache-first con fallback a network. Los de la app (/tsumevault/:
-  // problemas y partidas) van a la caché permanente; los demás (lecciones del
-  // player en /player/lessons/, que se regraban) siguen en la de la versión.
+  // problemas y partidas) van a la caché permanente; los demás, a la de la versión.
   if (url.pathname.endsWith('.sgf')) {
     const sgfCache = url.pathname.startsWith('/tsumevault/') ? DATA_CACHE : CACHE_VERSION;
     e.respondWith(
