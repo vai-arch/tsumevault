@@ -214,6 +214,30 @@ const mkRows = (n, source = 'src') => Array.from({ length: n }, (_, i) => ({ sgf
     const go = async url => { opened.length = 0; let p = null; listeners.fetch({ request: { url }, respondWith: x => { p = x; } }); await p; return opened[0]; };
     check('SGF de problemas → caché permanente', await go('https://h/tsumevault/go_problems/a.sgf') === 'tsumevault-data');
     check('SGF de lecciones del player → caché de la versión', await go('https://tsumevault.duckdns.org/player/lessons/x/y.sgf') === ver);
+    // LS1: lecciones del player — red primero (aunque haya copia), la copia solo sin conexión
+    {
+      const LURL = 'https://tsumevault.duckdns.org/player/lessons/x/y.sgf';
+      const store = new Map([[LURL, new Response('viejo', { status: 200 })]]);
+      let net = 'nuevo', fetchOpts = null, fetched = 0;
+      fakeCache.match = async r => { const v = store.get(r.url || r); return v ? v.clone() : undefined; };
+      fakeCache.put = async (r, resp) => { store.set(r.url || r, resp); };
+      ctx.fetch = async (r, o) => { fetched++; fetchOpts = o; if (net === null) throw new TypeError('offline'); return new Response(net, { status: 200 }); };
+      const body = async url => { let p = null; listeners.fetch({ request: { url }, respondWith: x => { p = x; } }); return (await p).text(); };
+      check('lección con copia guardada y con red: sirve la del servidor', await body(LURL) === 'nuevo' && fetched === 1, String(fetched));
+      check('lección: pide al servidor sin caché HTTP (no-store)', !!fetchOpts && fetchOpts.cache === 'no-store');
+      check('lección: guarda la copia nueva para usarla sin conexión', store.has(LURL) && await store.get(LURL).clone().text() === 'nuevo');
+      net = null;
+      check('lección sin conexión: sirve la copia guardada', await body(LURL) === 'nuevo');
+      store.clear();
+      let st = null; { let p = null; listeners.fetch({ request: { url: LURL }, respondWith: x => { p = x; } }); st = (await p).status; }
+      check('lección sin conexión y sin copia: 503', st === 503, String(st));
+      // anti-vacuo: los SGF de problemas siguen siendo caché primero (no van a la red si hay copia)
+      const PURL = 'https://h/tsumevault/go_problems/a.sgf';
+      store.set(PURL, new Response('cacheado', { status: 200 })); net = 'red'; fetched = 0;
+      check('problemas: con copia no van a la red (cache-first intacto)', await body(PURL) === 'cacheado' && fetched === 0, String(fetched));
+      ctx.fetch = async () => new Response('x', { status: 200 });
+      fakeCache.match = async () => undefined; fakeCache.put = async () => {};
+    }
     check('josekis compilados → caché permanente', await go('https://h/tsumevault/joseki/4-4.json?h=1') === 'tsumevault-data');
     check('WASM de sql.js → caché permanente', await go('https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/sql-wasm.wasm') === 'tsumevault-data');
     let posted = false;
