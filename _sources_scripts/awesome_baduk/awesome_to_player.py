@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.setrecursionlimit(20000)
-VERSION = 'v34 - turno: sin jugada previa (inicio o tras un diagrama) juega siempre negro, las variaciones del arbol no deciden el color; v33 - los pases no deciden el color; v32 - :add en un nodo SIN variaciones se guarda dentro de ese nodo (no cambia el turno, se recupera al volver a el); en un nodo CON variaciones crea un nodo nuevo que reinicia el turno (juega negro) y en el que retroceder se para; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
+VERSION = 'v35 - :stones colgado de otro :stones (montaje piedra a piedra) se suma a la posicion en vez de reemplazarla; v34 - turno: sin jugada previa (inicio o tras un diagrama) juega siempre negro, las variaciones del arbol no deciden el color; v33 - los pases no deciden el color; v32 - :add en un nodo SIN variaciones se guarda dentro de ese nodo (no cambia el turno, se recupera al volver a el); en un nodo CON variaciones crea un nodo nuevo que reinicia el turno (juega negro) y en el que retroceder se para; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
 B, W = 1, -1
 FLAG_MODE = 'white'         # flag=true en :move: 'white' (piedra blanca, validado en video, como :add) | 'ignore' | 'invert'
 ADD_MODE = 'auto2'          # :add -> 'auto2' (v26): en el nodo si no tiene jugada, si no nodo hijo; retroceder salta los retoques | 'auto' | 'child' (v22-v25) | 'inplace'
@@ -75,6 +75,14 @@ def head_point(n):
             and par.move[0] not in n.stones):
         return par.move[0]
     return None
+
+
+def stones_chained(n):
+    """v35: un :stones cuyo padre es otro :stones sin jugada es un paso de un montaje piedra a piedra: se SUMA a la
+    posicion en vez de reemplazarla (validado: The Art of the Cut clip 2, 1:30-1:32, ~90 piedras puestas en ~85
+    nodos encadenados de 1 piedra; con reemplazo solo quedaba la ultima)."""
+    par = n.parent
+    return n.stones is not None and par is not None and par.stones is not None and not par.move
 
 
 def stones_of(n):
@@ -244,7 +252,7 @@ def position(n, size=19):
     b = Board(size)
     for a in path_of(n):
         if a.stones is not None:
-            if STONES_MODE == 'replace':
+            if STONES_MODE == 'replace' and not stones_chained(a):
                 b.g = dict(stones_of(a))
             else:
                 b.g.update(a.stones)
@@ -294,7 +302,7 @@ def node_props(n, size):
     s = ''
     if n.stones is not None:
         before = position(n.parent, size).g if n.parent else {}
-        if STONES_MODE == 'add':
+        if STONES_MODE == 'add' or stones_chained(n):
             before = {}
         st = stones_of(n) if STONES_MODE == 'replace' else n.stones
         ae = [p for p in before if p not in st]

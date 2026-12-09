@@ -57,7 +57,7 @@ Raíz del proyecto: `C:\Users\victor.diaz\Documents\All\Go\tsumevault`
 
 | Script | Para qué | Notas |
 |---|---|---|
-| `awesome_to_player.py` | Convierte lecciones del export al formato del player (`.sgf`, `.json`, `.ogg` y `_draw.json`). Contiene `difficulty_from_group` (regla de niveles) y `load_course`. | Origen único de la regla de niveles. Versión v34 (piedras añadidas y turno, ver sección 11.5). Modos `--draw-only` y `--board-only` en la sección 11. Se detiene si no hay `lesson_ids.json` con contenido (salvo `--new-ids`). |
+| `awesome_to_player.py` | Convierte lecciones del export al formato del player (`.sgf`, `.json`, `.ogg` y `_draw.json`). Contiene `difficulty_from_group` (regla de niveles) y `load_course`. | Origen único de la regla de niveles. Versión v35 (piedras añadidas y turno, ver sección 11.5). Modos `--draw-only` y `--board-only` en la sección 11. Se detiene si no hay `lesson_ids.json` con contenido (salvo `--new-ids`). |
 | `diag_ocupadas.py` | Solo lectura: lista las jugadas sobre punto ocupado de un curso (instante, punto, piedra que ya había, eventos previos). | Usa el `awesome_to_player.py` de la misma carpeta. |
 | `compare_board.py` | Solo lectura: compara lo que se ve en el tablero entre lo publicado y lo regenerado con `--board-only`. | Sección 11. |
 | `census_draw.py` | Censo de los `draw-events` de `lessons.json` (tipos, colores, rango de coordenadas). | Confirmó el lienzo de 600×600. |
@@ -618,6 +618,8 @@ Connection, Never play those moves!, Do Not Jump):
   no deciden el color (Aggressive Or Defensive? clip 2 2:42, Essential Tesuji 1 clip 2 0:41, Must Know 3.3
   Joseki 1 clip 4 0:24: las tres negras con variaciones blancas). Si la profesora repite una jugada del árbol, se
   usa la del árbol con su color. Frente a v33 cambian 42 lecciones.
+- v35: un diagrama (`:stones`) que cuelga de otro diagrama es un paso de un montaje piedra a piedra y **se suma**
+  a la posición (The Art of the Cut clip 2: ~85 nodos de 1 piedra). Frente a v34 cambian 31 lecciones publicadas.
 
 ### 11.2 Dibujo (`_draw.json`)
 
