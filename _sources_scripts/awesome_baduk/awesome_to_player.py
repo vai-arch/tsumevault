@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.setrecursionlimit(20000)
-VERSION = 'v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
+VERSION = 'v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
 B, W = 1, -1
 FLAG_MODE = 'white'         # flag=true en :move: 'white' (piedra blanca, validado en video, como :add) | 'ignore' | 'invert'
 ADD_MODE = 'auto2'          # :add -> 'auto2' (v26): en el nodo si no tiene jugada, si no nodo hijo; retroceder salta los retoques | 'auto' | 'child' (v22-v25) | 'inplace'
@@ -52,6 +52,31 @@ def _diag(kind, ms, **info):
 
 
 STONES_MODE = 'replace'   # 'replace': :stones reemplaza la posicion | 'add': se suma a la existente
+HEAD_KEEP = 'root'        # v31: un :stones colgado de una jugada hija de la raiz conserva la piedra de esa jugada
+                          # ('root'), como hace la app original (validado en video: C6 Big Place, D5 Forbidden Place,
+                          # L11 blanca Attacking Skill 1, D17 Cleverness Of Sequence 1) | 'none' (v22-v30: se borraba)
+
+
+def head_point(n):
+    """v31: punto de la piedra de cabecera que conserva el diagrama n, o None."""
+    par = n.parent
+    if (HEAD_KEEP == 'root' and STONES_MODE == 'replace' and n.stones is not None and par is not None
+            and par.parent is not None and par.parent.parent is None and par.move and par.move[0] != 'pass'
+            and par.move[0] not in n.stones):
+        return par.move[0]
+    return None
+
+
+def stones_of(n):
+    """Posicion que fija el :stones de n (None si no tiene). v31: conserva la piedra de cabecera."""
+    if n.stones is None:
+        return None
+    hp = head_point(n)
+    if hp is None:
+        return n.stones
+    st = dict(n.stones)
+    st[hp] = n.parent.move[1]
+    return st
 
 # ------------------------------------------------------------------ EDN
 class K(str):
@@ -209,7 +234,7 @@ def position(n, size=19):
     for a in path_of(n):
         if a.stones is not None:
             if STONES_MODE == 'replace':
-                b.g = dict(a.stones)
+                b.g = dict(stones_of(a))
             else:
                 b.g.update(a.stones)
         for p, c in a.adds:
@@ -257,9 +282,10 @@ def node_props(n, size):
         before = position(n.parent, size).g if n.parent else {}
         if STONES_MODE == 'add':
             before = {}
-        ae = [p for p in before if p not in n.stones]
-        ab = [p for p, c in n.stones.items() if before.get(p) != c and c == B]
-        aw = [p for p, c in n.stones.items() if before.get(p) != c and c == W]
+        st = stones_of(n) if STONES_MODE == 'replace' else n.stones
+        ae = [p for p in before if p not in st]
+        ab = [p for p, c in st.items() if before.get(p) != c and c == B]
+        aw = [p for p, c in st.items() if before.get(p) != c and c == W]
         if ae:
             s += 'AE' + ''.join(f'[{co(p)}]' for p in sorted(ae))
         if ab:
@@ -637,7 +663,16 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
                 eff = 0                      # v25: habia una piedra (de cualquier color): se quita
             aprop = f"AE[{co((x, y))}]" if eff == 0 else f"{'AB' if eff == B else 'AW'}[{co((x, y))}]"
             keep_root_empty = ROOT_ADDS == 'child' and _is_synthetic_root(cur)
-            if not keep_root_empty and (ADD_MODE == 'inplace' or (ADD_MODE in ('auto', 'auto2') and not cur.move)):
+            inplace = not keep_root_empty and (ADD_MODE == 'inplace' or (ADD_MODE in ('auto', 'auto2') and not cur.move))
+            if inplace and head_point(cur) == (x, y):
+                # v31: la piedra de cabecera es la jugada del nodo padre; los :add sobre ella dentro del diagrama
+                # editan solo sus piedras de montaje y no la quitan (validado: Never Lose Capturing race 1-4, clip 4)
+                warn['add sobre la piedra de cabecera (ignorado, v31)'] += 1
+                uid_map[uid] = cur
+                if uid_sigs is not None:
+                    uid_sigs[uid] = signature(cur)
+                continue
+            if inplace:
                 cur.adds.append(((x, y), eff))
                 add(ms, addProp=[cur.nn, aprop])
                 uid_map[uid] = cur
@@ -961,6 +996,8 @@ def main():
                     help='cursos sin arbol: :add en la raiz crea nodo hijo (por defecto, v28) o se guarda en la raiz (v27)')
     ap.add_argument('--stones-mode', choices=['replace', 'add'], default='replace',
                     help=":stones reemplaza la posicion (por defecto) o se suma a la existente")
+    ap.add_argument('--head-keep', choices=['root', 'none'], default='root',
+                    help='v31: el diagrama conserva la piedra de su jugada de cabecera (por defecto) o la borra (v30)')
     args = ap.parse_args()
 
     print(f'awesome_to_player {VERSION}')
@@ -968,6 +1005,8 @@ def main():
     ROOT_ADDS = args.root_adds
     global STONES_MODE, FLAG_MODE, ADD_MODE, ADD_FLAG_TRUE, SUICIDE_MODE, ADD_SEM, MARK_REPEAT, LABEL_SCOPE, LABEL_REPEAT, MARKS_PERSIST
     STONES_MODE = args.stones_mode
+    global HEAD_KEEP
+    HEAD_KEEP = args.head_keep
     FLAG_MODE = args.flag_mode
     ADD_MODE, ADD_FLAG_TRUE, SUICIDE_MODE = args.add_mode, args.add_flag_true, args.suicide_mode
     ADD_SEM = args.add_sem

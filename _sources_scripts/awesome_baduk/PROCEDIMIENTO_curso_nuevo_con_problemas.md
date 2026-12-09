@@ -57,7 +57,7 @@ Raíz del proyecto: `C:\Users\victor.diaz\Documents\All\Go\tsumevault`
 
 | Script | Para qué | Notas |
 |---|---|---|
-| `awesome_to_player.py` | Convierte lecciones del export al formato del player (`.sgf`, `.json`, `.ogg` y `_draw.json`). Contiene `difficulty_from_group` (regla de niveles) y `load_course`. | Origen único de la regla de niveles. Versión v30. Modos `--draw-only` y `--board-only` en la sección 11. Se detiene si no hay `lesson_ids.json` con contenido (salvo `--new-ids`). |
+| `awesome_to_player.py` | Convierte lecciones del export al formato del player (`.sgf`, `.json`, `.ogg` y `_draw.json`). Contiene `difficulty_from_group` (regla de niveles) y `load_course`. | Origen único de la regla de niveles. Versión v31 (conserva la piedra de cabecera de los diagramas). Modos `--draw-only` y `--board-only` en la sección 11. Se detiene si no hay `lesson_ids.json` con contenido (salvo `--new-ids`). |
 | `diag_ocupadas.py` | Solo lectura: lista las jugadas sobre punto ocupado de un curso (instante, punto, piedra que ya había, eventos previos). | Usa el `awesome_to_player.py` de la misma carpeta. |
 | `compare_board.py` | Solo lectura: compara lo que se ve en el tablero entre lo publicado y lo regenerado con `--board-only`. | Sección 11. |
 | `census_draw.py` | Censo de los `draw-events` de `lessons.json` (tipos, colores, rango de coordenadas). | Confirmó el lienzo de 600×600. |
@@ -597,6 +597,9 @@ python compare_board.py board_out $PUB
   instante: `IGUAL` (solo cambia la numeración interna de los nodos) o `DISTINTO` (con los instantes y las piedras
   de más o de menos). Los `DISTINTO` se comprueban contra el vídeo original antes de subir.
 - Referencia (v28, 19-oct-2026): 1.542 publicadas, 1.515 sin cambios, 27 cambiadas: 25 `IGUAL` y 2 recuperadas.
+- Referencia (v31, 9-dic-2026): en el censo cambian 382 lecciones publicadas de 125 cursos; en todas es la piedra
+  de cabecera del diagrama, que v30 borraba (validado en el vídeo original en 5 cursos). Solo en
+  «Never Lose Capturing race 1-4» clip 4 cambia también el `.json` (3 `:add` sobre la piedra de cabecera, ignorados).
 
 ### 11.2 Dibujo (`_draw.json`)
 
