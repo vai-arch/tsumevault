@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.setrecursionlimit(20000)
-VERSION = 'v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
+VERSION = 'v32 - :add sobre una jugada SIN variaciones se guarda dentro de esa jugada (no cuenta turno, se recupera al volver a ella); sobre una jugada CON variaciones crea un nodo nuevo que cuenta como un turno y retroceder no lo salta; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
 B, W = 1, -1
 FLAG_MODE = 'white'         # flag=true en :move: 'white' (piedra blanca, validado en video, como :add) | 'ignore' | 'invert'
 ADD_MODE = 'auto2'          # :add -> 'auto2' (v26): en el nodo si no tiene jugada, si no nodo hijo; retroceder salta los retoques | 'auto' | 'child' (v22-v25) | 'inplace'
@@ -42,8 +42,30 @@ SUICIDE_MODE = 'remove'     # jugada suicida: 'remove' quita el grupo | 'keep' d
 ROOT_ADDS = 'child'         # v28: en cursos SIN arbol, :add estando en la raiz crea un nodo hijo ('child') en vez de
                             # guardarse en la raiz ('inplace', v26-v27). Asi la raiz sigue vacia y :navigate nil muestra
                             # el tablero vacio, como el original (validado: 9kyu 2 clip 2, 2:54). Cursos con arbol: sin cambios.
+ADD_TURN = 'node'           # v32, :add estando en una jugada:
+                            #  - la jugada NO tiene variaciones: el bloque es un retoque de esa jugada (nodo 'folded'):
+                            #    no cuenta como turno, retroceder lo salta y al volver a la jugada se recupera
+                            #    (validado: The ways to invade moyo & corner clip 2, 6:33 Q4/R7 siguen a las 7:27; P13 blanca)
+                            #  - la jugada YA tiene variaciones: el bloque es un nodo nuevo que cuenta como un turno y
+                            #    retroceder no lo salta (validado: Big Place VS Urgent Place clip 3 7:59 C8 negra, 8:02 J3
+                            #    negra, 8:17 C8 blanca con M3 en el tablero; Beginner Course 2 Connection clip 2 0:55;
+                            #    Never play those moves! clip 6 10:02, bloque de 2 :add = un turno)
+                            # | 'none' (v24-v31: todo bloque es retoque)
 NAV_NIL = 'root'            # :navigate nil -> 'root' (v27: va a la raiz, validado con captura) | 'ignore' (v22-v26: nodo desconocido)
 DIAG = None                 # si es una lista, translate() anota ahi las anomalias (para el censo)
+COLOR_FIX = {}              # v32: correcciones a mano {(id curso, n clip, ms): 'B'|'W'} de correcciones_color.json
+CUR_CLIP = None             # (id curso, n clip) que se esta traduciendo (para COLOR_FIX)
+
+
+def load_color_fixes(path=None):
+    """Lee correcciones_color.json (junto a este script): jugadas cuyo color en el video original no sigue
+    ninguna regla. Formato: [{"curso": id, "clip": n, "ms": instante, "color": "B"|"W", "nota": "..."}]."""
+    p = Path(path) if path else Path(__file__).with_name('correcciones_color.json')
+    COLOR_FIX.clear()
+    if p.exists():
+        for e in json.loads(p.read_text(encoding='utf-8-sig')):
+            COLOR_FIX[(e['curso'], int(e['clip']), int(e['ms']))] = e['color']
+    return COLOR_FIX
 
 
 def _diag(kind, ms, **info):
@@ -186,6 +208,7 @@ class Node:
         self.parent = parent
         self.base = base
         self.nn = None
+        self.folded = True        # v32: nodo de :add en vivo que es un retoque de su jugada (True) o un turno (False)
 
 
 ODD_VALUES = collections.Counter()   # valores de color que no son black/white (se ignoran)
@@ -248,9 +271,14 @@ def position(n, size=19):
 
 
 def last_color(n):
+    """Color de la ultima jugada del camino, a efectos de turno. v32: cada nodo de :add en vivo que haya despues
+    de esa jugada cuenta como un turno (lo invierte), sea cual sea el color de las piedras anadidas."""
+    flips = 0
     for a in reversed(path_of(n)):
         if a.move:
-            return a.move[1]
+            return a.move[1] if flips % 2 == 0 else -a.move[1]
+        if ADD_TURN == 'node' and _is_live_add(a) and not a.folded:
+            flips += 1
         if a.stones is not None and STONES_MODE == 'replace':
             return None            # un diagrama nuevo reinicia a quien le toca
     return None
@@ -335,7 +363,7 @@ def signature(n):
         elif a.move:
             sig.append(('m', a.move))
         else:
-            sig.append(('a', tuple(a.adds)))
+            sig.append(('a' if a.folded else 't', tuple(a.adds)))
     return sig
 
 
@@ -349,12 +377,13 @@ def resolve(root, byid, sig):
         for ch in cur.children:
             if el[0] == 'm' and ch.move == el[1]:
                 hit = ch
-            if el[0] == 'a' and not ch.move and tuple(ch.adds) == el[1]:
+            if el[0] in ('a', 't') and not ch.move and tuple(ch.adds) == el[1]:
                 hit = ch
         if hit is None:
             hit = Node(None, el[1] if el[0] == 'm' else None, cur, False)
-            if el[0] == 'a':
+            if el[0] in ('a', 't'):
                 hit.adds = list(el[1])
+                hit.folded = el[0] == 'a'
             cur.children.append(hit)
         cur = hit
     return cur
@@ -454,6 +483,18 @@ def _is_synthetic_root(n):
     return n is not None and n.parent is None and n.id == 'root' and n.stones is None and not n.move
 
 
+def settle(n):
+    """v32: una jugada con retoques (:add plegados) se ve con ellos: baja a su nodo de retoque."""
+    if ADD_TURN != 'node':
+        return n
+    while n is not None and n.move:
+        f = [c for c in n.children if _is_live_add(c) and c.folded]
+        if not f:
+            break
+        n = f[-1]
+    return n
+
+
 def _is_live_add(n):
     """Nodo creado en vivo solo con retoques (:add), sin jugada."""
     return n is not None and not n.base and not n.move and bool(n.adds) and n.stones is None
@@ -501,13 +542,14 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
                 continue
             hit = None
             for ch in node.children:
-                if (el[0] == 'm' and ch.move == el[1]) or (el[0] == 'a' and not ch.move and tuple(ch.adds) == el[1]):
+                if (el[0] == 'm' and ch.move == el[1]) or (el[0] in ('a', 't') and not ch.move and tuple(ch.adds) == el[1]):
                     hit = ch
                     break
             if hit is None:
                 hit = Node(None, el[1] if el[0] == 'm' else None, node, False)
-                if el[0] == 'a':
+                if el[0] in ('a', 't'):
                     hit.adds = list(el[1])
+                    hit.folded = el[0] == 'a'
                 hit.nn = nn_next
                 nn_next += 1
                 node.children.append(hit)
@@ -538,7 +580,7 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
                 continue
             found = None
             for ch in node.children:
-                if (el[0] == 'm' and ch.move == el[1]) or (el[0] == 'a' and not ch.move and tuple(ch.adds) == el[1]):
+                if (el[0] == 'm' and ch.move == el[1]) or (el[0] in ('a', 't') and not ch.move and tuple(ch.adds) == el[1]):
                     found = ch
                     break
             if found is None:
@@ -594,14 +636,18 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
                 warn['navigate a nodo desconocido'] += 1
                 _diag('navigate_desconocido', ms, id=str(ev[1]))
                 continue
-            cur = tgt
+            cur = settle(tgt)
             add(ms, activate=cur.nn)
             mark(len(out) - 1)
         elif op == 'move':
             (x, y), flag, uid = ev[1], ev[2], ev[3]
             if flag:
                 warn['move con flag=true (blanca)'] += 1
-            if FLAG_MODE == 'white':
+            fix = COLOR_FIX.get((CUR_CLIP[0], CUR_CLIP[1], ms)) if CUR_CLIP else None
+            if fix:
+                col = B if fix == 'B' else W
+                warn['move: color corregido a mano (correcciones_color.json)'] += 1
+            elif FLAG_MODE == 'white':
                 # v24: flag=true -> blanca; si no, alterna respecto a la ultima jugada del camino.
                 # Los hijos solo deciden si no hay jugada previa (inicio o justo tras un diagrama).
                 if flag:
@@ -628,7 +674,7 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
             if new_sibling:
                 warn['move: variacion nueva junto a jugada en vivo de otro color'] += 1
             if match and not new_sibling:
-                nxt = (same_col or match)[0]
+                nxt = settle((same_col or match)[0])
                 if not same_col:
                     warn['move existente con color distinto al esperado (revisar)'] += 1
                     _diag('color_inesperado', ms, pt=(x, y), esperado=col, hijo=match[0].move[1], flag=flag, node=cur)
@@ -664,6 +710,8 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
             aprop = f"AE[{co((x, y))}]" if eff == 0 else f"{'AB' if eff == B else 'AW'}[{co((x, y))}]"
             keep_root_empty = ROOT_ADDS == 'child' and _is_synthetic_root(cur)
             inplace = not keep_root_empty and (ADD_MODE == 'inplace' or (ADD_MODE in ('auto', 'auto2') and not cur.move))
+            if ADD_TURN == 'node' and cur.children:
+                inplace = False              # v32: el nodo ya tiene variaciones: el bloque va en un nodo nuevo
             if inplace and head_point(cur) == (x, y):
                 # v31: la piedra de cabecera es la jugada del nodo padre; los :add sobre ella dentro del diagrama
                 # editan solo sus piedras de montaje y no la quitan (validado: Never Lose Capturing race 1-4, clip 4)
@@ -681,6 +729,8 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
                 continue
             nxt = Node(uid, None, cur, False)
             nxt.adds = [((x, y), eff)]
+            # v32: sobre una jugada sin variaciones es un retoque; con variaciones, un nodo que cuenta como turno
+            nxt.folded = not (ADD_TURN == 'node' and cur.children)
             nxt.nn = nn_next
             nn_next += 1
             cur.children.append(nxt)
@@ -697,7 +747,7 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
             if ADD_MODE == 'auto2':
                 # los retoques (:add) en vivo cuentan como parte del nodo al que se aplicaron:
                 # retroceder desde ellos sube hasta ese nodo y luego un paso mas
-                while _is_live_add(cur) and cur.parent is not None and cur.parent.parent is not None:
+                while _is_live_add(cur) and cur.folded and cur.parent is not None and cur.parent.parent is not None:
                     cur = cur.parent
             lastvisit[cur.parent] = cur
             cur = cur.parent
@@ -710,7 +760,7 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
             if len(cur.children) > 1 and lv is not None and lv is not cur.children[0]:
                 warn['forwards ambiguo: primer hijo y ultimo visitado difieren (tramo transitorio)'] += 1
             ch = lastvisit.get(cur, cur.children[0]) if forwards_mode == 'last' else cur.children[0]
-            cur = ch
+            cur = settle(ch)
             add(ms, activate=cur.nn)
             mark(len(out) - 1)
         elif op in ('triangle', 'square', 'circle'):
@@ -998,15 +1048,21 @@ def main():
                     help=":stones reemplaza la posicion (por defecto) o se suma a la existente")
     ap.add_argument('--head-keep', choices=['root', 'none'], default='root',
                     help='v31: el diagrama conserva la piedra de su jugada de cabecera (por defecto) o la borra (v30)')
+    ap.add_argument('--add-turn', choices=['node', 'none'], default='node',
+                    help='v32: un bloque de :add en vivo tras una jugada cuenta como un turno (por defecto) o no cuenta (v31)')
     args = ap.parse_args()
 
     print(f'awesome_to_player {VERSION}')
+    load_color_fixes()
+    if COLOR_FIX:
+        print(f'Correcciones de color a mano: {len(COLOR_FIX)}')
     global ROOT_ADDS
     ROOT_ADDS = args.root_adds
     global STONES_MODE, FLAG_MODE, ADD_MODE, ADD_FLAG_TRUE, SUICIDE_MODE, ADD_SEM, MARK_REPEAT, LABEL_SCOPE, LABEL_REPEAT, MARKS_PERSIST
     STONES_MODE = args.stones_mode
-    global HEAD_KEEP
+    global HEAD_KEEP, ADD_TURN
     HEAD_KEEP = args.head_keep
+    ADD_TURN = args.add_turn
     FLAG_MODE = args.flag_mode
     ADD_MODE, ADD_FLAG_TRUE, SUICIDE_MODE = args.add_mode, args.add_flag_true, args.suicide_mode
     ADD_SEM = args.add_sem
@@ -1147,6 +1203,8 @@ def main():
                 root, byid = build_tree(tree)
                 start = resolve(root, byid, sig)
                 sgf, n_nodes = emit_sgf(root, f'{title} - Clip {ci:02d}', size)
+                global CUR_CLIP
+                CUR_CLIP = (cid, ci)
                 events_out, end, expected = translate(events, root, byid, start, n_nodes,
                                                       args.forwards, warn, size, uid_sigs, persisted)
                 if not bd.get('variations') and any(k in warn for k in (
