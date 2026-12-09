@@ -57,7 +57,7 @@ Raíz del proyecto: `C:\Users\victor.diaz\Documents\All\Go\tsumevault`
 
 | Script | Para qué | Notas |
 |---|---|---|
-| `awesome_to_player.py` | Convierte lecciones del export al formato del player (`.sgf`, `.json`, `.ogg` y `_draw.json`). Contiene `difficulty_from_group` (regla de niveles) y `load_course`. | Origen único de la regla de niveles. Versión v32 (turno tras `:add`, ver sección 11.5; lee `correcciones_color.json`). Modos `--draw-only` y `--board-only` en la sección 11. Se detiene si no hay `lesson_ids.json` con contenido (salvo `--new-ids`). |
+| `awesome_to_player.py` | Convierte lecciones del export al formato del player (`.sgf`, `.json`, `.ogg` y `_draw.json`). Contiene `difficulty_from_group` (regla de niveles) y `load_course`. | Origen único de la regla de niveles. Versión v32 (piedras añadidas y turno, ver sección 11.5). Modos `--draw-only` y `--board-only` en la sección 11. Se detiene si no hay `lesson_ids.json` con contenido (salvo `--new-ids`). |
 | `diag_ocupadas.py` | Solo lectura: lista las jugadas sobre punto ocupado de un curso (instante, punto, piedra que ya había, eventos previos). | Usa el `awesome_to_player.py` de la misma carpeta. |
 | `compare_board.py` | Solo lectura: compara lo que se ve en el tablero entre lo publicado y lo regenerado con `--board-only`. | Sección 11. |
 | `census_draw.py` | Censo de los `draw-events` de `lessons.json` (tipos, colores, rango de coordenadas). | Confirmó el lienzo de 600×600. |
@@ -610,10 +610,9 @@ Connection, Never play those moves!, Do Not Jump):
 
 - Si la profesora añade piedras estando en un nodo **sin variaciones**, se guardan dentro de ese nodo: no cuentan
   como turno, retroceder las quita con la jugada y, al volver a esa jugada, reaparecen.
-- Si el nodo **ya tiene variaciones**, el bloque de piedras añadidas es un nodo nuevo: cuenta como **un** turno
-  (aunque sean varias piedras) y retroceder se para en él.
-- `correcciones_color.json` (junto al conversor) fuerza el color de jugadas concretas que en el original no siguen
-  ninguna regla: `[{"curso": id, "clip": n, "ms": instante exacto del evento, "color": "B"|"W", "nota": "..."}]`.
+- Si el nodo **ya tiene variaciones** (también un diagrama), el bloque de piedras añadidas es un nodo nuevo que
+  reinicia el turno como un diagrama (la siguiente jugada es **negra**, sea cual sea la anterior) y en el que
+  retroceder se para.
 - `--add-turn none` vuelve al comportamiento de v31.
 
 ### 11.2 Dibujo (`_draw.json`)

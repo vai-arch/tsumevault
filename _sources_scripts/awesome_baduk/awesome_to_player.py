@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.setrecursionlimit(20000)
-VERSION = 'v32 - :add sobre una jugada SIN variaciones se guarda dentro de esa jugada (no cuenta turno, se recupera al volver a ella); sobre una jugada CON variaciones crea un nodo nuevo que cuenta como un turno y retroceder no lo salta; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
+VERSION = 'v32 - :add en un nodo SIN variaciones se guarda dentro de ese nodo (no cambia el turno, se recupera al volver a el); en un nodo CON variaciones crea un nodo nuevo que reinicia el turno (juega negro) y en el que retroceder se para; v31 - diagrama: se conserva la piedra de la jugada de cabecera (jugada hija de la raiz con un :stones debajo que no la incluye); v30 - dibujo: trazo borrado en su mismo instante no se guarda, --draw-only compara con --published-dir; v29: --board-only (regenera .sgf/.json de lo publicado, solo lo que cambia); v28: sin arbol: :add en la raiz crea nodo hijo (la raiz queda vacia, navigate nil = tablero vacio); v27: :navigate nil = ir a la raiz; v26: :add auto2; v25: :add quita cualquier piedra; v24: color por alternancia; v23: flag=true = blanca'
 B, W = 1, -1
 FLAG_MODE = 'white'         # flag=true en :move: 'white' (piedra blanca, validado en video, como :add) | 'ignore' | 'invert'
 ADD_MODE = 'auto2'          # :add -> 'auto2' (v26): en el nodo si no tiene jugada, si no nodo hijo; retroceder salta los retoques | 'auto' | 'child' (v22-v25) | 'inplace'
@@ -42,30 +42,18 @@ SUICIDE_MODE = 'remove'     # jugada suicida: 'remove' quita el grupo | 'keep' d
 ROOT_ADDS = 'child'         # v28: en cursos SIN arbol, :add estando en la raiz crea un nodo hijo ('child') en vez de
                             # guardarse en la raiz ('inplace', v26-v27). Asi la raiz sigue vacia y :navigate nil muestra
                             # el tablero vacio, como el original (validado: 9kyu 2 clip 2, 2:54). Cursos con arbol: sin cambios.
-ADD_TURN = 'node'           # v32, :add estando en una jugada:
-                            #  - la jugada NO tiene variaciones: el bloque es un retoque de esa jugada (nodo 'folded'):
-                            #    no cuenta como turno, retroceder lo salta y al volver a la jugada se recupera
-                            #    (validado: The ways to invade moyo & corner clip 2, 6:33 Q4/R7 siguen a las 7:27; P13 blanca)
-                            #  - la jugada YA tiene variaciones: el bloque es un nodo nuevo que cuenta como un turno y
-                            #    retroceder no lo salta (validado: Big Place VS Urgent Place clip 3 7:59 C8 negra, 8:02 J3
-                            #    negra, 8:17 C8 blanca con M3 en el tablero; Beginner Course 2 Connection clip 2 0:55;
-                            #    Never play those moves! clip 6 10:02, bloque de 2 :add = un turno)
+ADD_TURN = 'node'           # v32, bloque de :add en vivo:
+                            #  - el nodo NO tiene variaciones: el bloque es un retoque de ese nodo (en una jugada, nodo
+                            #    'folded'): no cambia el turno, retroceder lo salta y al volver a la jugada se recupera
+                            #    (validado: The ways to invade moyo & corner clip 2, Q4/R7 siguen a las 7:27; P13 blanca)
+                            #  - el nodo YA tiene variaciones (tambien un diagrama): el bloque es un nodo nuevo que
+                            #    reinicia el turno como un diagrama (juega negro) y en el que retroceder se para
+                            #    (validado: Big Place VS Urgent Place clip 3 7:59 C8 negra, 8:02 J3 negra, 8:17 C8 blanca
+                            #    con M3; Never play those moves! clip 6 10:02 C12 negra tras jugada negra; Do Not Jump
+                            #    clip 3 8:21 O16 negra tras jugada blanca; Do Not Jump 8:21 sin las :add de 6:15)
                             # | 'none' (v24-v31: todo bloque es retoque)
 NAV_NIL = 'root'            # :navigate nil -> 'root' (v27: va a la raiz, validado con captura) | 'ignore' (v22-v26: nodo desconocido)
 DIAG = None                 # si es una lista, translate() anota ahi las anomalias (para el censo)
-COLOR_FIX = {}              # v32: correcciones a mano {(id curso, n clip, ms): 'B'|'W'} de correcciones_color.json
-CUR_CLIP = None             # (id curso, n clip) que se esta traduciendo (para COLOR_FIX)
-
-
-def load_color_fixes(path=None):
-    """Lee correcciones_color.json (junto a este script): jugadas cuyo color en el video original no sigue
-    ninguna regla. Formato: [{"curso": id, "clip": n, "ms": instante, "color": "B"|"W", "nota": "..."}]."""
-    p = Path(path) if path else Path(__file__).with_name('correcciones_color.json')
-    COLOR_FIX.clear()
-    if p.exists():
-        for e in json.loads(p.read_text(encoding='utf-8-sig')):
-            COLOR_FIX[(e['curso'], int(e['clip']), int(e['ms']))] = e['color']
-    return COLOR_FIX
 
 
 def _diag(kind, ms, **info):
@@ -271,14 +259,13 @@ def position(n, size=19):
 
 
 def last_color(n):
-    """Color de la ultima jugada del camino, a efectos de turno. v32: cada nodo de :add en vivo que haya despues
-    de esa jugada cuenta como un turno (lo invierte), sea cual sea el color de las piedras anadidas."""
-    flips = 0
+    """Color de la ultima jugada del camino, a efectos de turno. v32: un nodo de :add en vivo que no es retoque
+    (se creo porque el nodo ya tenia variaciones) reinicia el turno como un diagrama: juega negro."""
     for a in reversed(path_of(n)):
         if a.move:
-            return a.move[1] if flips % 2 == 0 else -a.move[1]
+            return a.move[1]
         if ADD_TURN == 'node' and _is_live_add(a) and not a.folded:
-            flips += 1
+            return None
         if a.stones is not None and STONES_MODE == 'replace':
             return None            # un diagrama nuevo reinicia a quien le toca
     return None
@@ -643,11 +630,7 @@ def translate(events, root, byid, start, n_nodes, forwards_mode, warn, size=19, 
             (x, y), flag, uid = ev[1], ev[2], ev[3]
             if flag:
                 warn['move con flag=true (blanca)'] += 1
-            fix = COLOR_FIX.get((CUR_CLIP[0], CUR_CLIP[1], ms)) if CUR_CLIP else None
-            if fix:
-                col = B if fix == 'B' else W
-                warn['move: color corregido a mano (correcciones_color.json)'] += 1
-            elif FLAG_MODE == 'white':
+            if FLAG_MODE == 'white':
                 # v24: flag=true -> blanca; si no, alterna respecto a la ultima jugada del camino.
                 # Los hijos solo deciden si no hay jugada previa (inicio o justo tras un diagrama).
                 if flag:
@@ -1053,9 +1036,6 @@ def main():
     args = ap.parse_args()
 
     print(f'awesome_to_player {VERSION}')
-    load_color_fixes()
-    if COLOR_FIX:
-        print(f'Correcciones de color a mano: {len(COLOR_FIX)}')
     global ROOT_ADDS
     ROOT_ADDS = args.root_adds
     global STONES_MODE, FLAG_MODE, ADD_MODE, ADD_FLAG_TRUE, SUICIDE_MODE, ADD_SEM, MARK_REPEAT, LABEL_SCOPE, LABEL_REPEAT, MARKS_PERSIST
@@ -1203,8 +1183,6 @@ def main():
                 root, byid = build_tree(tree)
                 start = resolve(root, byid, sig)
                 sgf, n_nodes = emit_sgf(root, f'{title} - Clip {ci:02d}', size)
-                global CUR_CLIP
-                CUR_CLIP = (cid, ci)
                 events_out, end, expected = translate(events, root, byid, start, n_nodes,
                                                       args.forwards, warn, size, uid_sigs, persisted)
                 if not bd.get('variations') and any(k in warn for k in (
