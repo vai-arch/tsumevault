@@ -1,6 +1,8 @@
 (;GM[1]FF[4]CA[UTF-8]AP[Drago:4.33]SZ[19]CA[UTF-8];B[qd]
-(;W[od]C[High Approach];B[oc]C[Attachment
-Territorial move];W[nc]TE[1]C[Hane outside];B[pc]
+(;W[od]C[High Approach]
+(;B[oc]C[Attachment
+Territorial move]
+(;W[nc]TE[1]C[Hane outside];B[pc]
 (;W[nd]C[Connect]
 (;B[qf]C[1 space extension]
 (;W[jd]C[From 2 extend 3 High
@@ -47,9 +49,24 @@ Want more terrotory but white can have more influence];W[pf];B[qf])
 Occupies the from 2 extend 3 high point];W[qe];B[re];W[pd];B[qc];W[qf];B[rf];W[qh]))
 (;W[jc]BM[1]C[From 2 extend 3 low];B[nd]
 (;W[mc]C[Extend lateral];B[ne])
-(;W[oe]C[Extend up];B[mc])))
+(;W[oe]C[Extend up];B[mc]))
+(;W[rc]BM[1]C[Invade 3-2];B[rd]C[Block
+White doesn't have space]))
+(;W[pd]C[Extend];B[pc];W[qe]
+(;B[qc];W[nd];B[mc])
+(;B[nc];W[rd];B[qc]
+;W[pf]C[White wants the right side]))
+(;W[pc]BM[1];B[pd]TE[1]
+(;W[nc]C[Atari from Outside];B[ob]TE[1]C[The marked stone needs to survive]TR[oc]
+(;W[pb]C[Extend inside]BM[1];B[nb];W[mb];B[mc];W[nd];B[lb])
+(;W[nb]C[Extends Outside];B[pb]))
+(;W[ob]C[Atari from Inside];B[nc])))
+(;B[qf]C[1 space extension
+Black preferes the side];W[qc];B[rc];W[pc];B[rb];W[kc])
+(;B[ld]C[2 space pincer];W[of];B[qf];W[qc]))
 (;W[oc]C[Low Approach]
-(;B[pc]C[Kick]
+(;B[pc]C[Kick
+Keep the corner]
 (;W[od]C[Extend up]
 (;B[qf]C[1 point extension]
 (;W[kc]C[Low Extension]TE[1])
@@ -74,7 +91,14 @@ White has fallen into the trap];B[rd]
 ;W[pg]C[The fight starts and is already good for Black])
 (;W[ne]L[rf][ld]C[1 point jump
 Now A & B are miai for White];B[rc]C[Black protects the A point]L[rf];W[ld]C[White takes the other miai point];B[kc];W[kd];B[jc];W[jd];B[ic]
-;W[he]C[This is good for White])))
+;W[he]C[This is good for White]))
+(;B[pf]C[Keima])
+(;B[qg]C[2 space extension])
+(;B[ld]C[OKeima pincer];W[nd];B[pf];W[qb])
+(;B[md]C[Keima pincer];W[oe];B[pf];W[qb])
+(;B[kc]C[3 space extension pincer];W[pe];B[qe];W[pf]
+(;B[rg]C[Keima];W[qb])
+(;B[qg]C[1 space jump];W[qc])))
 (;W[qc]BM[1]C[Attach
 It's a bad idea];B[pc];W[rc]
 (;B[pd]C[Connect];W[pb];B[ob];W[qa];B[rd];W[rb]
