@@ -1491,15 +1491,15 @@
                 style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
               <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">sesiones sin ⭐</span>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap;" title="Review, check junto a Pending today: problemas triviales = todos sus intentos son aciertos (sin ningún fallo, también en Free y Focus), al menos este número de intentos, tiempo mediano de respuesta por debajo de estos segundos y que vencen de hoy a este número de semanas (incluidos los atrasados). Se guarda en este dispositivo.">
+            <div style="display:flex;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap;" title="Review, check junto a Pending today: problemas triviales = todos sus intentos son aciertos (sin ningún fallo, también en Free y Focus), al menos este número de intentos, tiempo mediano de respuesta por debajo de estos segundos y que vencen de hoy a este número de semanas (incluidos los atrasados). Pon cualquiera a 0 para ocultar el check en Review. Se guarda en este dispositivo.">
               <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Triviales: ≥</span>
-              <input id="cfg-triv-min" type="number" min="1" max="99"
+              <input id="cfg-triv-min" type="number" min="0" max="99"
                 style="width:40px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
               <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">aciertos &lt;</span>
-              <input id="cfg-triv-secs" type="number" min="1" max="999"
+              <input id="cfg-triv-secs" type="number" min="0" max="999"
                 style="width:40px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
               <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">s ≤</span>
-              <input id="cfg-triv-weeks" type="number" min="1" max="52"
+              <input id="cfg-triv-weeks" type="number" min="0" max="52"
                 style="width:40px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
               <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">sem</span>
             </div>
@@ -2267,9 +2267,11 @@
     let FOCUS_STUCK = parseInt(localStorage.getItem(FOCUS_STUCK_KEY)) || 10; // FC18 (por dispositivo, como PCT_GREEN)
     // RT: criterio de trivial (por dispositivo). rvTrivial = check de Review; solo de sesion,
     // la app arranca siempre en Review normal.
-    let TRIV_MIN = parseInt(localStorage.getItem(TRIV_MIN_KEY)) || 3;
-    let TRIV_SECS = parseInt(localStorage.getItem(TRIV_SECS_KEY)) || 5;
-    let TRIV_WEEKS = parseInt(localStorage.getItem(TRIV_WEEKS_KEY)) || 4;
+    // Un 0 guardado se respeta (oculta el check); el valor por defecto solo si no hay nada guardado.
+    function trivSetting(key, def) { const v = parseInt(localStorage.getItem(key)); return v >= 0 ? v : def; }
+    let TRIV_MIN = trivSetting(TRIV_MIN_KEY, 3);
+    let TRIV_SECS = trivSetting(TRIV_SECS_KEY, 5);
+    let TRIV_WEEKS = trivSetting(TRIV_WEEKS_KEY, 4);
     let rvTrivial = false;
     // Fila All de Pending today: Scheduled ahead suma todas las fuentes. Solo de
     // sesion. Declarada aqui arriba (no junto a rvFutureLoadMode) para que
@@ -5539,14 +5541,20 @@
     function trivialTitle() {
       return `Triviales: ≥${TRIV_MIN} aciertos sin fallo, <${TRIV_SECS} s, vencen en ≤${TRIV_WEEKS} semanas (se cambia en ⚙)`;
     }
-    function refreshTrivialUI() {
+    // Cualquier parametro a 0 oculta el check y apaga el modo trivial si estaba activo.
+    function trivialEnabled() { return TRIV_MIN > 0 && TRIV_SECS > 0 && TRIV_WEEKS > 0; }
+    function syncTrivialCheck() {
+      if (!trivialEnabled()) rvTrivial = false;
       const cb = document.getElementById('rv-trivial'), lbl = document.getElementById('rv-pending-label');
-      if (cb) { cb.checked = rvTrivial; cb.title = trivialTitle(); }
+      if (cb) { cb.style.display = trivialEnabled() ? '' : 'none'; cb.checked = rvTrivial; cb.title = trivialTitle(); }
       if (lbl) { lbl.textContent = rvTrivial ? 'Trivial' : 'Pending today'; lbl.style.color = rvTrivial ? 'var(--gold)' : ''; lbl.title = rvTrivial ? trivialTitle() : ''; }
+    }
+    function refreshTrivialUI() {
+      syncTrivialCheck();
       renderGlobalPending(); refreshReviewMaturity();
     }
     document.getElementById('rv-trivial').addEventListener('change', e => { rvTrivial = e.target.checked; refreshTrivialUI(); });
-    document.getElementById('rv-trivial').title = trivialTitle();
+    syncTrivialCheck();
     for (const [id, key, max, set] of [
       ['cfg-triv-min', TRIV_MIN_KEY, 99, v => { TRIV_MIN = v; }],
       ['cfg-triv-secs', TRIV_SECS_KEY, 999, v => { TRIV_SECS = v; }],
@@ -5554,7 +5562,7 @@
     ]) {
       document.getElementById(id).addEventListener('change', e => {
         const v = parseInt(e.target.value);
-        if (v >= 1 && v <= max) { set(v); localStorage.setItem(key, v); refreshTrivialUI(); }
+        if (v >= 0 && v <= max) { set(v); localStorage.setItem(key, v); refreshTrivialUI(); }
         else e.target.value = { 'cfg-triv-min': TRIV_MIN, 'cfg-triv-secs': TRIV_SECS, 'cfg-triv-weeks': TRIV_WEEKS }[id];
       });
     }

@@ -41,16 +41,18 @@ const document = {
   getElementById: id => byId[id] || null,
 };
 for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily', 'rv-fl-label', 'rv-global-pending',
-  'rv-col', 'rv-count', 'rv-maturity', 'rv-mat-label', 'rv-mat-coverage', 'rv-mat-historic']) { byId[id] = document.createElement('div'); byId[id].id = id; }
+  'rv-col', 'rv-count', 'rv-maturity', 'rv-mat-label', 'rv-mat-coverage', 'rv-mat-historic', 'rv-trivial', 'rv-pending-label']) { byId[id] = document.createElement('div'); byId[id].id = id; }
 
 const rowsText = el => el.children.map(r => r.children.map(c => c.textContent || (c.children || []).map(x => x.textContent).join(' ')).join(' | '));
 
 (async () => {
   const SQL = await initSqlJs();
-  const ctx = { console, document, db: new SQL.Database(), changeSourceCalls: [] };
+  const store = {};
+  const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  const ctx = { console, document, localStorage, db: new SQL.Database(), changeSourceCalls: [] };
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr',
-    'trivialHorizonStr', 'localTrivialIds', 'localGetReviewProblems', 'localCountReviewPending',
+    'trivialHorizonStr', 'localTrivialIds', 'trivSetting', 'trivialEnabled', 'syncTrivialCheck', 'trivialTitle', 'localGetReviewProblems', 'localCountReviewPending',
     'localGetFutureLoadWeekly', 'localGetFutureLoadDaily', 'localGetTodayTomorrowFails', 'futureLoadColor',
     'renderFutureLoad', 'renderGlobalPending', 'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity',
     'sourceGroupRank', 'sortSourcesByGroup', 'isRunFromReviewSource',
@@ -139,6 +141,26 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   run(`rvTrivial = false; renderGlobalPending()`);
   const txt2 = rowsText(byId['rv-global-pending']).join('\n');
   check('sin el check vuelve a "pending"', /pending/.test(txt2) && !/trivial/.test(txt2), txt2);
+
+  // ---------- ocultar con un parámetro a 0 ----------
+  store.k0 = '0'; store.k7 = '7'; store.kx = 'abc';
+  check('un 0 guardado se respeta (no cae al valor por defecto)', run(`trivSetting('k0', 3)`) === 0);
+  check('sin nada guardado (o basura) → valor por defecto', run(`trivSetting('nada', 3)`) === 3 && run(`trivSetting('kx', 5)`) === 5 && run(`trivSetting('k7', 3)`) === 7);
+  const cb = byId['rv-trivial'], lbl = byId['rv-pending-label'];
+  run(`syncTrivialCheck()`);
+  check('con los tres > 0 el check se ve', cb.style.display === '' && run(`trivialEnabled()`) === true);
+  for (const v of ['TRIV_MIN', 'TRIV_SECS', 'TRIV_WEEKS']) {
+    run(`rvTrivial = true; syncTrivialCheck()`);
+    const antes = lbl.textContent;
+    run(`${v} = 0; syncTrivialCheck()`);
+    check(`${v} = 0 → check oculto, modo trivial apagado y Pending today normal`,
+      antes === 'Trivial' && cb.style.display === 'none' && run(`rvTrivial`) === false && cb.checked === false && lbl.textContent === 'Pending today'
+      && run(`localCountReviewPending('a')`) === 7, `${antes} ${cb.style.display} ${run('rvTrivial')} ${lbl.textContent}`);
+    run(`TRIV_MIN = 3; TRIV_SECS = 5; TRIV_WEEKS = 4; syncTrivialCheck()`);
+    check(`${v} vuelve a > 0 → el check reaparece desmarcado`, cb.style.display === '' && cb.checked === false);
+  }
+  check('los campos de ajustes admiten 0', ['cfg-triv-min', 'cfg-triv-secs', 'cfg-triv-weeks'].every(id => new RegExp(`id="${id}" type="number" min="0"`).test(html))
+    && /if \(v >= 0 && v <= max\)/.test(src));
 
   // ---------- página ----------
   check('el check está junto a Pending today y los ajustes existen', /id="rv-pending-label">Pending today<\/span>\s*<input type="checkbox" id="rv-trivial"/.test(html)
