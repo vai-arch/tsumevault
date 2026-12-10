@@ -33,9 +33,9 @@ def cargar(con):
     filas = con.execute("""
         SELECT s.source, s.problem_id, s.due_date, s.repetitions
         FROM sm2_state s
-        LEFT JOIN problems p ON p.source = s.source AND CAST(p.problem_id AS TEXT) = s.problem_id
+        LEFT JOIN problems p ON p.source = s.source AND p.problem_id = CAST(s.problem_id AS INTEGER)
         WHERE COALESCE(p.hidden, 0) = 0
-    """).fetchall()
+    """).fetchall()   # CAST sobre s y no sobre p: asi usa la clave primaria de problems
     probs = {(src, pid): {"src": src, "due": due, "reps": reps, "res": [], "t": []}
              for src, pid, due, reps in filas}
 
