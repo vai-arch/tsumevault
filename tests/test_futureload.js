@@ -59,7 +59,7 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   vm.runInContext(src.match(/const SOURCE_GROUPS = \[[\s\S]*?\n\s*\];/)[0], ctx);
   vm.runInContext(src.match(/const CH_HAS_VISIBLE = [^\n]*/)[0], ctx);
   // Globales de la página (en la página son let; aquí var para poder cambiarlas desde el test).
-  vm.runInContext(`var PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
+  vm.runInContext(`var PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a', rvTrivial = false;
     function changeSource(src, opts) { changeSourceCalls.push(src); }
     var startRunCalls = []; function startRun(o) { startRunCalls.push(o); }`, ctx);
   const run = c => vm.runInContext(c, ctx);

@@ -53,6 +53,7 @@ function makeDevice(name, opts = {}) {
     db: null,
     activeRunId: null,
     editMostrar: true,   // VC1: equivale al antiguo filterMostrar: false
+    rvTrivial: false,    // RT: check de triviales de Review (apagado = Review normal)
     lightMode: true,
     syncInProgress: false,
   };
