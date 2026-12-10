@@ -49,7 +49,8 @@ def cargar(con):
             p["t"].append(t / 1000.0)
     for p in probs.values():
         p["n"] = len(p["res"])
-        p["perfecto"] = p["n"] > 0 and all(r == 1 for r in p["res"])
+        # la app guarda 'correct'/'wrong' (el comentario de db_schema.sql dice 1/0)
+        p["perfecto"] = p["n"] > 0 and all(r in ("correct", 1) for r in p["res"])
         p["mediana"] = statistics.median(p["t"]) if p["t"] else None
     return list(probs.values())
 
