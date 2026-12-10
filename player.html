@@ -79,8 +79,11 @@ input[type=file]{display:none;}
 .time-disp{font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:.08em;flex:1;}
 .time-disp .cur{color:var(--text);}
 .speed-btn{flex-shrink:0;font-family:var(--mono);font-size:9px;letter-spacing:.1em;padding:3px 7px;background:transparent;border:1px solid var(--border2);color:var(--dim);cursor:pointer;border-radius:2px;transition:all .2s;}
-.speed-btn:hover{border-color:var(--gold-dim);color:var(--gold);}
-.speed-btn.active{border-color:var(--gold-dim);color:var(--gold);}
+.speed-btn:hover:not(:disabled){border-color:var(--gold-dim);color:var(--gold);}
+.speed-btn:disabled{opacity:.35;cursor:default;}
+.speed-row{display:flex;align-items:center;gap:4px;flex-shrink:0;}
+.speed-row .speed-btn{font-size:13px;line-height:1;padding:3px 9px;}
+.speed-val{font-family:var(--mono);font-size:10px;color:var(--gold);min-width:5ch;text-align:center;cursor:default;}
 .vol-row{display:flex;align-items:center;gap:7px;}
 input[type=range].vol{-webkit-appearance:none;width:64px;height:3px;background:var(--border2);border-radius:2px;outline:none;cursor:pointer;}
 input[type=range].vol::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--gold-dim);}
@@ -205,9 +208,11 @@ input[type=range].vol::-webkit-slider-thumb{-webkit-appearance:none;width:9px;he
       <button class="cbtn" id="btn-fwd5" title="Avanzar 5 s" aria-label="Avanzar 5 s"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-7-7h4"/><path d="M13.5 2.5 16 5l-2.5 2.5"/><text x="12" y="15.3" text-anchor="middle" font-size="7.5" font-family="var(--mono)" fill="currentColor" stroke="none">5</text></svg></button>
       <button class="cbtn" id="btn-next" title="Lección siguiente">⏭</button>
       <div class="time-disp"><span class="cur" id="t-cur">0:00</span> / <span id="t-tot">0:00</span></div>
-      <button class="speed-btn" id="btn-slow">0.75×</button>
-      <button class="speed-btn" id="btn-norm">1×</button>
-      <button class="speed-btn" id="btn-fast">1.25×</button>
+      <div class="speed-row">
+        <button class="speed-btn" id="btn-slower" title="Más lento" aria-label="Más lento">−</button>
+        <span class="speed-val" id="speed-val" title="Velocidad (0.75–2×)">1×</span>
+        <button class="speed-btn" id="btn-faster" title="Más rápido" aria-label="Más rápido">+</button>
+      </div>
       <div class="vol-row">
         <span style="font-size:11px;color:var(--dim)">♪</span>
         <input type="range" class="vol" id="vol" min="0" max="1" step="0.05" value="0.85">
@@ -917,16 +922,24 @@ document.getElementById('btn-back5').addEventListener('click', () => skip(-5));
 document.getElementById('btn-fwd5').addEventListener('click', () => skip(5));
 // Velocidad: se recuerda en este dispositivo. defaultPlaybackRate hace que audio.load()
 // (cambio de lección) no la devuelva a 1×.
-const SPEEDS = [{id:'btn-slow',v:0.75},{id:'btn-norm',v:1},{id:'btn-fast',v:1.25}];
+// Stepper − / +: un toque sube o baja un paso de SPEEDS.
+const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 function speedLoad() {
-  try { const v = parseFloat(localStorage.getItem('player_speed')); return SPEEDS.some(s => s.v === v) ? v : 1; } catch { return 1; }
+  try { const v = parseFloat(localStorage.getItem('player_speed')); return SPEEDS.includes(v) ? v : 1; } catch { return 1; }
 }
 function setSpeed(v, save) {
   audio.defaultPlaybackRate = v; audio.playbackRate = v;
-  for (const s of SPEEDS) document.getElementById(s.id).classList.toggle('active', s.v === v);
+  document.getElementById('speed-val').textContent = v + '×';
+  document.getElementById('btn-slower').disabled = v === SPEEDS[0];
+  document.getElementById('btn-faster').disabled = v === SPEEDS[SPEEDS.length - 1];
   if (save) try { localStorage.setItem('player_speed', String(v)); } catch { }
 }
-SPEEDS.forEach(({id,v}) => document.getElementById(id).addEventListener('click', () => setSpeed(v, true)));
+function stepSpeed(d) {
+  const i = SPEEDS.indexOf(audio.defaultPlaybackRate) + d;
+  if (i >= 0 && i < SPEEDS.length) setSpeed(SPEEDS[i], true);
+}
+document.getElementById('btn-slower').addEventListener('click', () => stepSpeed(-1));
+document.getElementById('btn-faster').addEventListener('click', () => stepSpeed(1));
 setSpeed(speedLoad());
 document.getElementById('vol').addEventListener('input', e => { audio.volume=parseFloat(e.target.value); });
 

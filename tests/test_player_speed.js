@@ -65,25 +65,41 @@ function env(stored) {
   check('sin lección lista el salto no hace nada', E.audio.currentTime === 50 && E.synced.length === n);
 }
 
-// ---------- velocidad ----------
+// ---------- velocidad (stepper − / +) ----------
+const lbl = E => E.els['speed-val'].textContent;
+const dis = (E, id) => E.els[id].disabled === true;
 {
   const E = env();
-  check('sin velocidad guardada arranca en 1×', E.audio.playbackRate === 1 && E.els['btn-norm'].classList.contains('active'));
-  E.els['btn-fast'].handlers.click();
-  check('1.25× se aplica, se marca y se guarda',
-    E.audio.playbackRate === 1.25 && E.els['btn-fast'].classList.contains('active') && !E.els['btn-norm'].classList.contains('active') && E.store.player_speed === '1.25');
+  check('sin velocidad guardada arranca en 1×', E.audio.playbackRate === 1 && lbl(E) === '1×' && !dis(E, 'btn-slower') && !dis(E, 'btn-faster'));
+  E.els['btn-faster'].handlers.click();
+  check('+ sube a 1.25×, se muestra y se guarda', E.audio.playbackRate === 1.25 && lbl(E) === '1.25×' && E.store.player_speed === '1.25');
   E.audio.load();
   check('la velocidad sobrevive a audio.load() (cambio de lección)', E.audio.playbackRate === 1.25, String(E.audio.playbackRate));
+  const seen = [];
+  for (let i = 0; i < 6; i++) { E.els['btn-faster'].handlers.click(); seen.push(E.audio.playbackRate); }
+  check('+ recorre 1.5, 1.75, 2 y se queda en 2×', JSON.stringify(seen) === '[1.5,1.75,2,2,2,2]', JSON.stringify(seen));
+  check('en 2× el + se desactiva y el − no', dis(E, 'btn-faster') && !dis(E, 'btn-slower') && lbl(E) === '2×' && E.store.player_speed === '2');
+  const down = [];
+  for (let i = 0; i < 7; i++) { E.els['btn-slower'].handlers.click(); down.push(E.audio.playbackRate); }
+  check('− baja paso a paso hasta 0.75× y se queda', JSON.stringify(down) === '[1.75,1.5,1.25,1,0.75,0.75,0.75]', JSON.stringify(down));
+  check('en 0.75× el − se desactiva y el + no', dis(E, 'btn-slower') && !dis(E, 'btn-faster') && lbl(E) === '0.75×');
+  E.audio.playbackRate = 1;   // como hace la grabación de vídeo (solo playbackRate)
+  E.els['btn-faster'].handlers.click();
+  check('el paso parte de la velocidad elegida, no del playbackRate forzado', E.audio.playbackRate === 1, String(E.audio.playbackRate));
 }
 {
   const E = env('0.75');
-  check('arranca con la velocidad guardada (0.75×)', E.audio.playbackRate === 0.75 && E.els['btn-slow'].classList.contains('active'));
+  check('arranca con la velocidad guardada (0.75×)', E.audio.playbackRate === 0.75 && lbl(E) === '0.75×' && dis(E, 'btn-slower'));
   check('arrancar no reescribe lo guardado', E.store.player_speed === '0.75');
 }
 {
-  const E = env('1.5');
-  check('un 1.5 guardado (ya no existe) cae a 1×', E.audio.playbackRate === 1 && E.els['btn-norm'].classList.contains('active'));
-  check('anti-vacío: no hay botón de 1.5×', !html.includes('1.5×') && html.includes('1.25×'));
+  const E = env('1.75');
+  check('arranca con una de las nuevas velocidades (1.75×)', E.audio.playbackRate === 1.75 && lbl(E) === '1.75×');
+}
+{
+  const E = env('3');
+  check('un valor guardado que no está en la lista cae a 1×', E.audio.playbackRate === 1 && lbl(E) === '1×');
+  check('anti-vacío: ya no existen los botones fijos', !/btn-slow"|btn-norm|btn-fast"/.test(html) && html.includes('id="speed-val"'));
 }
 
 console.log(`\n${N - FAILS}/${N} PASS`);
