@@ -219,8 +219,8 @@ def match(con, gd_games, cands, aliases):
 
     rep = collections.Counter()
     unknown = collections.Counter()
-    claims = collections.defaultdict(list)                   # id kifumaster → partidas de GoGoD que lo reclaman
-    ambiguous_gd, disagree = [], []
+    ambiguous_gd, ambiguous_km, disagree = [], [], []
+    pending = []
     for g in gd_games:
         rep["partidas de la fuente"] += 1
         if not g["date"]:
@@ -234,36 +234,41 @@ def match(con, gd_games, cands, aliases):
         if not B or not W:
             rep["algún jugador sin equivalente"] += 1
             continue
-        hit = None
-        for k in DAY_SHIFTS:
+        pending.append((g, B, W))
+    # Por pasadas: primero todas las de fecha exacta, luego ±1 día, luego ±2, sin reutilizar partidas de kifumaster
+    # ya asignadas (si los mismos jugadores juegan varias veces en pocos días —una final—, cada una casa con la suya).
+    matched, taken = {}, set()
+    for k in DAY_SHIFTS:
+        claims, still = collections.defaultdict(list), []
+        for g, B, W in pending:
             dd = shift(g["date"], k)
             ids = set()
             for b in B:
                 for w in W:
                     ids.update(kg.get((dd, frozenset((b, w))), ()))
-            if ids:
-                hit = (k, sorted(ids))
-                break
-        if not hit:
-            rep["sin partida en kifumaster"] += 1
-            continue
-        if len(hit[1]) > 1:
-            ambiguous_gd.append((g, hit[1]))
-            continue
-        gid = hit[1][0]
-        a, b = winner(kinfo[gid]["res"]), winner(g["re"])
-        if a and b and a != b:
-            disagree.append((g, gid))
-            continue
-        claims[gid].append(g)
-    matched, ambiguous_km = {}, []
-    for gid, gs in claims.items():
-        if len(gs) == 1:
-            matched[gid] = gs[0]
-        elif gs[0].get("moves") and all(g.get("moves") == gs[0]["moves"] for g in gs):
-            matched[gid] = sorted(gs, key=lambda g: g["fn"])[0]    # la misma partida en varios ficheros: una basta
-        else:
-            ambiguous_km.append((gid, gs))
+            ids -= taken
+            if not ids:
+                still.append((g, B, W))
+                continue
+            if len(ids) > 1:
+                ambiguous_gd.append((g, sorted(ids)))
+                continue
+            gid = next(iter(ids))
+            a, b = winner(kinfo[gid]["res"]), winner(g["re"])
+            if a and b and a != b:
+                disagree.append((g, gid))
+                continue
+            claims[gid].append(g)
+        for gid, gs in claims.items():
+            taken.add(gid)
+            if len(gs) == 1:
+                matched[gid] = gs[0]
+            elif gs[0].get("moves") and all(g.get("moves") == gs[0]["moves"] for g in gs):
+                matched[gid] = sorted(gs, key=lambda g: g["fn"])[0]    # la misma partida en varios ficheros: una basta
+            else:
+                ambiguous_km.append((gid, gs))
+        pending = still
+    rep["sin partida en kifumaster"] += len(pending)
     return matched, {"counts": rep, "unknown": unknown, "ambiguous_gd": ambiguous_gd, "ambiguous_km": ambiguous_km,
                      "disagree": disagree, "kinfo": kinfo, "pname": pname}
 

@@ -1,33 +1,71 @@
 #!/usr/bin/env python3
-"""Tests de kifumaster/kifubara_crawl.py y kifubara_cruce.py con un kifubara falso en local (sin red).
+"""Tests de kifumaster/kifubara_crawl.py (listado /games) y kifubara_cruce.py con un kifubara falso en local (sin red).
     python tests/test_kifubara.py"""
-import base64, csv, http.server, importlib.util, io, os, shutil, socketserver, sqlite3, sys, tempfile, threading, contextlib, gzip
+import csv, datetime, http.server, importlib.util, io, json, os, shutil, socketserver, sqlite3, sys, tempfile, threading, contextlib, gzip
 
 N = F = 0
 def check(name, cond, extra=""):
     global N, F
     N += 1
-    print(("PASS " if cond else "FAIL ") + name + ("" if cond or not extra else "  " + str(extra)[:600]))
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond or not extra else "  " + str(extra)[:700]))
     F += 0 if cond else 1
 
-U = lambda c: f"{c * 8}-{c * 4}-{c * 4}-{c * 4}-{c * 12}"
-HEAD = """<!DOCTYPE html><html><head><title>t</title>
-<meta property="og:title" content="{b} (9p) vs {w} (8p) - {ev}, {y}">
-<meta property="og:description" content="{d}. Partida de Go">
-<meta name="description" content="Result: {r}. {d}. Go game">
-<script type="application/ld+json">
-{{"@context":"https://schema.org","@type":"Article","datePublished":"{d}",
- "author":[{{"@type":"Person","name":"{b}"}},{{"@type":"Person","name":"{w}"}}],"description":"Result: {r}. {d} {ev}"}}
-</script></head><body>"""
-PAGES = {
-    U("a"): dict(b="Iyama Yuta", w="Ichiriki Ryo", ev="Meijin", y=2026, d="2026-10-01", r="B+R"),
-    U("b"): dict(b="Shin Jinseo", w="Park Junghwan", ev="Kuksu", y=2026, d="2026-10-02", r="W+1.5"),
-    U("c"): dict(b="Iyama Yuta", w="Ichiriki Ryo", ev="Meijin", y=2026, d="2026-10-03", r="W+R"),    # ganador distinto
-    U("d"): dict(b="Nadie", w="Otro", ev="X", y=2026, d="2026-10-04", r="B+R"),
-    U("e"): dict(b="Iyama Yuta", w="Ichiriki Ryo", ev="Meijin", y=2026, d="2026-10-05", r="B+R"),    # preliminar
-}
-FILL = base64.b64encode(os.urandom(450_000))
-STATE = {"bytes": {}, "hits": [], "fail": {}, "robots": "User-agent: *\nCrawl-delay: 5\nDisallow: /api/\nDisallow: /games/*/sgf\nDisallow: /study\n"}
+TODAY = datetime.date.today()
+iso = lambda d: d.isoformat()
+U = lambda i: f"{i:08x}-0000-4000-8000-{i:012x}"
+# partidas del kifubara falso, de la más reciente a la más antigua: (id, fecha, negras, blancas, torneo, ronda, resultado)
+GAMES = [
+    (1, iso(TODAY), "An Kuk-hyeon", "Kang Dongyun", "2026 Go League", "League", "W+R"),
+    (2, iso(TODAY - datetime.timedelta(days=1)), "Ding Hao", "Tang Weixing", "Chunlan Cup", "Semifinal", "B+R"),
+    (3, "2026-10-07", "Iyama Yuta", "Ichiriki Ryo", "Meijin", "Main", "B+R"),          # página 2 empieza a mitad de este día
+    (4, "2026-10-07", "Shibano Toramaru", "Iyama Yuta", "Meijin", "Main", "W+R"),
+    (5, "2026-10-05", "Iyama Yuta", "Ichiriki Ryo", "Meijin", "Preliminary B", "B+R"),
+    (6, "2026-10-03", "Iyama Yuta", "Ichiriki Ryo", "Meijin", "Main", "W+R"),          # ganador distinto al de kifumaster
+    (7, "2026-10-02", "Shin Jinseo", "Park Junghwan", "Kuksu", "Final", "W+1.5"),
+    (8, "2026-10-01", "Iyama Yuta", "Ichiriki Ryo", "Meijin", "Main", "B+R"),
+    (9, "2026-01-05", "Cho U", "Kono Rin", "Gosei", "Main", "B+R"),
+    (10, "2025-12-30", "Cho U", "Kono Rin", "Gosei", "Main", "W+R"),
+    (11, "2025-11-01", "Cho U", "Kono Rin", "Gosei", "Main", "W+R"),
+    (12, "2025-10-01", "Cho U", "Kono Rin", "Gosei", "Main", "B+R"),
+    (14, "2025-06-01", "Cho U", "Kono Rin", "Gosei", "Main", "W+R"),
+    (15, "2025-01-01", "Cho U", "Kono Rin", "Gosei", "Main", "B+R"),
+    (16, "2024-01-01", "Cho U", "Kono Rin", "Gosei", "Main", "B+R"),
+    (17, "2023-01-01", "Cho U", "Kono Rin", "Gosei", "Main", "B+R"),
+]
+PER_PAGE = 3
+STATE = {"hits": [], "fail": 0, "robots": "User-agent: *\nCrawl-delay: 5\nDisallow: /api/\nDisallow: /games/*/sgf\nDisallow: /study\nAllow: /study/explore\n"}
+
+def label(d):
+    if d == iso(TODAY): return "Today"
+    if d == iso(TODAY - datetime.timedelta(days=1)): return "Yesterday"
+    return d
+
+def row(g):
+    i, d, b, w, ev, ro, res = g
+    return (f'<a class="game-row gr-int-1" data-game-id="{U(i)}" href="/games/{U(i)}" aria-label="View game">\n'
+            f'<span class="gc-stone gc-stone-b" aria-hidden="true"></span>\n<span class="gr-name" title="{b}">{b}</span>\n'
+            f'<span class="gc-stone gc-stone-w" aria-hidden="true"></span>\n<span class="gr-name" title="{w}">{w}</span>\n'
+            f'<span class="gr-event-cell"><span class="gr-event">{ev}</span>\n<span class="gr-round">{ro}</span></span>\n'
+            f'<span class="gr-tags-cell"><span class="tag"><span class="tag-label">Paliza</span></span></span>\n'
+            f'<span class="gr-result"><span class="kf-result num">{res}</span></span>\n'
+            f'<span class="gr-moves num"><span class="kf-result">188 moves</span></span></a>')
+
+def page(games_list, page_no):
+    """Como el de verdad: encabezado <h2> al cambiar de día; si la página empieza con el mismo día que acabó la
+    anterior, no lo repite."""
+    start = (page_no - 1) * PER_PAGE
+    chunk = games_list[start:start + PER_PAGE]
+    out = ['<html><head><title>x</title></head><body><h2 class="gl-spotlight-event">16th Chunlan Cup semifinal</h2>']
+    prev = games_list[start - 1][1] if start else None
+    for g in chunk:
+        if g[1] != prev:
+            out.append(f"<h2>{label(g[1])}</h2>")
+        prev = g[1]
+        out.append(row(g))
+    if start + PER_PAGE < len(games_list):
+        out.append(f'<a class="load-more" href="?view=list&amp;page={page_no + 1}&amp;cursor={U(chunk[-1][0])}">Load more</a>')
+    out.append('<h2 class="auth-prompt-title">Sign in to Kifubara</h2></body></html>')
+    return "\n".join(out).encode()
 
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -35,32 +73,17 @@ class H(http.server.BaseHTTPRequestHandler):
         STATE["hits"].append((self.path, self.headers.get("User-Agent", "")))
         if self.path == "/robots.txt":
             return self._send(200, STATE["robots"].encode())
-        if self.path == "/sitemap.xml":
-            base = f"http://127.0.0.1:{PORT}"
-            locs = "".join(f"<url><loc>{base}/games/{u}</loc></url><url><loc>{base}/ko/games/{u}</loc></url>" for u in PAGES)
-            locs += f"<url><loc>{base}/games</loc></url><url><loc>{base}/games/{U('9')}</loc></url>"
-            return self._send(200, f'<?xml version="1.0"?><urlset>{locs}</urlset>'.encode())
-        if self.path.startswith("/games/"):
-            u = self.path.split("/")[2]
-            if STATE["fail"].get(u, 0) > 0:
-                STATE["fail"][u] -= 1
+        if self.path.startswith("/games?"):
+            if STATE["fail"] > 0:
+                STATE["fail"] -= 1
                 return self._send(503, b"busy")
-            if u not in PAGES:
-                return self._send(404, b"no")
-            body = HEAD.format(**PAGES[u]).encode() + b"<div>" + FILL + b"</div></body></html>"   # ~600 KB como las de verdad, sin comprimir apenas
-            return self._send(200, gzip.compress(body), gz=True, track=u)
+            q = dict(x.split("=", 1) for x in self.path.split("?", 1)[1].split("&"))
+            return self._send(200, gzip.compress(page(GAMES, int(q.get("page", 1)))), gz=True)
         self._send(404, b"")
-    def _send(self, code, body, gz=False, track=None):
+    def _send(self, code, body, gz=False):
         self.send_response(code)
         if gz: self.send_header("Content-Encoding", "gzip")
-        self.send_header("Content-Length", str(len(body))); self.end_headers()
-        sent = 0
-        try:
-            for i in range(0, len(body), 4096):
-                self.wfile.write(body[i:i + 4096]); sent += min(4096, len(body) - i)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        if track: STATE["bytes"][track] = sent
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
 srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), H); srv.daemon_threads = True
 PORT = srv.server_address[1]
@@ -69,55 +92,75 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 TMP = tempfile.mkdtemp(); DATA = os.path.join(TMP, "data"); os.makedirs(DATA)
 os.environ.update(KIFU_DATA=DATA, KIFUBARA_BASE=f"http://127.0.0.1:{PORT}", KIFU_DELAY="0", KIFU_BACKOFF="0,0",
                   KIFU_GOGOD_ALIAS=os.path.join(TMP, "alias.txt"))
-load = lambda n: (lambda s: (s.loader.exec_module(m := importlib.util.module_from_spec(s)), m)[1])(
-    importlib.util.spec_from_file_location(n, os.path.join(os.path.dirname(__file__), "..", "kifumaster", n + ".py")))
+def load(n):
+    s = importlib.util.spec_from_file_location(n, os.path.join(os.path.dirname(__file__), "..", "kifumaster", n + ".py"))
+    m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 kc = load("kifubara_crawl")
 def run(mod, *a):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         rc = mod.main(list(a))
     return rc, out.getvalue()
+IDX = os.path.join(DATA, "kifubara", "games.tsv")
+index = lambda: list(csv.DictReader(open(IDX, encoding="utf-8"), delimiter="\t")) if os.path.exists(IDX) else []
+game_pages = lambda: [p for p, _ in STATE["hits"] if p.startswith("/games")]
 
-# ── parse_head ──
-p = kc.parse_head(HEAD.format(**PAGES[U("b")]).encode())
-check("parse_head: negras, blancas, fecha, torneo, resultado", (p["negras"], p["blancas"], p["fecha"], p["torneo"], p["resultado"]) == ("Shin Jinseo", "Park Junghwan", "2026-10-02", "Kuksu", "W+1.5"), p)
-p2 = kc.parse_head(b'<head><meta property="og:title" content="A B (9p) vs C D (1p) - Some Cup, 2025"><meta property="og:description" content="2025-03-04. x"><meta name="description" content="Resultado: B+R. 2025"></head>')
-check("resultado: B+R, W+1.5, B+0.5, W+T y «W+» sin más (el punto final no cuenta)", [kc.parse_head(f'<head><meta name="description" content="Result: {r}. 2026-01-01"></head>'.encode())["resultado"] for r in ["B+R", "W+1.5", "B+0.5", "W+T", "W+"]] == ["B+R", "W+1.5", "B+0.5", "W+T", "W+"])
-check("parse_head sin JSON-LD: del título y las meta", (p2["negras"], p2["blancas"], p2["fecha"], p2["torneo"], p2["resultado"]) == ("A B", "C D", "2025-03-04", "Some Cup", "B+R"), p2)
+# ── funciones puras ──
+t = datetime.date(2026, 12, 11)    # viernes
+check("day_date: ISO, Today/Yesterday, Hoy/Ayer y días de la semana hacia atrás", [kc.day_date(x, t) for x in
+      ["2026-11-26", "Today", "Yesterday", "hoy", "Ayer", "Wednesday", "Friday", "lunes", "Sign in to Kifubara"]] ==
+      ["2026-11-26", "2026-12-11", "2026-12-10", "2026-12-11", "2026-12-10", "2026-12-09", "2026-12-04", "2026-12-07", None])
+rows, nxt, last = kc.parse_list(page(GAMES, 1), TODAY)
+check("parse_list: filas con id, colores, torneo, ronda, resultado y fecha del encabezado", rows[0] == {"uuid": U(1), "negras": "An Kuk-hyeon",
+      "blancas": "Kang Dongyun", "fecha": iso(TODAY), "torneo": "2026 Go League", "ronda": "League", "resultado": "W+R"} and rows[2]["fecha"] == "2026-10-07", rows)
+check("parse_list: siguiente página relativa a /games, y el último día", nxt == f"http://127.0.0.1:{PORT}/games?view=list&page=2&cursor={U(3)}" and last == "2026-10-07", (nxt, last))
+rows2, _, _ = kc.parse_list(page(GAMES, 2), TODAY, "2026-10-07")
+rows2b, _, _ = kc.parse_list(page(GAMES, 2), TODAY)
+check("página que empieza a mitad de un día: hereda la fecha de la anterior (sin ella, vacía)", rows2[0]["fecha"] == "2026-10-07" and rows2b[0]["fecha"] == "", (rows2[0], rows2b[0]))
 
-# ── lectura con límite ──
-STATE["fail"][U("b")] = 1                     # un 503 que se recupera
-rc, out = run(kc, "--limite", "3")
-idx = os.path.join(DATA, "kifubara", "games.tsv")
-rows = list(csv.DictReader(open(idx, encoding="utf-8"), delimiter="\t"))
-check("lee robots.txt y sitemap; solo /games/<uuid> (sin duplicados de idioma ni listados)", rc == 0 and "sitemap: 6 partidas" in out, out)
-check("--limite 3: tres partidas en el índice", len(rows) == 3 and rows[0]["uuid"] == U("a") and rows[1]["negras"] == "Shin Jinseo", rows)
-check("503 → espera y reintenta", any("503" in l for l in out.splitlines()) and rows[1]["resultado"] == "W+1.5", out)
-st_, body_ = kc.get(f"http://127.0.0.1:{PORT}/games/{U('a')}", head_only=True)
-check("get(head_only): devuelve hasta </head>, no la página entera", st_ == 200 and b"</head>" in body_ and len(body_) < 60_000, len(body_))
-check("User-Agent identificable en todas las peticiones", all(ua.startswith("TsumeVault-archive/") for _, ua in STATE["hits"]))
-check("nunca pide /games/*/sgf ni /api/", not any(pth.endswith("/sgf") or pth.startswith("/api/") for pth, _ in STATE["hits"]))
-# ── reanudar ──
+# ── índice de la versión anterior (sitemap): se aparta ──
+os.makedirs(os.path.join(DATA, "kifubara"))
+open(IDX, "w", encoding="utf-8").write("uuid\tnegras\tblancas\tfecha\ttorneo\tresultado\ttitulo\tleida\nx\ta\tb\t2026-01-01\tt\tB+R\ttit\t2026\n")
+# ── primera vez, interrumpida con --limite ──
+rc, out = run(kc, "--limite", "2")
+st = json.load(open(os.path.join(DATA, "kifubara", "estado.json")))
+check("primera vez con --limite 2: 6 partidas y el estado apunta a la página 3", rc == 0 and len(index()) == 6 and "page=3" in (st["cola"] or "") and st["mas_antigua"] == "2026-10-03", (out, st))
+check("el índice viejo (sitemap) se aparta y se empieza de cero", os.path.exists(os.path.join(DATA, "kifubara", "games_sitemap_viejo.tsv")) and "versión anterior" in out
+      and not any(r["uuid"] == "x" for r in index()), out)
+check("la fila que empieza la página 2 sin encabezado tiene su fecha", next(r for r in index() if r["uuid"] == U(4))["fecha"] == "2026-10-07")
+# ── reanudar: arriba no hay nada nuevo; sigue por la cola hasta pasar el 1-1-2026 ──
 STATE["hits"].clear()
 rc, out = run(kc)
-rows = list(csv.DictReader(open(idx, encoding="utf-8"), delimiter="\t"))
-pages = [pth for pth, _ in STATE["hits"] if pth.startswith("/games/")]
-check("reanuda: solo pide las que faltan (3 más: d, e y una 404)", len(pages) == 3 and len(rows) == 6, (pages, len(rows)))
-check("la 404 queda anotada y no se vuelve a pedir", any(r["uuid"] == U("9") and r["titulo"] == "HTTP 404" for r in rows))
+ids = [r["uuid"] for r in index()]
+check("reanuda: mira la primera página (nada nuevo) y sigue por la cola hasta la página con 2025", rc == 0 and len(ids) == len(set(ids)) == 12
+      and [p.split("page=")[1][:1] if "page=" in p else "1" for p in game_pages()] == ["1", "3", "4"], (game_pages(), out))
+check("ninguna fila sin fecha", all(r["fecha"] for r in index()), [r for r in index() if not r["fecha"]])
+# ── tercera vez: al día ──
 STATE["hits"].clear(); rc, out = run(kc)
-check("tercera vez: no pide ninguna página de partida", not [pth for pth, _ in STATE["hits"] if pth.startswith("/games/")] and "por leer 0" in out, out)
+check("al día: solo la primera página", rc == 0 and len(game_pages()) == 1, game_pages())
+# ── partidas nuevas arriba ──
+GAMES.insert(0, (13, iso(TODAY), "Ding Hao", "Gu Zihao", "Chunlan Cup", "Final", "B+R"))
+STATE["hits"].clear(); rc, out = run(kc)
+check("partidas nuevas arriba: se añaden y para en la primera página sin nada nuevo", any(r["uuid"] == U(13) for r in index()) and len(game_pages()) == 2, (game_pages(), out))
+GAMES.pop(0)
+# ── --desde más antiguo: sigue por la cola ──
+STATE["hits"].clear(); rc, out = run(kc, "--desde", "2024-06-01")
+check("--desde más antiguo: sigue por la cola (sin repetir) y para al pasar esa fecha", any(r["uuid"] == U(15) for r in index()) and any(r["uuid"] == U(16) for r in index())
+      and not any(r["uuid"] == U(17) for r in index()) and len({r["uuid"] for r in index()}) == len(index()), (game_pages(), out))
+# ── cortesía ──
+check("User-Agent identificable en todas las peticiones; nunca /sgf, /api ni páginas de partida", all(ua.startswith("TsumeVault-archive/") for _, ua in STATE["hits"])
+      and not any(p.endswith("/sgf") or p.startswith("/api/") or p.startswith("/games/") for p, _ in STATE["hits"]))
 # ── robots.txt que prohíbe ──
-os.remove(idx); STATE["robots"] = "User-agent: *\nDisallow: /games/\n"; STATE["hits"].clear()
+shutil.rmtree(os.path.join(DATA, "kifubara")); STATE["robots"] = "User-agent: *\nDisallow: /games\n"; STATE["hits"].clear()
 rc, out = run(kc)
-check("si robots.txt prohíbe /games/, se para sin pedir ninguna", rc == 1 and not [pth for pth, _ in STATE["hits"] if pth.startswith("/games/")], out)
+check("si robots.txt prohíbe /games, se para sin pedir ninguna página", rc == 1 and not game_pages(), out)
 STATE["robots"] = "User-agent: *\nCrawl-delay: 5\n"
-# ── 503 persistente: se para ──
-os.remove(os.path.join(DATA, "kifubara", "games.tsv")) if os.path.exists(idx) else None
-STATE["fail"][U("a")] = 99
-rc, out = run(kc, "--limite", "1")
-check("503 persistente: tras los reintentos se para (código 1) sin anotar la partida", rc == 1 and not os.path.exists(idx), out)
-STATE["fail"][U("a")] = 0
-rc, out = run(kc)
+# ── 503 ──
+STATE["fail"] = 1; rc, out = run(kc, "--limite", "1")
+check("503 → espera y reintenta", rc == 0 and "503" in out and len(index()) == 3, out)
+STATE["fail"] = 99; rc, out = run(kc)
+check("503 persistente: se para (código 1) y conserva lo leído", rc == 1 and len(index()) == 3, out)
+STATE["fail"] = 0; rc, out = run(kc)
 
 # ── cruce ──
 con = sqlite3.connect(os.path.join(DATA, "archive.db"))
@@ -137,9 +180,9 @@ INSERT INTO ar_players VALUES (1,'Iyama Yuta'),(2,'Ichiriki Ryo'),(3,'Shin Jinse
 G = lambda c: c * 32
 for gid, d, b, w, r, ed, sec, ph in [(G("1"), "2026-10-01", 1, 2, "B+R", 1, 1, ""), (G("2"), "2026-10-02", 3, 4, "W+1.5", 2, 2, ""),
         (G("3"), "2026-10-03", 1, 2, "B+R", 1, 1, ""), (G("4"), "2026-10-05", 1, 2, "B+R", 1, 1, "Preliminary B"),
-        (G("5"), "2026-10-07", 1, 2, "B+R", 1, 1, "")]:
-    t, e = ("meijin", "52") if ed == 1 else ("kuksu", "70")
-    con.execute("INSERT INTO ar_games VALUES (?,?,?,?,?,?,?,?,?,1)", (gid, d, b, w, r, ed, sec, ph, f"{t}/{e}/{gid}.sgf"))
+        (G("5"), "2026-10-12", 1, 2, "B+R", 1, 1, "")]:
+    t_, e = ("meijin", "52") if ed == 1 else ("kuksu", "70")
+    con.execute("INSERT INTO ar_games VALUES (?,?,?,?,?,?,?,?,?,1)", (gid, d, b, w, r, ed, sec, ph, f"{t_}/{e}/{gid}.sgf"))
 con.commit(); con.close()
 os.makedirs(os.path.join(DATA, "lists", "kuksu", "70"))
 open(os.path.join(DATA, "lists", "kuksu", "70", G("2") + ".sgf"), "w").write("(;)")          # ya la tenemos
@@ -149,14 +192,14 @@ STATE["hits"].clear()
 rc, out = run(kx)
 R = list(csv.reader(open(os.path.join(DATA, "kifubara_faltan.csv"), encoding="utf-8-sig"), delimiter=";"))
 check("cruce Main: solo la 1 (la 2 ya tiene SGF, la 3 ganador distinto, la 4 es preliminar, la 5 no está)", rc == 0 and len(R) == 2 and R[1][8] == G("1")
-      and R[1][9].endswith(f"/games/{U('a')}") and R[1][4] == "Main", (R, out))
+      and R[1][9].endswith(f"/games/{U(8)}") and R[1][4] == "Main", (R, out))
 kt = os.path.join(DATA, "lists", "meijin", "52", "kifubara.txt")
-check("kifubara.txt en la carpeta de la edición con id y enlace", os.path.exists(kt) and open(kt, encoding="utf-8").read().startswith(f"{G('1')} http://127.0.0.1:{PORT}/games/{U('a')}"))
+check("kifubara.txt en la carpeta de la edición con id y enlace", os.path.exists(kt) and open(kt, encoding="utf-8").read().startswith(f"{G('1')} http://127.0.0.1:{PORT}/games/{U(8)}"))
 check("los kifubara.txt viejos se quitan", not os.path.exists(os.path.join(DATA, "lists", "meijin", "51", "kifubara.txt")))
 check("resumen por torneo: Meijin faltan 3 Main, 1 en kifubara", any(l.startswith("Meijin") and l.split()[-2:] == ["3", "1"] for l in out.splitlines()), out)
 rc, out = run(kx, "--todas")
 R = list(csv.reader(open(os.path.join(DATA, "kifubara_faltan.csv"), encoding="utf-8-sig"), delimiter=";"))
-check("--todas: también la preliminar", sorted(r[8] for r in R[1:]) == sorted([G("1"), G("4")]) and any(r[4] == "Preliminary B" for r in R), R)
+check("--todas: también la preliminar (la del 7 no le quita la del 5: primero las fechas exactas)", sorted(r[8] for r in R[1:]) == sorted([G("1"), G("4")]) and any(r[4] == "Preliminary B" for r in R), R)
 check("el cruce no pide nada a kifubara", STATE["hits"] == [], STATE["hits"])
 
 srv.shutdown(); shutil.rmtree(TMP)

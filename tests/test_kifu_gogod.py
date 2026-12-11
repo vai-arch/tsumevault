@@ -59,7 +59,8 @@ game(H("h"), "2025-10-09", 2, 1, "W+R", 1)
 game(H("i"), "2025-10-10", 8, 9, "B+R", 3, vis=0)   # oculta
 game(H("j"), "2025-10-11", 8, 9, "W+R", 1)      # ya tiene SGF a mano
 game(H("k"), "2025-10-12", 8, 9, "B+R", 1)      # GoGoD sin fichero
-game(H("m"), "2025-10-20", 1, 2, "B+R", 1)      # dos de GoGoD reclaman la misma → ambigua
+game(H("m"), "2025-10-20", 1, 2, "B+R", 1)      # dos de GoGoD con la misma fecha exacta → ambigua
+game(H("n"), "2025-10-25", 1, 2, "B+R", 1)      # una exacta y otra a un día: gana la exacta
 con.commit(); con.close()
 
 rows = [  # FN|PW|WR|WT|PB|BR|BT|EV|RO|DT|PC|HA|OH|KM|RU|TM|RE
@@ -74,7 +75,9 @@ rows = [  # FN|PW|WR|WT|PB|BR|BT|EV|RO|DT|PC|HA|OH|KM|RU|TM|RE
     ("2025-10-11a", "Cho U", "Kono Rin", "2025-10-11", "W+R"),
     ("2025-10-12a", "Cho U", "Kono Rin", "2025-10-12", "B+R"),
     ("2025-10-20a", "Ichiriki Ryo", "Iyama Yuta", "2025-10-20", "B+R"),
-    ("2025-10-20b", "Ichiriki Ryo", "Iyama Yuta", "2025-10-21", "B+R"),
+    ("2025-10-20b", "Ichiriki Ryo", "Iyama Yuta", "2025-10-20", "B+R"),
+    ("2025-10-25a", "Ichiriki Ryo", "Iyama Yuta", "2025-10-26", "B+R"),
+    ("2025-10-25b", "Ichiriki Ryo", "Iyama Yuta", "2025-10-25", "B+R"),
     ("2025-11-01a", "Nadie Nadie", "Iyama Yuta", "2025-11-01", "B+R"),
     ("1990-00-00a", "Ichiriki Ryo", "Iyama Yuta", "1990 approx.", "B+R"),
 ]
@@ -106,7 +109,7 @@ dst = lambda gid, t="meijin/50": os.path.join(DATA, "lists", *t.split("/"), gid 
 rc, out = run("--simular")
 check("simulación: termina bien y no copia nada", rc == 0 and not os.path.exists(dst(H("a"))) and not os.path.exists(os.path.join(DATA, "gogod_origen.txt")), out)
 check("simulación: deja informe", any(n.startswith("gogod_") for n in os.listdir(os.path.join(DATA, "logs"))))
-check("simulación: cuenta las que se copiarían (a, b, c, d)", "nuevas que se copiarían: 4" in out, out)
+check("simulación: cuenta las que se copiarían (a, b, c, d, n)", "nuevas que se copiarían: 5" in out, out)
 
 # ── de verdad ──
 rc, out = run()
@@ -118,7 +121,8 @@ check("Yuuki/Yuki y marca (Sr.) → copiada", os.path.exists(dst(H("d"), "kbl/20
 check("sin gogod_alias.txt, Kim Cheong-hyeon no casa", not os.path.exists(dst(H("e"), "kbl/2025")))
 check("ganador distinto → no se copia", not os.path.exists(dst(H("f"))))
 check("dos de kifumaster el mismo día → ambigua, no se copia", not os.path.exists(dst(H("g"))) and not os.path.exists(dst(H("h"))))
-check("dos de GoGoD para la misma → ambigua, no se copia", not os.path.exists(dst(H("m"))))
+check("dos de GoGoD con la misma fecha para la misma → ambigua, no se copia", not os.path.exists(dst(H("m"))))
+check("una de GoGoD a fecha exacta y otra a un día para la misma → gana la exacta", os.path.exists(dst(H("n"))) and "2025-10-25b" in read(dst(H("n"))))
 check("partida oculta (otros) → nada", not any(H("i") in n for _, _, fs in os.walk(os.path.join(DATA, "lists")) for n in fs))
 check("SGF puesto a mano → no se toca", read(manual) == "(;C[a mano])")
 check("GoGoD sin fichero → no se copia", not os.path.exists(dst(H("k"))))
@@ -131,7 +135,7 @@ check("informe: jugadores sin equivalente, ganador distinto y ambiguas", "Kim Ch
 
 # ── segunda pasada: no repite nada ──
 rc, out2 = run()
-check("segunda pasada: nada nuevo y reconoce las ya copiadas", "nuevas copiadas: 0" in out2 and "ya copiada de GoGoD: 4" in out2, out2)
+check("segunda pasada: nada nuevo y reconoce las ya copiadas", "nuevas copiadas: 0" in out2 and "ya copiada de GoGoD: 5" in out2, out2)
 check("segunda pasada: gogod_origen.txt no duplica líneas", read(os.path.join(DATA, "gogod_origen.txt")).count(H("a")) == 1)
 
 # ── gogod_alias.txt ──

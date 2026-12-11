@@ -302,16 +302,28 @@ fuente: el informe dice de cuál). Tests 34/34 (10 nuevos de aeb) y mutaciones c
 ## AR7 — Qué partidas que faltan están en kifubara (11-dic) · Dificultad Media
 
 Decidido con Victor: no se automatiza ninguna descarga de SGF de kifubara (`robots.txt` prohíbe `/games/*/sgf` y
-`/api/`; términos: no hacer scraping agresivo). Sí se lee, respetando robots.txt, el índice público:
-- `sitemap.xml` (~3,3 MB, una petición) lista `/games/<uuid>` sin datos legibles.
-- Cada página de partida trae en la cabecera og:title («negras (rango) vs blancas (rango) - torneo, año») y JSON-LD
-  Article (datePublished = fecha de la partida; author = [negras, blancas]; description «Result: W+R. fecha torneo»).
-- La página entera pesa ~500 KB: `kifubara_crawl.py` lee por trozos y corta la conexión en `</head>`.
+`/api/`; términos: no hacer scraping agresivo). Sí se lee, respetando robots.txt, su listado público:
+- Primer intento descartado: `sitemap.xml` solo lista 10.891 partidas (las analizadas; la base tiene ~143.000) y cada
+  página de partida pesa ~500 KB (21 h leyendo cabeceras).
+- `/games?view=list`: 50 partidas por página (~170 KB), de la más reciente a la más antigua, con encabezados de día
+  (`<h2>2026-11-26</h2>`; los últimos días como Today/Yesterday/día de la semana) y filas `a.game-row[data-game-id]`
+  con negras/blancas (por `gc-stone-b/w`), torneo (`gr-event`), ronda (`gr-round`) y resultado. Paginación por cursor
+  (`?view=list&page=N&cursor=<uuid>`, relativa a /games). Lo antiguo ya está en GoGoD y Brouwer: basta llegar al
+  1-1-2026 (~450 partidas al mes → ~100 páginas, ~12 min). Una página que empieza a mitad de un día hereda la fecha.
+- `kifubara_crawl.py`: primera vez de arriba abajo hasta `--desde` (estado tras cada página: reanudable); luego, de
+  arriba hasta la primera página sin nada nuevo; `--desde` más antiguo sigue por la cola guardada.
 - Cortesía: Crawl-delay de robots.txt (5 s) → 6-8 s; `can_fetch` por URL; UA identificable; 429/5xx → 1, 5, 30 min y para.
 `kifubara_cruce.py` casa con `kifu_gogod.match` y escribe el CSV y los `kifubara.txt` por edición; Victor descarga a mano.
-Validación: `tests/test_kifubara.py` 20/20 con un kifubara falso (cabecera sola, 503 recuperable y persistente, 404,
-robots que prohíbe, reanudar, nunca /sgf ni /api, cruce Main y --todas, kifubara.txt viejos fuera); mutaciones comprobadas.
-Pendiente: saber cuántas partidas lista el sitemap (¿todas o solo una parte?) tras la primera pasada.
+
+Emparejamiento por pasadas (cambio en `kifu_gogod.match`, vale para todas las fuentes): primero todas las de fecha
+exacta, luego ±1 y ±2 días, sin reutilizar partidas ya asignadas (cuando los mismos jugadores juegan varias veces en
+pocos días, una partida del día 7 ya no le quita la del día 5 a la que estaba en su fecha). Con GoGoD real: casadas
+104.121 → 104.184, ambiguas 101 → 47, ganador distinto 138 → 125.
+
+Validación: `tests/test_kifubara.py` 21/21 con un kifubara falso (fechas de encabezado y relativas, página que empieza a
+mitad de día, primera vez interrumpida y reanudada, al día, partidas nuevas, --desde más antiguo, robots que prohíbe,
+503 recuperable y persistente, nunca /sgf ni /api ni páginas de partida, cruce Main y --todas); `test_kifu_gogod.py`
+35/35 (exacta gana a ±1; misma fecha sigue siendo ambigua).
 
 ## Riesgos y decisiones abiertas
 
