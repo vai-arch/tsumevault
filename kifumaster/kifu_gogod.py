@@ -222,9 +222,9 @@ def match(con, gd_games, cands, aliases):
     claims = collections.defaultdict(list)                   # id kifumaster → partidas de GoGoD que lo reclaman
     ambiguous_gd, disagree = [], []
     for g in gd_games:
-        rep["gogod"] += 1
+        rep["partidas de la fuente"] += 1
         if not g["date"]:
-            rep["gogod_sin_fecha_exacta"] += 1
+            rep["sin fecha exacta"] += 1
             continue
         B, W = players(g["pb"]), players(g["pw"])
         if not B:
@@ -232,7 +232,7 @@ def match(con, gd_games, cands, aliases):
         if not W:
             unknown[g["pw"]] += 1
         if not B or not W:
-            rep["gogod_jugador_desconocido"] += 1
+            rep["algún jugador sin equivalente"] += 1
             continue
         hit = None
         for k in DAY_SHIFTS:
@@ -245,7 +245,7 @@ def match(con, gd_games, cands, aliases):
                 hit = (k, sorted(ids))
                 break
         if not hit:
-            rep["gogod_sin_partida_en_kifumaster"] += 1
+            rep["sin partida en kifumaster"] += 1
             continue
         if len(hit[1]) > 1:
             ambiguous_gd.append((g, hit[1]))

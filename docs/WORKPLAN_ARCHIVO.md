@@ -299,6 +299,20 @@ varios árboles de primer nivel (colecciones) se saltan; la misma partida en var
 jugadas) se copia una vez. Registro `data/aeb_origen.txt`; nunca toca un SGF ya puesto (a mano, de GoGoD o de otra
 fuente: el informe dice de cuál). Tests 34/34 (10 nuevos de aeb) y mutaciones comprobadas.
 
+## AR7 — Qué partidas que faltan están en kifubara (11-dic) · Dificultad Media
+
+Decidido con Victor: no se automatiza ninguna descarga de SGF de kifubara (`robots.txt` prohíbe `/games/*/sgf` y
+`/api/`; términos: no hacer scraping agresivo). Sí se lee, respetando robots.txt, el índice público:
+- `sitemap.xml` (~3,3 MB, una petición) lista `/games/<uuid>` sin datos legibles.
+- Cada página de partida trae en la cabecera og:title («negras (rango) vs blancas (rango) - torneo, año») y JSON-LD
+  Article (datePublished = fecha de la partida; author = [negras, blancas]; description «Result: W+R. fecha torneo»).
+- La página entera pesa ~500 KB: `kifubara_crawl.py` lee por trozos y corta la conexión en `</head>`.
+- Cortesía: Crawl-delay de robots.txt (5 s) → 6-8 s; `can_fetch` por URL; UA identificable; 429/5xx → 1, 5, 30 min y para.
+`kifubara_cruce.py` casa con `kifu_gogod.match` y escribe el CSV y los `kifubara.txt` por edición; Victor descarga a mano.
+Validación: `tests/test_kifubara.py` 20/20 con un kifubara falso (cabecera sola, 503 recuperable y persistente, 404,
+robots que prohíbe, reanudar, nunca /sgf ni /api, cruce Main y --todas, kifubara.txt viejos fuera); mutaciones comprobadas.
+Pendiente: saber cuántas partidas lista el sitemap (¿todas o solo una parte?) tras la primera pasada.
+
 ## Riesgos y decisiones abiertas
 
 - **Formato de las páginas de edición**: es la única parte en la que hay que leer HTML; si kifumaster lo cambia, el parser de fases falla. Mitigación: el parser registra la edición como `error` y las partidas siguen entrando sin fase (la fase se rellena en el siguiente ciclo, cuando se arregle).

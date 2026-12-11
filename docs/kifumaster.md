@@ -49,6 +49,19 @@ Más de 90.000 partidas profesionales japonesas, de dominio público según su a
 
 No toca ningún SGF que ya tengas (a mano o de GoGoD); lleva su propio registro en `kifumaster\data\aeb_origen.txt`.
 
+## Partidas que faltan y están en kifubara
+
+kifubara.app tiene partidas recientes que no están ni en GoGoD ni en Brouwer. No se bajan solas (su `robots.txt` lo
+prohíbe): estos scripts solo te dicen cuáles de las que faltan están allí, con su enlace, para bajarlas a mano.
+
+1. **`.\kifubara_leer.bat`**: lee el índice de kifubara, con calma (una página cada 6-8 s, solo la cabecera). La primera
+   vez tarda horas; se puede parar con Ctrl-C y seguir otro día. Las siguientes veces solo lee las partidas nuevas.
+2. **`.\kifubara_cruce.bat`** (solo la tabla principal, «Main») o **`.\kifubara_cruce.bat --todas`**: escribe
+   `kifumaster\data\kifubara_faltan.csv` (Excel) y, en cada carpeta de edición con alguna, `kifubara.txt` con el id
+   y el enlace de cada partida.
+3. Abre cada enlace, descarga el SGF desde la web y guárdalo como `<id>.sgf` en esa carpeta. Luego `.\kifu_build.bat`
+   y `.\_subir_archivo.bat`, como siempre.
+
 ## Ver qué falta
 
 **`.\kifu_completitud.bat`**: escribe `kifumaster\data\completitud.csv` (ábrelo con Excel) con cada torneo, edición
