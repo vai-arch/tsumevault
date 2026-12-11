@@ -237,16 +237,18 @@ if shutil.which("bash"):
     up = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "kifumaster", "kifu_upload.py"), *a], env=UENV, capture_output=True, text=True, encoding="utf-8")
     put_at(os.path.join(LISTS, "meijin", "52"), A[3], "﻿  (;GM[1]SZ[19])")
     put_at(os.path.join(LISTS, "meijin", "unica-prueba"), gid("5a", 5), "(;GM[1])")   # otra carpeta: tiene que ir en el mismo tar
+    put_at(os.path.join(LISTS, "meijin", "unica-prueba"), gid("5b", 5), "(\r\n;\r\nFF[4]SZ[19])")   # como los de GoGoD: salto de línea entre ( y ;
     put_at(os.path.join(LISTS, "meijin", "52"), gid("77", 1), "no soy un sgf")
     put_at(os.path.join(REMOTE, "sgf", "4c"), A[0], "(;GM[1])")          # en el servidor en la ruta antigua: se mueve, no se sube
     r = up("--simular")
     check("subir --simular: no copia ni mueve nada", r.returncode == 1 and os.listdir(os.path.join(REMOTE, "sgf")) == ["4c"] and not os.path.exists(os.path.join(REMOTE, "archive.db")), r.stdout + r.stderr)
     r = up()
     R52 = os.path.join(REMOTE, "sgf", "meijin", "52")
-    check("subir: 2 SGF nuevos, 1 movido de la ruta antigua, archive.db; salta el que no es SGF (código 1)", r.returncode == 1 and "2 por subir, 1 por mover" in r.stdout and "no parece un SGF" in r.stdout
+    check("subir: 3 SGF nuevos (uno con salto de línea entre ( y ;, como GoGoD), 1 movido de la ruta antigua, archive.db; salta el que no es SGF (código 1)", r.returncode == 1 and "3 por subir, 1 por mover" in r.stdout and "no parece un SGF" in r.stdout
           and os.path.exists(os.path.join(R52, A[3] + ".sgf")) and os.path.exists(os.path.join(R52, A[0] + ".sgf"))
           and not os.path.exists(os.path.join(REMOTE, "sgf", "4c", A[0] + ".sgf")) and not os.path.exists(os.path.join(R52, gid("77", 1) + ".sgf"))
           and os.path.exists(os.path.join(REMOTE, "sgf", ".stamp"))
+          and os.path.exists(os.path.join(REMOTE, "sgf", "meijin", "unica-prueba", gid("5b", 5) + ".sgf"))
           and os.path.exists(os.path.join(REMOTE, "archive.db")), r.stdout + r.stderr)
     check("subir: comprueba que el servidor lee la base nueva (10 partidas)", "el servidor la lee: 10 partidas" in r.stdout, r.stdout)
     tars = [l for l in open(os.path.join(TMP, "ssh.log"), encoding="utf-8") if "tar -x" in l]

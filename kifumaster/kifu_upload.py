@@ -70,7 +70,8 @@ def local_sgf():
                 bad.append((p, "no sigue lists/<torneo>/<edición>/<id>.sgf")); continue
             with open(p, "rb") as f:
                 head = f.read(64).lstrip(b"\xef\xbb\xbf \t\r\n")
-            if not head.startswith(b"(;"):
+            # '(' y ';' pueden ir separados por espacios o saltos de línea (GoGoD escribe "(\r\n;\r\nFF[4]…")
+            if not (head.startswith(b"(") and head[1:].lstrip(b" \t\r\n").startswith(b";")):
                 bad.append((p, "no parece un SGF")); continue
             if gid in ok:
                 bad.append((p, f"repetido (ya está en {ok[gid][1]}; ejecuta kifu_build)")); continue
