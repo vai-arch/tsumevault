@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Índice de partidas de kifubara.app para saber cuáles de las que nos faltan están allí (docs/WORKPLAN_ARCHIVO.md, AR7).
 
-    python kifumaster/kifubara_crawl.py                      la primera vez: desde hoy hacia atrás hasta el 1-1-2026
-                                                             (donde acaban GoGoD y Brouwer); luego, solo lo nuevo
-    python kifumaster/kifubara_crawl.py --desde 2024-01-01   llegar más atrás (sigue por donde lo dejó)
+    python kifumaster/kifubara_crawl.py                      años 2026 y siguientes (donde acaban GoGoD y Brouwer)
+    python kifumaster/kifubara_crawl.py --desde 1900-01-01   todo el histórico (~2.900 páginas, ~6 h; reanudable)
     python kifumaster/kifubara_crawl.py --limite 3           solo 3 páginas (pruebas)
 
-Qué lee: el listado público /games?view=list (50 partidas por página, de la más reciente a la más antigua, agrupadas
-por día). De cada fila: id, negras, blancas, fecha (el encabezado del día), torneo, ronda y resultado. Lo guarda en
-data/kifubara/games.tsv; el estado (por dónde va) en data/kifubara/estado.json.
+Qué lee: el listado público /games?view=list&time=all&era_from=AAAA&era_to=AAAA (sin time=all solo muestra los
+últimos 30 días), AÑO A AÑO, del actual hacia atrás: 50 partidas por página, de la más reciente a la más antigua,
+agrupadas por día. De cada fila: id, negras, blancas, fecha (el encabezado del día), torneo, ronda y resultado.
+Cada año terminado queda marcado; en las pasadas siguientes solo se revisan el año actual y el anterior (hasta la
+primera página sin nada nuevo). Índice en data/kifubara/games.tsv; estado en data/kifubara/estado.json.
 
 Lo que NO hace: no abre las páginas de partida ni baja SGF; nada de /games/*/sgf ni /api/ (robots.txt lo prohíbe).
 Los SGF se bajan a mano desde la web. Cortesía: respeta robots.txt (cada URL y su Crawl-delay), una petición cada
@@ -28,7 +29,7 @@ LOGS = os.path.join(DATA, "logs")
 _d = os.environ.get("KIFU_DELAY")                         # solo los tests lo cambian
 DELAY = (float(_d), float(_d)) if _d is not None else (6.0, 8.0)
 BACKOFF = [float(x) for x in os.environ.get("KIFU_BACKOFF", "60,300,1800").split(",")]
-DEFAULT_DESDE = "2026-01-01"
+DEFAULT_DESDE = "2026-01-01"                              # por año: solo cuenta el año
 COLS = ["uuid", "negras", "blancas", "fecha", "torneo", "ronda", "resultado", "leida"]
 DAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6,
         "lunes": 0, "martes": 1, "miércoles": 2, "miercoles": 2, "jueves": 3, "viernes": 4, "sábado": 5, "sabado": 5, "domingo": 6}
@@ -121,9 +122,8 @@ def append_rows(rows):
 
 
 def load_state():
-    if os.path.exists(STATE):
-        return json.load(open(STATE, encoding="utf-8"))
-    return {"cola": None, "mas_antigua": None}
+    st = json.load(open(STATE, encoding="utf-8")) if os.path.exists(STATE) else {}
+    return st if "anos" in st else {"anos": {}}            # estado de una versión anterior (sin años): de cero
 
 
 def save_state(st):
@@ -193,42 +193,42 @@ def main(argv=None):
             append_rows(new)
         return new
 
+    def year_url(y):
+        return f"{BASE}/games?view=list&time=all&era_from={y}&era_to={y}"
+
     try:
-        first_run = state["cola"] is None and not seen
-        log(f"Listado de kifubara, hasta {args.desde}. Ya en el índice: {len(seen)}." + (" Primera vez." if first_run else ""))
-        # 1) desde arriba: lo nuevo (la primera vez, esto ya va bajando hasta --desde)
-        url, total_new = BASE + "/games?view=list", 0
-        cola_dia = state.get("ultimo_dia")
-        state["ultimo_dia"] = None                         # la primera página empieza siempre con su encabezado
-        while url and not (args.limite and pages >= args.limite):
-            rows, nxt = fetch(url)
-            new = take(rows)
-            total_new += len(new)
-            oldest = min((r["fecha"] for r in rows if r["fecha"]), default=None)
-            if first_run:
-                state.update(cola=nxt, mas_antigua=oldest or state["mas_antigua"]); save_state(state)
-            log(f"pág. {pages}: {len(rows)} partidas ({oldest or '?'}), {len(new)} nuevas")
-            if not new and not first_run:
-                break                                      # ya estamos al día
-            if (oldest and oldest < args.desde) or not nxt:
-                if first_run:
-                    state["cola"] = nxt; save_state(state)
+        desde_y = int(args.desde[:4])
+        years = list(range(today.year, desde_y - 1, -1))
+        log(f"Listado de kifubara, años {today.year} a {desde_y}. Ya en el índice: {len(seen)}.")
+        total_new = 0
+        for y in years:
+            if args.limite and pages >= args.limite:
                 break
-            url = nxt
-        # 2) por la cola: lo que quedó pendiente hacia atrás (primera vez interrumpida, o --desde más antiguo)
-        url = state.get("cola")
-        if not first_run:
-            state["ultimo_dia"] = cola_dia                 # seguir la cola con el día en que se quedó
-        while url and (state.get("mas_antigua") or "9999") >= args.desde and not (args.limite and pages >= args.limite):
-            rows, nxt = fetch(url)
-            new = take(rows)
-            total_new += len(new)
-            oldest = min((r["fecha"] for r in rows if r["fecha"]), default=None)
-            state.update(cola=nxt, mas_antigua=oldest or state["mas_antigua"]); save_state(state)
-            log(f"pág. {pages} (hacia atrás): {len(rows)} partidas ({oldest or '?'}), {len(new)} nuevas")
-            url = nxt
-        log(f"Hecho: {pages} páginas, {total_new} partidas nuevas; índice con {len(seen)} partidas desde "
-            f"{state.get('mas_antigua') or '?'} ({INDEX}).")
+            ys = state["anos"].setdefault(str(y), {"cola": None, "hecho": False})
+            recent = y >= today.year - 1
+            if ys["hecho"] and not recent:
+                continue
+            if ys["hecho"]:                                # al día: de arriba hasta la primera página sin nada nuevo
+                url, mode = year_url(y), "al día"
+                state["ultimo_dia"] = None
+            else:                                          # recorrido completo del año (o seguirlo donde se quedó)
+                url, mode = ys["cola"] or year_url(y), "completo"
+                state["ultimo_dia"] = ys.get("ultimo_dia") if ys["cola"] else None
+            n_year = 0
+            while url and not (args.limite and pages >= args.limite):
+                rows, nxt = fetch(url)
+                new = take(rows)
+                n_year += len(new); total_new += len(new)
+                oldest = min((r["fecha"] for r in rows if r["fecha"]), default="?")
+                log(f"{y} pág. {pages}: {len(rows)} partidas (hasta {oldest}), {len(new)} nuevas")
+                if mode == "completo":
+                    ys.update(cola=nxt, ultimo_dia=state.get("ultimo_dia"), hecho=not nxt); save_state(state)
+                elif not new:
+                    break
+                url = nxt
+            if mode == "completo" and ys["hecho"]:
+                log(f"{y}: año completo ({n_year} nuevas).")
+        log(f"Hecho: {pages} páginas, {total_new} partidas nuevas; índice con {len(seen)} partidas ({INDEX}).")
         return 0
     except SystemExit as e:
         return e.code or 1

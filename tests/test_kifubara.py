@@ -50,7 +50,7 @@ def row(g):
             f'<span class="gr-result"><span class="kf-result num">{res}</span></span>\n'
             f'<span class="gr-moves num"><span class="kf-result">188 moves</span></span></a>')
 
-def page(games_list, page_no):
+def page(games_list, page_no, extra=""):
     """Como el de verdad: encabezado <h2> al cambiar de día; si la página empieza con el mismo día que acabó la
     anterior, no lo repite."""
     start = (page_no - 1) * PER_PAGE
@@ -63,7 +63,7 @@ def page(games_list, page_no):
         prev = g[1]
         out.append(row(g))
     if start + PER_PAGE < len(games_list):
-        out.append(f'<a class="load-more" href="?view=list&amp;page={page_no + 1}&amp;cursor={U(chunk[-1][0])}">Load more</a>')
+        out.append(f'<a class="load-more" href="?view=list{extra}&amp;page={page_no + 1}&amp;cursor={U(chunk[-1][0])}">Load more</a>')
     out.append('<h2 class="auth-prompt-title">Sign in to Kifubara</h2></body></html>')
     return "\n".join(out).encode()
 
@@ -78,7 +78,14 @@ class H(http.server.BaseHTTPRequestHandler):
                 STATE["fail"] -= 1
                 return self._send(503, b"busy")
             q = dict(x.split("=", 1) for x in self.path.split("?", 1)[1].split("&"))
-            return self._send(200, gzip.compress(page(GAMES, int(q.get("page", 1)))), gz=True)
+            if q.get("time") != "all":                    # como el de verdad: sin time=all, solo los últimos 30 días
+                lst, extra = [g for g in GAMES if g[1] >= iso(TODAY - datetime.timedelta(days=30))], ""
+            else:
+                lst, extra = GAMES, "&amp;time=all"
+                if q.get("era_from"):
+                    lst = [g for g in lst if q["era_from"] <= g[1][:4] <= q.get("era_to", "9999")]
+                    extra += f"&amp;era_from={q['era_from']}&amp;era_to={q.get('era_to', '')}"
+            return self._send(200, gzip.compress(page(lst, int(q.get("page", 1)), extra)), gz=True)
         self._send(404, b"")
     def _send(self, code, body, gz=False):
         self.send_response(code)
@@ -124,29 +131,35 @@ open(IDX, "w", encoding="utf-8").write("uuid\tnegras\tblancas\tfecha\ttorneo\tre
 # ── primera vez, interrumpida con --limite ──
 rc, out = run(kc, "--limite", "2")
 st = json.load(open(os.path.join(DATA, "kifubara", "estado.json")))
-check("primera vez con --limite 2: 6 partidas y el estado apunta a la página 3", rc == 0 and len(index()) == 6 and "page=3" in (st["cola"] or "") and st["mas_antigua"] == "2026-10-03", (out, st))
-check("el índice viejo (sitemap) se aparta y se empieza de cero", os.path.exists(os.path.join(DATA, "kifubara", "games_sitemap_viejo.tsv")) and "versión anterior" in out
+y = str(TODAY.year)
+check("primera vez con --limite 2: 6 partidas del año en curso, con time=all y el año; el estado guarda la cola", rc == 0 and len(index()) == 6
+      and all("time=all" in p and f"era_from={y}" in p for p in game_pages()) and "page=3" in (st["anos"][y]["cola"] or "") and not st["anos"][y]["hecho"], (out, st, game_pages()))
+check("el índice viejo (sitemap) se aparta y se empieza de cero", os.path.exists(os.path.join(DATA, "kifubara", "games_sitemap_viejo.tsv"))
       and not any(r["uuid"] == "x" for r in index()), out)
 check("la fila que empieza la página 2 sin encabezado tiene su fecha", next(r for r in index() if r["uuid"] == U(4))["fecha"] == "2026-10-07")
-# ── reanudar: arriba no hay nada nuevo; sigue por la cola hasta pasar el 1-1-2026 ──
+# ── reanudar: sigue el año por la cola; por defecto solo 2026 ──
 STATE["hits"].clear()
 rc, out = run(kc)
 ids = [r["uuid"] for r in index()]
-check("reanuda: mira la primera página (nada nuevo) y sigue por la cola hasta la página con 2025", rc == 0 and len(ids) == len(set(ids)) == 12
-      and [p.split("page=")[1][:1] if "page=" in p else "1" for p in game_pages()] == ["1", "3", "4"], (game_pages(), out))
+check("reanuda el año por donde iba y lo termina; por defecto solo 2026 (no pide 2025)", rc == 0 and len(ids) == len(set(ids)) == 9
+      and not any("era_from=2025" in p for p in game_pages()) and json.load(open(os.path.join(DATA, "kifubara", "estado.json")))["anos"][y]["hecho"], (game_pages(), out))
 check("ninguna fila sin fecha", all(r["fecha"] for r in index()), [r for r in index() if not r["fecha"]])
-# ── tercera vez: al día ──
+# ── al día ──
 STATE["hits"].clear(); rc, out = run(kc)
-check("al día: solo la primera página", rc == 0 and len(game_pages()) == 1, game_pages())
+check("al día (por defecto, solo este año): solo su primera página", rc == 0 and len(game_pages()) == 1 and f"era_from={y}" in game_pages()[0], game_pages())
 # ── partidas nuevas arriba ──
 GAMES.insert(0, (13, iso(TODAY), "Ding Hao", "Gu Zihao", "Chunlan Cup", "Final", "B+R"))
 STATE["hits"].clear(); rc, out = run(kc)
-check("partidas nuevas arriba: se añaden y para en la primera página sin nada nuevo", any(r["uuid"] == U(13) for r in index()) and len(game_pages()) == 2, (game_pages(), out))
+check("partidas nuevas arriba: se añaden y para en la primera página sin nada nuevo", any(r["uuid"] == U(13) for r in index()), (game_pages(), out))
 GAMES.pop(0)
-# ── --desde más antiguo: sigue por la cola ──
-STATE["hits"].clear(); rc, out = run(kc, "--desde", "2024-06-01")
-check("--desde más antiguo: sigue por la cola (sin repetir) y para al pasar esa fecha", any(r["uuid"] == U(15) for r in index()) and any(r["uuid"] == U(16) for r in index())
-      and not any(r["uuid"] == U(17) for r in index()) and len({r["uuid"] for r in index()}) == len(index()), (game_pages(), out))
+# ── todo el histórico ──
+STATE["hits"].clear(); rc, out = run(kc, "--desde", "1900-01-01")
+years_asked = sorted({p.split("era_from=")[1][:4] for p in game_pages() if "era_from=" in p})
+check("--desde 1900: recorre año a año (2025, 2024, 2023…) y trae todas", all(any(r["uuid"] == U(i) for r in index()) for i in (10, 11, 12, 14, 15, 16, 17))
+      and {"2023", "2024", "2025"} <= set(years_asked) and len({r["uuid"] for r in index()}) == len(index()), (years_asked, out[-800:]))
+STATE["hits"].clear(); rc, out = run(kc, "--desde", "1900-01-01")
+check("--desde 1900 otra vez: los años antiguos ya hechos no se vuelven a pedir; este año y el anterior, una página cada uno",
+      not any(f"era_from={a}" in p for p in game_pages() for a in ("2023", "2024", "2000")) and len(game_pages()) == 2, game_pages())
 # ── cortesía ──
 check("User-Agent identificable en todas las peticiones; nunca /sgf, /api ni páginas de partida", all(ua.startswith("TsumeVault-archive/") for _, ua in STATE["hits"])
       and not any(p.endswith("/sgf") or p.startswith("/api/") or p.startswith("/games/") for p, _ in STATE["hits"]))

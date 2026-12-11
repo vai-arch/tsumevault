@@ -310,8 +310,11 @@ Decidido con Victor: no se automatiza ninguna descarga de SGF de kifubara (`robo
   con negras/blancas (por `gc-stone-b/w`), torneo (`gr-event`), ronda (`gr-round`) y resultado. Paginación por cursor
   (`?view=list&page=N&cursor=<uuid>`, relativa a /games). Lo antiguo ya está en GoGoD y Brouwer: basta llegar al
   1-1-2026 (~450 partidas al mes → ~100 páginas, ~12 min). Una página que empieza a mitad de un día hereda la fecha.
-- `kifubara_crawl.py`: primera vez de arriba abajo hasta `--desde` (estado tras cada página: reanudable); luego, de
-  arriba hasta la primera página sin nada nuevo; `--desde` más antiguo sigue por la cola guardada.
+- Sin `time=all` el listado solo da los últimos 30 días (la primera pasada de Victor se paró en la página 10). Con
+  `time=all&era_from=AAAA&era_to=AAAA` filtra por año: `kifubara_crawl.py` va año a año, de este hacia atrás hasta el
+  de `--desde` (por defecto 2026; `--desde 1900-01-01` = todo, porque Victor quiere también el histórico que no está
+  en GoGoD). Estado por año (cola, hecho) tras cada página: reanudable; los años hechos no se repiten salvo este y el
+  anterior, que se revisan de arriba hasta la primera página sin nada nuevo. Un año sin partidas cuesta una petición.
 - Cortesía: Crawl-delay de robots.txt (5 s) → 6-8 s; `can_fetch` por URL; UA identificable; 429/5xx → 1, 5, 30 min y para.
 `kifubara_cruce.py` casa con `kifu_gogod.match` y escribe el CSV y los `kifubara.txt` por edición; Victor descarga a mano.
 
@@ -320,8 +323,9 @@ exacta, luego ±1 y ±2 días, sin reutilizar partidas ya asignadas (cuando los 
 pocos días, una partida del día 7 ya no le quita la del día 5 a la que estaba en su fecha). Con GoGoD real: casadas
 104.121 → 104.184, ambiguas 101 → 47, ganador distinto 138 → 125.
 
-Validación: `tests/test_kifubara.py` 21/21 con un kifubara falso (fechas de encabezado y relativas, página que empieza a
-mitad de día, primera vez interrumpida y reanudada, al día, partidas nuevas, --desde más antiguo, robots que prohíbe,
+Validación: `tests/test_kifubara.py` 23/23 con un kifubara falso que, como el real, sin time=all solo da 30 días (fechas de
+encabezado y relativas, página que empieza a mitad de día, año a año, primera vez interrumpida y reanudada, al día,
+partidas nuevas, todo el histórico sin repetir años hechos, robots que prohíbe,
 503 recuperable y persistente, nunca /sgf ni /api ni páginas de partida, cruce Main y --todas); `test_kifu_gogod.py`
 35/35 (exacta gana a ±1; misma fecha sigue siendo ambigua).
 
