@@ -3374,6 +3374,14 @@ except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
     logging.getLogger("tsumevault").exception("[archive] archive_api no disponible")
     ARCHIVE_GET_ROUTES = {}
 
+# FX1: rango de Fox (fox_api.py): consulta a la web de Fox, no toca la BD. Sin el módulo, sin ruta.
+try:
+    import fox_api
+    FOX_GET_ROUTES = fox_api.GET_ROUTES
+except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
+    logging.getLogger("tsumevault").exception("[fox] fox_api no disponible")
+    FOX_GET_ROUTES = {}
+
 # IA1: estas rutas se despachan SIN DB_LOCK (no tocan la BD y una jugada tarda
 # segundos: bajo el candado, cualquier sync esperaria a que la IA piense).
 AI_GET_ROUTES = {
@@ -3532,7 +3540,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        ai_handler = AI_GET_ROUTES.get(parsed.path) or ARCHIVE_GET_ROUTES.get(parsed.path)  # IA1, AR2: sin DB_LOCK
+        ai_handler = AI_GET_ROUTES.get(parsed.path) or ARCHIVE_GET_ROUTES.get(parsed.path) or FOX_GET_ROUTES.get(parsed.path)  # IA1, AR2, FX1: sin DB_LOCK
         handler = ai_handler or GET_ROUTES.get(parsed.path)
         if not handler:
             self._respond(404, {"error": "not found"})

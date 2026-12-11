@@ -9832,8 +9832,27 @@
       switchTab('play');
       aiStartGame({ level: p.level, hc: p.hc, holder: p.holder, color: p.color, rules: pr.rules, tc: aiClockPrefs() });
     }
+    // FX1: rango de Fox en las estadísticas. El UID se guarda solo en este dispositivo; el servidor
+    // consulta a Fox (/fox/status, con caché de 10 min) y devuelve rango, secuencia y lo que falta.
+    const FOX_UID_KEY = 'fox_uid';
+    const foxSt = { data: null, err: '', inflight: false };
+    function foxUid() { return (lsGet(FOX_UID_KEY) || '').trim(); }
+    async function foxRefresh() {
+      const uid = foxUid();
+      if (!uid || foxSt.inflight) return;
+      foxSt.inflight = true;
+      try {
+        const r = await syncFetch('/fox/status?uid=' + encodeURIComponent(uid), { signal: AbortSignal.timeout(20000) });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d && d.rank) { foxSt.data = d; foxSt.err = d.stale ? (d.error || 'Fox no responde') : ''; }
+        else foxSt.err = (d && d.error) || `error ${r.status}`;
+      } catch (e) { foxSt.err = 'sin conexión con el servidor'; }
+      finally { foxSt.inflight = false; }
+      const so = document.getElementById('ai-stats-overlay');
+      if (so && so.style.display === 'flex') renderAiStats();
+    }
     function openAiStats() {
-      document.getElementById('ai-stats-overlay').style.display = 'flex'; renderAiStats(); aiStatsFetchStatus();
+      document.getElementById('ai-stats-overlay').style.display = 'flex'; foxRefresh(); renderAiStats(); aiStatsFetchStatus();   // FX1: foxRefresh antes, para pintar «consultando…»
       if (!aiStatusInfo || !Object.keys(aiStrengths).length) aiRefreshStatus();   // sin fuerzas guardadas: pedirlas (repinta al llegar)
     }
     function closeAiStats() { const o = document.getElementById('ai-stats-overlay'); if (o) o.style.display = 'none'; if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; } }
@@ -9888,6 +9907,18 @@
       tSel.value = cfg.target;
       const tWrap = el('label', 'display:flex;flex-direction:column;gap:2px;'); tWrap.appendChild(el('span', null, 'Nivel objetivo')); tWrap.appendChild(tSel);
       cf.appendChild(tWrap);
+      // FX1: UID de Fox (solo en este dispositivo)
+      const uIn = el('input', 'width:90px;font-family:var(--mono);font-size:10px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:3px 4px;border-radius:2px;');
+      uIn.type = 'text'; uIn.inputMode = 'numeric'; uIn.placeholder = 'UID'; uIn.value = foxUid();
+      const uWrap = el('label', 'display:flex;flex-direction:column;gap:2px;'); uWrap.appendChild(el('span', null, 'UID Fox')); uWrap.appendChild(uIn);
+      uWrap.title = 'Tu número de usuario de Fox (sale en tu perfil). Se guarda solo en este dispositivo.';
+      uIn.addEventListener('change', () => {
+        const v = uIn.value.trim();
+        if (v && !/^\d{1,12}$/.test(v)) { alert('UID de Fox no válido: solo números.'); uIn.value = foxUid(); return; }
+        lsSet(FOX_UID_KEY, v); foxSt.data = null; foxSt.err = '';
+        foxRefresh(); renderAiStats();
+      });
+      cf.appendChild(uWrap);
       const rcf = el('div', 'display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:8px;');   // PA1
       const ruleInputs = cfg.rules.map((r, ri) => {
         const w = el('div', 'display:flex;flex-direction:column;gap:2px;');
@@ -9913,6 +9944,28 @@
       rst.addEventListener('click', () => { lsSet(AI_STATS_KEY, JSON.stringify({ target: tSel.value, rules: AI_CLOSE_RULES })); renderAiStats(); });
       rcf.appendChild(rst);
       body.appendChild(cf);
+      // FX1: Fox 14k · ●●○○… · ↑7 ↓8 (el detalle, en el tooltip)
+      if (foxUid()) {
+        const fl = el('div', 'font-family:var(--mono);font-size:11px;color:var(--text);margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;cursor:default;');
+        const fd = foxSt.data && String(foxSt.data.uid) === foxUid() ? foxSt.data : null;
+        const fs = fd ? foxSummary(fd) : null;
+        if (fs) {
+          fl.appendChild(el('span', 'color:var(--gold);', `Fox ${fs.rank}`));
+          const dots = el('span', 'letter-spacing:1px;');
+          fs.cells.forEach(c => dots.appendChild(el('span', `color:${c === 'w' ? 'var(--ok-bright)' : c === 'l' ? '#d45030' : 'var(--dim2)'};`, c === 'p' ? '○' : '●')));
+          if (fs.cells.length) fl.appendChild(dots);
+          if (fs.up) fl.appendChild(el('span', 'color:var(--ok-bright);', '↑' + fs.up));
+          if (fs.down) fl.appendChild(el('span', 'color:var(--dim);', '↓' + fs.down));
+          const tip = fs.tip.slice();
+          if (fd.fetched_at) tip.push('Consultado: ' + new Date(fd.fetched_at).toLocaleString());
+          if (foxSt.err) { tip.push(`⚠ ${foxSt.err} (datos anteriores)`); fl.appendChild(el('span', 'color:var(--gold);', '⚠')); }
+          fl.title = tip.join('\n');
+        } else {
+          fl.appendChild(el('span', 'color:var(--dim);', foxSt.inflight ? 'Fox: consultando…' : 'Fox: sin datos'));
+          if (foxSt.err) fl.title = foxSt.err;
+        }
+        body.appendChild(fl);
+      }
       const rulesFold = fold('rules', 'Reglas de cierre');   // PA1
       rulesFold.appendChild(rcf);
       body.appendChild(rulesFold);

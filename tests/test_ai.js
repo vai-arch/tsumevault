@@ -352,5 +352,27 @@ check('repetidos: sin sugerencia conocida -> nuevo; un pase no es un punto', RM(
   && RM(ERR([5, 7]), { 5: 'pass', 7: 'pass' }) === '' && RM(ERR([5, 7]), null) === '');
 check('anti-vacío: con sugerencias iguales sí marca', RM(ERR([1, 3]), { 1: 'Q16', 3: 'Q16' }) === '3<1');
 
+// FX1: línea de Fox en las estadísticas (foxSummary sobre la respuesta de /fox/status)
+const FX = (o) => f(`foxSummary(${J(o)})`);
+const vid = { uid: '533114086', nick: 'vidikgo', rank: '14k', won: 16, lost: 3, games_at_rank: 0, window: 12, seq: '',
+  rules: { up1: 7, up2: 10, down1: 8, down2: 10 }, need: { up1: 7, up2: 10, down1: 8, down2: 10 },
+  next: { up1: '13k', up2: '12k', down1: '15k', down2: '16k' } };
+let fx = FX(vid);
+check('fox: sin partidas en el rango -> 12 huecos, ↑7 ↓8', fx.rank === '14k' && fx.cells.length === 12 && fx.cells.every(c => c === 'p') && fx.up === '7' && fx.down === '8', J(fx));
+check('fox: tooltip con total, ventana y los cuatro cambios', fx.tip[0] === 'vidikgo · Fox 14k · 16-3 en total' && fx.tip.some(t => t.includes('13k: 7 victorias seguidas'))
+  && fx.tip.some(t => t.startsWith('12k: 10 victorias seguidas (dentro de las 12')) && fx.tip.some(t => t.includes('15k: 8 derrotas')) && fx.tip.some(t => t.includes('16k: 10 derrotas')), J(fx.tip));
+fx = FX(Object.assign({}, vid, { games_at_rank: 3, seq: '+-+', need: { up1: 5, up2: null, down1: 7, down2: 9 } }));
+check('fox: secuencia en orden (w l w) y el resto huecos', fx.cells.slice(0, 4).join('') === 'wlwp' && fx.cells.length === 12, J(fx.cells));
+check('fox: doble imposible -> "ya no es posible"', fx.tip.some(t => t.startsWith('12k: ya no es posible')), J(fx.tip));
+fx = FX(Object.assign({}, vid, { games_at_rank: 7, seq: '+++++++', need: { up1: 0, up2: 3, down1: null, down2: null } }));
+check('fox: subida ya conseguida -> ↑✓ y aviso de la espera de la doble', fx.up === '✓' && fx.down === '' && fx.tip.some(t => t === '13k: conseguida (Fox espera: aún puedes llegar a la doble)'), J(fx));
+fx = FX(Object.assign({}, vid, { games_at_rank: 10, seq: '++++++++++', need: { up1: 0, up2: 0, down1: null, down2: null } }));
+check('fox: doble conseguida -> sin aviso de espera', fx.tip.includes('13k: conseguida') && fx.tip.includes('12k: conseguida'), J(fx.tip));
+fx = FX({ uid: '2518172', nick: 'P', rank: '9p', won: 1, lost: 2, games_at_rank: 20, window: null, rules: null, need: null, next: null, seq: '-+-+' });
+check('fox: profesional -> sin huecos ni flechas, con sus últimas', fx.cells.join('') === 'lwlw' && fx.up === '' && fx.down === '' && fx.tip.some(t => t.includes('Últimas partidas de rango: 4')), J(fx));
+fx = FX(Object.assign({}, vid, { rules: { up1: null, up2: null, down1: 13, down2: 17 }, need: { up1: null, up2: null, down1: 13, down2: 17 }, next: { up1: '1p', up2: null, down1: '8d', down2: '7d' } }));
+check('fox: 9d sin subida -> sin flecha ni línea de subida', fx.up === '' && !fx.tip.some(t => t.startsWith('1p')) && fx.down === '13', J(fx));
+check('fox: respuesta vacía o de error -> null', f('foxSummary(null)') === null && f(`foxSummary(${J({ error: 'x' })})`) === null);
+
 console.log('\nRESULTADO AI:', fails.length ? `${fails.length} FALLOS: ${fails.join(' | ')}` : 'TODO OK');
 process.exit(fails.length ? 1 : 0);

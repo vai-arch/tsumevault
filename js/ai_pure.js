@@ -625,4 +625,30 @@ function anStatusText(s) {
   }
   return { icon: '', text: '', title: '' };
 }
+// FX1: estado de Fox (respuesta de /fox/status) → lo que pinta la línea de las estadísticas de Play.
+// cells: la ventana del rango actual, de la más antigua a la más reciente: 'w' victoria, 'l' derrota,
+// 'p' hueco aún por jugar. up/down: victorias/derrotas seguidas para subir/bajar uno ('✓' = ya
+// conseguida; si la doble aún es posible, Fox espera a ver si llega; '' = no existe). tip: tooltip.
+function foxSummary(st) {
+  if (!st || !st.rank) return null;
+  const seq = String(st.seq || '');
+  const cells = [...seq].map(c => c === '+' ? 'w' : 'l');
+  if (st.window) while (cells.length < st.window) cells.push('p');
+  const n = st.need || {}, nx = st.next || {};
+  const arrow = (v) => v == null ? '' : v === 0 ? '✓' : String(v);
+  const tip = [`${st.nick || st.uid} · Fox ${st.rank} · ${st.won}-${st.lost} en total`];
+  if (st.window) {
+    tip.push(`Partidas de rango como ${st.rank}: ${st.games_at_rank} (cuentan las últimas ${st.window})`);
+    const line = (key, what, dbl) => {
+      if (!nx[key] || !st.rules || st.rules[key] == null) return;
+      const v = n[key];
+      tip.push(v == null ? `${nx[key]}: ya no es posible` + (dbl ? ` (solo dentro de las ${st.window} primeras)` : '')
+        : v === 0 ? `${nx[key]}: conseguida` + (!dbl && n[key.replace('1', '2')] > 0 ? ' (Fox espera: aún puedes llegar a la doble)' : '')
+          : `${nx[key]}: ${v} ${what} seguidas` + (dbl ? ` (dentro de las ${st.window} primeras)` : ''));
+    };
+    line('up1', 'victorias', false); line('up2', 'victorias', true);
+    line('down1', 'derrotas', false); line('down2', 'derrotas', true);
+  } else if (seq) tip.push(`Últimas partidas de rango: ${seq.length}`);
+  return { rank: st.rank, cells, up: arrow(n.up1), down: arrow(n.down1), tip };
+}
 // ── fin IA3 funciones puras ──
