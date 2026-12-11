@@ -1,20 +1,23 @@
-# Jugadores que kifu_gogod.py no casa solo entre kifumaster y GoGoD (sobre todo romanizaciones coreanas).
-# Una línea por jugador:   <nombre en kifumaster> = <nombre en GoGoD>
-# Las de abajo salieron de la primera medición (dic. 2026): la misma partida el mismo día con uno de los dos
-# jugadores igual. Están comentadas: quita el # SOLO si es la misma persona. Las «dudosas» pueden ser otra.
+# Jugadores que kifu_gogod.py no casa solo entre kifumaster y GoGoD (sobre todo romanizaciones coreanas y erratas).
+# Una línea por jugador:   <nombre en kifumaster> = <nombre en GoGoD>      (# comenta)
 # El informe de cada pasada (kifumaster/data/logs/gogod_*.txt) lista los nombres de GoGoD que siguen sin casar.
-
-# Kim Junghyun = Kim Cheong-hyeon
-# Sim Jaeik = Sim Chae-ui
-# Kim Heesu = Kim Heui-su
-# Cho Seokbin = Cho Seok-pin
-# Ha Sungbong = Ha Seong-pong
-# Yun Raeun = Yun La-eun
-# Baek Yeojeong = Paek Yeo-cheong
-# Choi Minseo = Ch'oe Min-seo (f)
-# Choi Minseo = Ch'oe Min-seo (m)
-# Takeda Misawo = Takeda Misao
-# Kiyonari Tetsuya = Kiyonari Tetsuo        # dudosa: nombre de pila distinto
-# Jun Youngkyu = Kim Yeong-kyu              # dudosa: apellido distinto
-# Wang Zejin = Wang Yijin                   # dudosa
-# Kinoshita Nagatoki = Kinoshita Nobuaki    # dudosa
+#
+# Lo que importa no es si son la misma persona, sino si son las mismas partidas: kifu_gogod.py exige igualmente,
+# partida a partida, misma fecha (±2 días), mismo rival y que no discrepe el ganador.
+#
+# Activados el 11-dic-2026 tras comprobar, con GameData.txt y archive.db, cuántas partidas tienen el mismo día y el
+# mismo rival en las dos fuentes (y el ganador: igual / distinto):
+Kim Junghyun = Kim Cheong-hyeon           # 165 (108 / 1)
+Sim Jaeik = Sim Chae-ui                   # 60 (54 / 0)
+Kim Heesu = Kim Heui-su                   # 34 (19 / 0)
+Cho Seokbin = Cho Seok-pin                # 10 (9 / 0)
+Ha Sungbong = Ha Seong-pong               # 13 (8 / 0)
+Yun Raeun = Yun La-eun                    # 11 (7 / 0)
+Baek Yeojeong = Paek Yeo-cheong           # 11 (5 / 0)
+Choi Minseo = Ch'oe Min-seo (f)           # 39 (18 / 0)
+Choi Minseo = Ch'oe Min-seo (m)
+Takeda Misawo = Takeda Misao              # 23 (15 / 0)
+Kiyonari Tetsuya = Kiyonari Tetsuo        # 21 (18 / 0); errata de GoGoD: 260 partidas más como Kiyonari Tetsuya
+Jun Youngkyu = Kim Yeong-kyu              # 12 (12 / 0); en GoGoD también Cheon Yeong-kyu (36)
+Wang Zejin = Wang Yijin                   # 11 (10 / 0); errata de GoGoD: 185 partidas más como Wang Zejin
+Kinoshita Nagatoki = Kinoshita Nobuaki    # 5 (5 / 0)
