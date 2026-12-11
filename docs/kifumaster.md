@@ -39,6 +39,12 @@ torneos se copian solas a su carpeta de edición; así solo hay que bajar a mano
 Jugadores que no casan solos (sobre todo nombres coreanos escritos de otra forma): el informe los lista. Si es la misma
 persona, añade a `kifumaster\gogod_alias.txt` una línea `<nombre en kifumaster> = <nombre en GoGoD>` y repite desde el paso 2.
 
+## Ver qué falta
+
+**`.\kifu_completitud.bat`**: escribe `kifumaster\data\completitud.csv` (ábrelo con Excel) con cada torneo, edición
+(año), sección y fase, cuántas partidas tiene, cuántas con SGF, cuántas faltan y el %. Filtra la columna `nivel` por
+`torneo`, `edición` o `fase` según el detalle que quieras. En pantalla sale el resumen por torneo.
+
 ## Opcional
 
 - **Torneos de «otros eventos»** (ocultos por defecto): para traer uno a la lista principal, añade una línea a `kifumaster\promocionados.txt` (`<torneo-actual> [carpeta-nueva] [nombre]`) y ejecuta los pasos 2 y 3.
