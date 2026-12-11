@@ -29,7 +29,8 @@ LOGS = os.path.join(DATA, "logs")
 _d = os.environ.get("KIFU_DELAY")                         # solo los tests lo cambian
 DELAY = (float(_d), float(_d)) if _d is not None else (6.0, 8.0)
 BACKOFF = [float(x) for x in os.environ.get("KIFU_BACKOFF", "60,300,1800").split(",")]
-DEFAULT_DESDE = "2026-01-01"                              # por año: solo cuenta el año
+CAP_PAGES = int(os.environ.get("KIFUBARA_CAP", "10"))     # el listado no da más de 10 páginas (500) por consulta
+MAX_EMPTY_YEARS = 6                                       # años seguidos sin partidas → el torneo no tiene más atrás
 COLS = ["uuid", "negras", "blancas", "fecha", "torneo", "ronda", "resultado", "leida"]
 DAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6,
         "lunes": 0, "martes": 1, "miércoles": 2, "miercoles": 2, "jueves": 3, "viernes": 4, "sábado": 5, "sabado": 5, "domingo": 6}
@@ -121,6 +122,23 @@ def append_rows(rows):
             f.write("\t".join(str(r.get(c, "")).replace("\t", " ").replace("\n", " ") for c in COLS) + "\n")
 
 
+def tournament_ids(log):
+    """Ids de los torneos del sitemap (/tournaments/<uuid>); usa data/kifubara/sitemap.xml si ya está (pesa ~27 MB)."""
+    path = os.path.join(DIR, "sitemap.xml")
+    if os.path.exists(path):
+        body = open(path, "rb").read()
+    else:
+        log("Bajo sitemap.xml (una vez) para la lista de torneos…")
+        time.sleep(DELAY[0])
+        st, body = get(BASE + "/sitemap.xml")
+        if st != 200:
+            log(f"sitemap.xml: {st}. No puedo saber los torneos: paro."); raise SystemExit(1)
+        open(path, "wb").write(body)
+    ids = re.findall(re.escape(BASE) + r"/tournaments/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})</loc>",
+                     body.decode("utf-8", "replace"))
+    return list(dict.fromkeys(ids))
+
+
 def load_state():
     st = json.load(open(STATE, encoding="utf-8")) if os.path.exists(STATE) else {}
     return st if "anos" in st else {"anos": {}}            # estado de una versión anterior (sin años): de cero
@@ -135,7 +153,8 @@ def save_state(st):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--desde", default=DEFAULT_DESDE, help=f"hasta qué fecha hacia atrás (AAAA-MM-DD; por defecto {DEFAULT_DESDE})")
+    ap.add_argument("--solo-torneos", action="store_true", help="no revisar lo nuevo de este año y el anterior")
+    ap.add_argument("--desde", help=argparse.SUPPRESS)                    # versión anterior: ya no hace falta
     ap.add_argument("--limite", type=int, default=0, help="como mucho N páginas (pruebas)")
     args = ap.parse_args(argv)
     os.makedirs(DIR, exist_ok=True)
@@ -193,45 +212,92 @@ def main(argv=None):
             append_rows(new)
         return new
 
-    def year_url(y):
-        return f"{BASE}/games?view=list&time=all&era_from={y}&era_to={y}"
+    def list_url(tid=None, year=None):
+        u = f"{BASE}/games?view=list&time=all"
+        if tid:
+            u += f"&tournament_id={tid}"
+        if year:
+            u += f"&era_from={year}&era_to={year}"
+        return u
 
+    def walk(url, label, st=None):
+        """Recorre páginas desde url. Con st (estado de un torneo o de un año de un torneo): guarda tras cada página la
+        cola, cuántas páginas lleva (st['pag']) y la fecha de la primera partida (st['primera']), y para al llegar al
+        tope de páginas del listado. Sin st (modo «al día»): para en la primera página sin nada nuevo.
+        Devuelve (filas vistas en esta llamada, tope alcanzado)."""
+        n_rows, n_pages = 0, 0
+        while url and not (args.limite and pages >= args.limite):
+            rows, nxt = fetch(url)
+            new = take(rows)
+            n_rows += len(rows); n_pages += 1
+            nonlocal_total[0] += len(new)
+            oldest = min((r["fecha"] for r in rows if r["fecha"]), default="?")
+            done = (st["pag"] + 1) if st is not None else n_pages
+            log(f"{label} pág. {done}: {len(rows)} partidas (hasta {oldest}), {len(new)} nuevas")
+            if st is not None:
+                if st["pag"] == 0:
+                    st["primera"] = next((r["fecha"] for r in rows if r["fecha"]), None)
+                st.update(pag=done, cola=nxt, ultimo_dia=state.get("ultimo_dia")); save_state(state)
+            elif not new:
+                return n_rows, False
+            if done >= CAP_PAGES:
+                return n_rows, True                       # el listado no da más de CAP_PAGES páginas por consulta
+            url = nxt
+        return n_rows, False
+
+    nonlocal_total = [0]
     try:
-        desde_y = int(args.desde[:4])
-        years = list(range(today.year, desde_y - 1, -1))
-        log(f"Listado de kifubara, años {today.year} a {desde_y}. Ya en el índice: {len(seen)}.")
-        total_new = 0
-        for y in years:
+        torneos = tournament_ids(log)
+        st_t = state.setdefault("torneos", {})
+        hechos = sum(1 for t in torneos if st_t.get(t, {}).get("hecho"))
+        log(f"Kifubara: {len(torneos)} torneos ({hechos} ya completos). Ya en el índice: {len(seen)} partidas.")
+        # 1) al día: lo nuevo de este año y el anterior (de arriba hasta la primera página sin nada nuevo)
+        if not args.solo_torneos:
+            for y in (today.year, today.year - 1):
+                state["ultimo_dia"] = None
+                walk(list_url(year=y), f"al día {y}")
+        # 2) torneo a torneo; el que llega al tope de páginas, por años (del más reciente hacia atrás)
+        for tid in torneos:
             if args.limite and pages >= args.limite:
                 break
-            ys = state["anos"].setdefault(str(y), {"cola": None, "hecho": False})
-            recent = y >= today.year - 1
-            if ys["hecho"] and not recent:
+            t = st_t.setdefault(tid, {"hecho": False, "cola": None, "por_anos": False, "ano": None, "vacios": 0, "pag": 0})
+            if t["hecho"]:
                 continue
-            if ys["hecho"]:                                # al día: de arriba hasta la primera página sin nada nuevo
-                url, mode = year_url(y), "al día"
-                state["ultimo_dia"] = None
-            else:                                          # recorrido completo del año (o seguirlo donde se quedó)
-                url, mode = ys["cola"] or year_url(y), "completo"
-                state["ultimo_dia"] = ys.get("ultimo_dia") if ys["cola"] else None
-            n_year = 0
-            while url and not (args.limite and pages >= args.limite):
-                rows, nxt = fetch(url)
-                new = take(rows)
-                n_year += len(new); total_new += len(new)
-                oldest = min((r["fecha"] for r in rows if r["fecha"]), default="?")
-                log(f"{y} pág. {pages}: {len(rows)} partidas (hasta {oldest}), {len(new)} nuevas")
-                if mode == "completo":
-                    ys.update(cola=nxt, ultimo_dia=state.get("ultimo_dia"), hecho=not nxt); save_state(state)
-                elif not new:
-                    break
-                url = nxt
-            if mode == "completo" and ys["hecho"]:
-                log(f"{y}: año completo ({n_year} nuevas).")
-        log(f"Hecho: {pages} páginas, {total_new} partidas nuevas; índice con {len(seen)} partidas ({INDEX}).")
+            if not t["por_anos"]:
+                if not t["cola"]:
+                    t.update(pag=0, primera=None)
+                state["ultimo_dia"] = t.get("ultimo_dia") if t["cola"] else None
+                n, capped = walk(t["cola"] or list_url(tid), f"torneo {tid[:8]}", t)
+                if capped:
+                    t.update(por_anos=True, ano=int((t.get("primera") or str(today.year))[:4]), cola=None, pag=0, vacios=0)
+                    save_state(state)
+                    log(f"torneo {tid[:8]}: llega al tope de {CAP_PAGES * 50}: sigo año a año desde {t['ano']}")
+                elif t["cola"]:
+                    break                                  # --limite a mitad de torneo
+                else:
+                    t["hecho"] = True; save_state(state)
+                    continue
+            while t["ano"] >= 1900 and t["vacios"] < MAX_EMPTY_YEARS and not (args.limite and pages >= args.limite):
+                y = t["ano"]
+                if not t["cola"]:
+                    t.update(pag=0, n_ano=0)
+                state["ultimo_dia"] = t.get("ultimo_dia") if t["cola"] else None
+                n, capped = walk(t["cola"] or list_url(tid, y), f"torneo {tid[:8]} {y}", t)
+                t["n_ano"] = t.get("n_ano", 0) + n; save_state(state)
+                if capped:
+                    log(f"AVISO torneo {tid[:8]} {y}: más de {CAP_PAGES * 50} partidas en un año; faltarán las más antiguas de ese año.")
+                elif t["cola"]:
+                    break                                  # --limite a mitad de año
+                t.update(vacios=0 if t["n_ano"] else t["vacios"] + 1, ano=y - 1, cola=None, pag=0, n_ano=0); save_state(state)
+            if t["ano"] < 1900 or t["vacios"] >= MAX_EMPTY_YEARS:
+                t["hecho"] = True; save_state(state)
+            elif args.limite and pages >= args.limite:
+                break
+        log(f"Hecho: {pages} páginas, {nonlocal_total[0]} partidas nuevas; índice con {len(seen)} partidas ({INDEX}). "
+            f"Torneos completos: {sum(1 for t in torneos if st_t.get(t, {}).get('hecho'))}/{len(torneos)}.")
         return 0
     except SystemExit as e:
-        return e.code or 1
+        return e.code if isinstance(e.code, int) and e.code else 1
 
 
 if __name__ == "__main__":

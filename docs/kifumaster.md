@@ -54,10 +54,9 @@ No toca ningún SGF que ya tengas (a mano o de GoGoD); lleva su propio registro 
 kifubara.app tiene partidas recientes que no están ni en GoGoD ni en Brouwer. No se bajan solas (su `robots.txt` lo
 prohíbe): estos scripts solo te dicen cuáles de las que faltan están allí, con su enlace, para bajarlas a mano.
 
-1. **`.\kifubara_leer.bat`**: lee el listado público de kifubara, año a año, con calma (una página de 50 partidas cada
-   6-8 s). Por defecto solo 2026 (lo que no está en GoGoD ni Brouwer); **`.\kifubara_leer.bat --desde 1900-01-01`**
-   para todo el histórico (~6 h). Se puede parar con Ctrl-C y seguir otro día con la misma orden: los años terminados
-   no se repiten. Las siguientes veces solo revisa este año y el anterior.
+1. **`.\kifubara_leer.bat`**: lee el listado público de kifubara torneo a torneo, con calma (una página de 50 partidas
+   cada 6-8 s). La primera vez, todo: ~3.000 páginas, unas 6 h. Se puede parar con Ctrl-C y seguir otro día con la
+   misma orden: lo terminado no se repite. Las siguientes veces solo revisa lo nuevo (una o dos páginas).
 2. **`.\kifubara_cruce.bat`** (solo la tabla principal, «Main») o **`.\kifubara_cruce.bat --todas`**: escribe
    `kifumaster\data\kifubara_faltan.csv` (Excel) y, en cada carpeta de edición con alguna, `kifubara.txt` con el id
    y el enlace de cada partida.
