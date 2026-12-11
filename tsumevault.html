@@ -2326,9 +2326,11 @@
       const idb = await idbOpen();
       return new Promise((res, rej) => {
         const tx = idb.transaction(IDB_STORE, 'readwrite');
-        const req = tx.objectStore(IDB_STORE).put(value, key);
-        req.onsuccess = () => res();
-        req.onerror = e => rej(e.target.error);
+        tx.objectStore(IDB_STORE).put(value, key);
+        // escrito de verdad solo al completarse la transacción (onsuccess del put es antes del commit)
+        tx.oncomplete = () => res();
+        tx.onerror = () => rej(tx.error);
+        tx.onabort = () => rej(tx.error || new Error('idb abort'));
       });
     }
 
@@ -9585,6 +9587,12 @@
         localAiGameInsert({ uuid: g.uuid, played_at: now, my_color: g.my_color, ai_level: g.level,
           model: g.model || (human ? 'human' : g.level.endsWith(':max') ? 'b15c192' : 'humanv0'), handicap: g.handicap, rules: g.rules,
           komi: g.komi, end_type: g.end_type, score, sgf, deleted: 0, updated_at: now });
+        // La fila llega a IndexedDB ANTES de marcar la partida terminada en localStorage: si la app se
+        // cierra antes, sigue "contando" y al volver a Play se recuenta (INSERT OR IGNORE, mismo uuid).
+        // Antes, cerrar justo al terminar podía dejarla terminada en localStorage pero fuera de ai_games.
+        saveDBPending = true;
+        await flushSaveDB();
+        if (aiGame !== g) return;
         g.status = 'done'; g.score = score; g.dead = mode === 'final' ? (data.dead || []) : [];
         aiClearBusy(tok);
         aiSave();
