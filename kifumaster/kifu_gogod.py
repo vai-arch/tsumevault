@@ -19,6 +19,12 @@ No copia (y lo deja en el informe) cuando:
 Nunca sobrescribe un SGF puesto a mano ni borra nada. data/gogod_origen.txt lleva la cuenta de los que
 vinieron de GoGoD (id, fichero de GoGoD, fecha de la copia); el informe va a data/logs/gogod_<fecha>.txt.
 Después: kifu_build.bat (marca las partidas con SGF y rehace games_pendientes.txt) y _subir_archivo.bat.
+
+Otras fuentes (--fuente): «aeb» = colección de A. E. Brouwer (homepages.cwi.nl/~aeb/go/games, dominio público según
+su autor) descomprimida en data/aeb/. No trae GameData.txt: se lee la cabecera de cada SGF (PB, PW, DT, RE, EV, RO).
+Los ficheros con varias partidas se saltan; si la misma partida está en varios ficheros (mismas jugadas) se copia una
+vez. Registro propio (data/aeb_origen.txt) e informe data/logs/aeb_<fecha>.txt. Nunca toca un SGF que ya esté, sea a
+mano o de otra fuente. Usa también el diccionario de nombres de GoGoD (data/gogod/NamesXML.xml) y gogod_alias.txt.
 """
 import argparse, collections, datetime, os, re, shutil, sqlite3, sys, unicodedata
 import xml.etree.ElementTree as ET
@@ -29,6 +35,8 @@ DB = os.path.join(DATA, "archive.db")
 LISTS = os.path.join(DATA, "lists")
 GOGOD = os.path.join(DATA, "gogod")
 ORIGEN = os.path.join(DATA, "gogod_origen.txt")
+FUENTES = {"gogod": "GoGoD", "aeb": "Brouwer (aeb)"}                # fuente → nombre para el informe
+origen_of = lambda fuente: os.path.join(DATA, f"{fuente}_origen.txt")
 ALIAS_FILE = os.environ.get("KIFU_GOGOD_ALIAS", os.path.join(HERE, "gogod_alias.txt"))
 DAY_SHIFTS = (0, -1, 1, -2, 2)
 _MARK = re.compile(r"\s*[\(\{][^\)\}]*[\)\}]\s*")
@@ -98,6 +106,53 @@ def read_gamedata(path):
         m = re.match(r"(\d{4}-\d{2}-\d{2})", f[9])
         games.append({"fn": f[0], "pw": f[1], "pb": f[4], "ev": f[7], "ro": f[8], "date": m.group(1) if m else None, "re": f[16]})
     return games
+
+
+_PROP = {k: re.compile(r"\b" + k + r"\[((?:\\.|[^\]])*)\]") for k in ("PB", "PW", "DT", "RE", "EV", "RO")}
+_MOVE = re.compile(r";\s*([BW])\[([a-s]{0,2})\]")
+
+
+def top_level_games(txt):
+    """Nº de árboles de primer nivel ('(' a profundidad 0, sin contar lo que va entre corchetes): >1 = colección."""
+    n = depth = 0; in_val = esc = False
+    for ch in txt:
+        if in_val:
+            if esc: esc = False
+            elif ch == "\\": esc = True
+            elif ch == "]": in_val = False
+        elif ch == "[": in_val = True
+        elif ch == "(":
+            if depth == 0: n += 1
+            depth += 1
+        elif ch == ")": depth = max(0, depth - 1)
+    return n
+
+
+def read_sgf_headers(root):
+    """Para fuentes sin GameData.txt: una partida por fichero .sgf, con su cabecera y sus primeras 40 jugadas
+    (para reconocer la misma partida repetida en dos ficheros). fn = ruta relativa. Ficheros con varias partidas: aparte."""
+    games, multi = [], []
+    for d, _, files in os.walk(root):
+        for n in sorted(files):
+            if not n.lower().endswith(".sgf"):
+                continue
+            path = os.path.join(d, n)
+            raw = open(path, "rb").read()
+            try:
+                txt = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                txt = raw.decode("latin-1")
+            fn = os.path.relpath(path, root).replace("\\", "/")
+            if top_level_games(txt) > 1:
+                multi.append(fn)
+                continue
+            head = txt.split(";B[", 1)[0].split(";W[", 1)[0]
+            pr = {k: (r.search(head).group(1).strip() if r.search(head) else "") for k, r in _PROP.items()}
+            m = re.match(r"(\d{4})[-./](\d{2})[-./](\d{2})", pr["DT"])
+            games.append({"fn": fn, "path": path, "pb": pr["PB"], "pw": pr["PW"], "ev": pr["EV"], "ro": pr["RO"],
+                          "date": "-".join(m.groups()) if m else None, "re": pr["RE"],
+                          "moves": "".join(c + p for c, p in _MOVE.findall(txt)[:40])})
+    return games, multi
 
 
 def index_sgf(root):
@@ -205,6 +260,8 @@ def match(con, gd_games, cands, aliases):
     for gid, gs in claims.items():
         if len(gs) == 1:
             matched[gid] = gs[0]
+        elif gs[0].get("moves") and all(g.get("moves") == gs[0]["moves"] for g in gs):
+            matched[gid] = sorted(gs, key=lambda g: g["fn"])[0]    # la misma partida en varios ficheros: una basta
         else:
             ambiguous_km.append((gid, gs))
     return matched, {"counts": rep, "unknown": unknown, "ambiguous_gd": ambiguous_gd, "ambiguous_km": ambiguous_km,
@@ -214,22 +271,34 @@ def match(con, gd_games, cands, aliases):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--simular", action="store_true", help="solo informa; no copia nada")
-    ap.add_argument("--gogod", default=GOGOD, help="carpeta de GoGoD descomprimido (por defecto data/gogod)")
+    ap.add_argument("--fuente", default="gogod", choices=sorted(FUENTES), help="gogod (por defecto) o aeb (Brouwer)")
+    ap.add_argument("--carpeta", help="carpeta de la fuente descomprimida (por defecto data/<fuente>)")
+    ap.add_argument("--gogod", help=argparse.SUPPRESS)                    # nombre antiguo de --carpeta
     args = ap.parse_args(argv)
-    gamedata = os.path.join(args.gogod, "GameData.txt")
-    for p, what in ((DB, "archive.db (ejecuta antes kifu_build.bat)"), (gamedata, "GameData.txt de GoGoD")):
+    fuente, NAME = args.fuente, FUENTES[args.fuente]
+    folder = args.carpeta or args.gogod or (GOGOD if fuente == "gogod" else os.path.join(DATA, fuente))
+    gamedata = os.path.join(folder, "GameData.txt")
+    need = [(DB, "archive.db (ejecuta antes kifu_build.bat)")]
+    need.append((gamedata, "GameData.txt de GoGoD") if fuente == "gogod" else (folder, f"la carpeta de {NAME}"))
+    for p, what in need:
         if not os.path.exists(p):
             print(f"No encuentro {what}: {p}")
             return 1
 
-    print("Leyendo GoGoD y archive.db…")
+    print(f"Leyendo {NAME} y archive.db…")
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
-    gd = read_gamedata(gamedata)
-    cands = read_names_xml(os.path.join(args.gogod, "NamesXML.xml"))
+    multi = []
+    if os.path.exists(gamedata):
+        gd = read_gamedata(gamedata)
+    else:
+        gd, multi = read_sgf_headers(folder)
+    names = os.path.join(folder, "NamesXML.xml")
+    cands = read_names_xml(names if os.path.exists(names) else os.path.join(GOGOD, "NamesXML.xml"))
     aliases = read_alias_file(ALIAS_FILE)
     matched, rep = match(con, gd, cands, aliases)
-    files = index_sgf(args.gogod)
-    origen = read_origen(ORIGEN)
+    files = index_sgf(folder) if os.path.exists(gamedata) else {}
+    origen = read_origen(origen_of(fuente))
+    others = {f: read_origen(origen_of(f)) for f in FUENTES if f != fuente}
     tinfo = {gid: (t, e) for gid, t, e in con.execute(
         "SELECT g.id, e.tournament_slug, e.slug FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id")}
 
@@ -244,15 +313,18 @@ def main(argv=None):
         if not k["visible"] or not k["path"]:
             c["oculta (torneo «otros»)"] += 1
             continue
-        src = files.get(g["fn"])
+        src = g.get("path") or files.get(g["fn"])
         if not src:
-            c["sin fichero en la carpeta de GoGoD"] += 1
+            c[f"sin fichero en la carpeta de {NAME}"] += 1
             continue
         dst = os.path.join(LISTS, *k["path"].split("/"))
         if os.path.exists(dst):
+            other = next((FUENTES[f] for f, o in others.items() if gid in o), None)
             if gid in origen:
-                c["ya copiada de GoGoD"] += 1
+                c[f"ya copiada de {NAME}"] += 1
                 per[tinfo[gid][0]][1] += 1
+            elif other:
+                c[f"ya tenía SGF de {other} (no se toca)"] += 1
             else:
                 c["ya tenía SGF puesto a mano (no se toca)"] += 1
             continue
@@ -261,9 +333,9 @@ def main(argv=None):
 
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
     if not args.simular and todo:
-        with open(ORIGEN, "a", encoding="utf-8") as fo:
+        with open(origen_of(fuente), "a", encoding="utf-8") as fo:
             if not origen:
-                fo.write("# id kifumaster\tpartida GoGoD\tcopiada\n")
+                fo.write(f"# id kifumaster\tpartida {NAME}\tcopiada\n")
             for gid, g, src, dst in todo:
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 shutil.copyfile(src, dst)
@@ -271,18 +343,19 @@ def main(argv=None):
     c["nuevas " + ("que se copiarían" if args.simular else "copiadas")] = len(todo)
 
     pn = rep["pname"]
-    lines = [f"GoGoD → kifumaster  {stamp}  {'(SIMULACIÓN: no se ha copiado nada)' if args.simular else ''}", ""]
+    lines = [f"{NAME} → kifumaster  {stamp}  {'(SIMULACIÓN: no se ha copiado nada)' if args.simular else ''}", ""]
     lines += [f"  {k}: {v}" for k, v in sorted(rep["counts"].items())]
     lines += [f"  casadas con una partida de kifumaster: {len(matched)}",
-              f"  ambiguas (varias de kifumaster para una de GoGoD): {len(rep['ambiguous_gd'])}",
-              f"  ambiguas (varias de GoGoD para una de kifumaster): {len(rep['ambiguous_km'])}",
+              f"  ambiguas (varias de kifumaster para una de {NAME}): {len(rep['ambiguous_gd'])}",
+              f"  ambiguas (varias de {NAME} para una de kifumaster): {len(rep['ambiguous_km'])}",
+              f"  ficheros con varias partidas (se saltan): {len(multi)}",
               f"  ganador distinto (no se copian): {len(rep['disagree'])}", ""]
     lines += [f"  {k}: {v}" for k, v in sorted(c.items())]
     tot_v = sum(v[0] for v in per.values()); tot_s = sum(v[1] for v in per.values())
-    lines += ["", f"Por torneo (visibles / con SGF de GoGoD): total {tot_v} / {tot_s} ({100 * tot_s / max(tot_v, 1):.1f} %)"]
+    lines += ["", f"Por torneo (visibles / con SGF de {NAME}): total {tot_v} / {tot_s} ({100 * tot_s / max(tot_v, 1):.1f} %)"]
     for slug, (n, s) in sorted(per.items(), key=lambda x: -x[1][0]):
         lines.append(f"  {slug:45s} {n:6d} {s:6d}  {100 * s / max(n, 1):5.1f} %")
-    lines += ["", "Jugadores de GoGoD sin equivalente en kifumaster (los 60 más frecuentes; para casarlos, añade a",
+    lines += ["", f"Jugadores de {NAME} sin equivalente en kifumaster (los 60 más frecuentes; para casarlos, añade a",
               "kifumaster/gogod_alias.txt una línea '<nombre en kifumaster> = <nombre en GoGoD>'):"]
     lines += [f"  {n:5d}  {name}" for name, n in rep["unknown"].most_common(60)]
     lines += ["", "Ganador distinto (no copiadas):"]
@@ -293,9 +366,11 @@ def main(argv=None):
     for g, ids in rep["ambiguous_gd"][:200]:
         lines.append(f"  {g['fn']:14s} {g['date']}  {g['pb']} – {g['pw']}  ↔  {len(ids)} de kifumaster: {' '.join(ids)}")
     for gid, gs in rep["ambiguous_km"][:200]:
-        lines.append(f"  {gid} ↔ {len(gs)} de GoGoD: {' '.join(g['fn'] for g in gs)}")
+        lines.append(f"  {gid} ↔ {len(gs)} de {NAME}: {' '.join(g['fn'] for g in gs)}")
+    if multi:
+        lines += ["", "Ficheros con varias partidas (se saltan):"] + [f"  {m}" for m in multi[:200]]
     os.makedirs(os.path.join(DATA, "logs"), exist_ok=True)
-    log = os.path.join(DATA, "logs", f"gogod_{stamp}.txt")
+    log = os.path.join(DATA, "logs", f"{fuente}_{stamp}.txt")
     with open(log, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print("\n".join(lines[:22]))

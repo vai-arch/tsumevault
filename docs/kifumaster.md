@@ -39,6 +39,16 @@ torneos se copian solas a su carpeta de edición; así solo hay que bajar a mano
 Jugadores que no casan solos (sobre todo nombres coreanos escritos de otra forma): el informe los lista. Si es la misma
 persona, añade a `kifumaster\gogod_alias.txt` una línea `<nombre en kifumaster> = <nombre en GoGoD>` y repite desde el paso 2.
 
+## Colección de Brouwer (gratis, partidas japonesas)
+
+Más de 90.000 partidas profesionales japonesas, de dominio público según su autor, en un solo fichero.
+
+1. Descarga `https://homepages.cwi.nl/~aeb/go/games/games.7z` (o `games.tgz`) y descomprímelo en `kifumaster\data\aeb\`.
+2. **`.\kifu_gogod.bat --fuente aeb --simular`**, mira el informe (`kifumaster\data\logs\aeb_<fecha>.txt`).
+3. **`.\kifu_gogod.bat --fuente aeb`**, luego `.\kifu_build.bat` y `.\_subir_archivo.bat`.
+
+No toca ningún SGF que ya tengas (a mano o de GoGoD); lleva su propio registro en `kifumaster\data\aeb_origen.txt`.
+
 ## Ver qué falta
 
 **`.\kifu_completitud.bat`**: escribe `kifumaster\data\completitud.csv` (ábrelo con Excel) con cada torneo, edición

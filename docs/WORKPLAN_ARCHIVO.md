@@ -292,6 +292,13 @@ Validación: `tests/test_kifu_gogod.py` 24/24 (exacta, ±1 día, diccionario por
 largas, alias manual, ganador distinto, ambiguas en los dos sentidos, ocultas, SGF a mano intacto, sin fichero,
 simulación sin efectos, segunda pasada idempotente, informe); mutaciones comprobadas.
 
+### AR6b — colección de Brouwer (`--fuente aeb`, 11-dic)
+`kifu_gogod.py --fuente aeb` lee `data/aeb/` (games.7z de homepages.cwi.nl/~aeb, dominio público según su autor; una
+sola descarga a mano). Sin GameData.txt: cabecera de cada SGF (PB, PW, DT con `-`, `.` o `/`, RE, EV, RO). Ficheros con
+varios árboles de primer nivel (colecciones) se saltan; la misma partida en varios ficheros (mismas 40 primeras
+jugadas) se copia una vez. Registro `data/aeb_origen.txt`; nunca toca un SGF ya puesto (a mano, de GoGoD o de otra
+fuente: el informe dice de cuál). Tests 34/34 (10 nuevos de aeb) y mutaciones comprobadas.
+
 ## Riesgos y decisiones abiertas
 
 - **Formato de las páginas de edición**: es la única parte en la que hay que leer HTML; si kifumaster lo cambia, el parser de fases falla. Mitigación: el parser registra la edición como `error` y las partidas siguen entrando sin fase (la fase se rellena en el siguiente ciclo, cuando se arregle).

@@ -139,6 +139,40 @@ open(os.environ["KIFU_GOGOD_ALIAS"], "w", encoding="utf-8").write("# kifumaster 
 rc, out3 = run()
 check("con gogod_alias.txt, Kim Junghyun casa y se copia", os.path.exists(dst(H("e"), "kbl/2025")) and "nuevas copiadas: 1" in out3, out3)
 
+# ── fuente aeb (Brouwer): cabeceras de los SGF, sin GameData.txt ──
+AEB = os.path.join(DATA, "aeb")
+def aeb(rel, body):
+    p = os.path.join(AEB, *rel.split("/")); os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "w", encoding="utf-8").write(body)
+aeb("Meijin/2025/k.sgf", "(;GM[1]FF[4]SZ[19]PB[Kono Rin]PW[Cho U]DT[2025-10-12,13]RE[B+R];B[pd];W[dp];B[pq])")
+aeb("Players/ChoU/k-copia.sgf", "(;GM[1]FF[4]SZ[19]PB[Kono Rin]PW[Cho U]DT[2025-10-12]RE[B+R];B[pd];W[dp];B[pq])")   # la misma, repetida
+aeb("Meijin/2025/f.sgf", "(;GM[1]PB[Iyama Yuta]PW[Ichiriki Ryo]DT[2025.10.08]RE[B+R];B[pd](;W[dd])(;W[dp]))")      # con variantes; ganador bien
+aeb("Meijin/2025/a.sgf", "(;GM[1]PB[Iyama Yuta]PW[Ichiriki Ryo]DT[2025-09-01]RE[B+R];B[qd])")                       # ya de GoGoD
+aeb("Meijin/2025/j.sgf", "(;GM[1]PB[Kono Rin]PW[Cho U]DT[2025-10-11]RE[W+R];B[qd])")                                # ya a mano
+aeb("Coleccion/dos.sgf", "(;GM[1]PB[Kono Rin]PW[Cho U]DT[2025-10-12]RE[B+R];B[aa])(;GM[1]PB[X]PW[Y]DT[2025-01-01];B[bb])")
+check("top_level_games: variantes no son colección; dos árboles sí; corchetes con paréntesis no cuentan",
+      [kg.top_level_games(t) for t in ["(;B[aa](;W[bb])(;W[cc]))", "(;B[aa])(;B[bb])", "(;C[x)(y];B[aa])", "(\r\n;\r\nFF[4];B[pd])"]] == [1, 2, 1, 1])
+gogod_before = read(os.path.join(DATA, "gogod_origen.txt"))
+rc, outa = run("--fuente", "aeb", "--simular")
+check("aeb simulación: no copia nada ni crea aeb_origen.txt", rc == 0 and not os.path.exists(dst(H("k"))) and not os.path.exists(os.path.join(DATA, "aeb_origen.txt")), outa)
+rc, outa = run("--fuente", "aeb")
+log = read(os.path.join(DATA, "logs", sorted(n for n in os.listdir(os.path.join(DATA, "logs")) if n.startswith("aeb_"))[-1]))
+check("aeb: la que faltaba (k) se copia, desde la cabecera del SGF y con fecha de varios días", os.path.exists(dst(H("k"))) and "B[pq]" in read(dst(H("k"))))
+check("aeb: la misma partida en dos ficheros se copia una vez (no es ambigua)", "ambiguas (varias de Brouwer (aeb) para una de kifumaster): 0" in log, log[:900])
+check("aeb: fichero con variantes sí se usa; fecha con puntos (2025.10.08)", os.path.exists(dst(H("f"))) and "(;W[dd])" in read(dst(H("f"))))
+check("aeb: no toca la de GoGoD ni la puesta a mano, y lo dice", read(dst(H("a"))).count("2025-09-01a") == 1 and read(manual) == "(;C[a mano])"
+      and "ya tenía SGF de GoGoD (no se toca): 1" in log and "ya tenía SGF puesto a mano (no se toca): 1" in log, log[:1200])
+check("aeb: el fichero con dos partidas se salta y sale en el informe", "ficheros con varias partidas (se saltan): 1" in log and "Coleccion/dos.sgf" in log)
+ao = read(os.path.join(DATA, "aeb_origen.txt"))
+check("aeb_origen.txt con las suyas; gogod_origen.txt sin cambios", f"{H('k')}\tMeijin/2025/k.sgf" in ao and H("f") in ao and H("a") not in ao
+      and read(os.path.join(DATA, "gogod_origen.txt")) == gogod_before, ao)
+rc, outa = run("--fuente", "aeb")
+check("aeb segunda pasada: nada nuevo", "nuevas copiadas: 0" in outa and "ya copiada de Brouwer (aeb): 2" in outa, outa)
+open(os.path.join(GG, "2025", "2025-10-12a.sgf"), "w").write("(;GM[1]C[gogod k])")     # ahora GoGoD sí trae la k
+rc, outg = run()
+check("gogod después de aeb: la que ya vino de Brouwer no se sobrescribe y lo dice", "B[pq]" in read(dst(H("k"))) and "gogod k" not in read(dst(H("k")))
+      and "ya tenía SGF de Brouwer (aeb) (no se toca): 1" in read(os.path.join(DATA, "logs", sorted(n for n in os.listdir(os.path.join(DATA, "logs")) if n.startswith("gogod_"))[-1])), outg)
+
 # ── errores ──
 os.environ["KIFU_DATA"] = os.path.join(TMP, "vacio")
 spec2 = importlib.util.spec_from_file_location("kg2", spec.origin); kg2 = importlib.util.module_from_spec(spec2); spec2.loader.exec_module(kg2)
