@@ -267,6 +267,31 @@ Más comprobaciones: sin declaraciones duplicadas ni dependencias sin resolver (
 
 ---
 
+## AR6 — SGF de GoGoD (11-dic-2026) · Dificultad Media
+
+Victor compró GoGoD (edición de invierno 2026: 136.518 partidas, hasta enero de 2026; uso personal). Decidido con él:
+- El árbol sigue saliendo de kifumaster; GoGoD solo aporta SGF. No se automatiza ninguna descarga de kifumaster ni de
+  kifubara (App Check en kifumaster; `robots.txt` de kifubara prohíbe `/games/*/sgf` y `/api/`).
+- GoGoD descomprimido en `kifumaster/data/gogod/` (dentro de `data`, fuera de git). Se COPIA cada SGF casado a su
+  edición (Victor prefiere duplicar a enlaces duros o a un índice); `data/gogod_origen.txt` dice cuáles vinieron de GoGoD.
+- Casado: fecha (exacta, luego ±1, ±2 días) + pareja de jugadores. Nombres: alias de kifumaster (latín, kanji, hangeul)
+  contra NamesXML de GoGoD (etiqueta, variantes, apellido+nombre en cada escritura), sin marcas de homónimos ((Sr.), (f),
+  {m}), con vocales largas reducidas (Yuuki/Yuki), ':' fuera (Lu: = Lü), y `kifumaster/gogod_alias.txt` revisado a mano.
+- No se copian: ambiguas (varias de un lado para una del otro), ganador distinto, ocultas (otros), ni donde ya hay SGF a mano.
+
+Medición con los datos reales (sonda en la sesión, `kifu_gogod.py --simular` con archive.db y GameData.txt):
+- 103.781 partidas de GoGoD casan con una de kifumaster; de ellas 66.041 son de torneos visibles (60 % de los 110.591
+  visibles hasta 2025). Cobertura alta en los títulos (Kiseong/Qiwang 96 %, Ryusei 92 %, Kuksu 92 %, Samsung 82 %),
+  baja donde kifumaster tiene preliminares que GoGoD no recoge (Oteai 27 %, NHK 28 %, Nihon Ki-in Championship 14 %).
+- Verificación: de las casadas con resultado en las dos fuentes, 66.110 mismo ganador y 143 distinto (casi todas
+  anteriores a 1965: colores cambiados en alguna fuente).
+- ~490 partidas fallan solo por el nombre de un jugador (sobre todo coreanos): `gogod_alias.txt` con candidatos comentados.
+- ~43.750 partidas visibles hasta 2025 no están en GoGoD; 3.172 son de 2026 (a mano, o en la siguiente edición).
+
+Validación: `tests/test_kifu_gogod.py` 24/24 (exacta, ±1 día, diccionario por variante y hangeul, marcas y vocales
+largas, alias manual, ganador distinto, ambiguas en los dos sentidos, ocultas, SGF a mano intacto, sin fichero,
+simulación sin efectos, segunda pasada idempotente, informe); mutaciones comprobadas.
+
 ## Riesgos y decisiones abiertas
 
 - **Formato de las páginas de edición**: es la única parte en la que hay que leer HTML; si kifumaster lo cambia, el parser de fases falla. Mitigación: el parser registra la edición como `error` y las partidas siguen entrando sin fase (la fase se rellena en el siguiente ciclo, cuando se arregle).

@@ -249,11 +249,23 @@ if shutil.which("bash"):
           and os.path.exists(os.path.join(REMOTE, "sgf", ".stamp"))
           and os.path.exists(os.path.join(REMOTE, "archive.db")), r.stdout + r.stderr)
     check("subir: comprueba que el servidor lee la base nueva (10 partidas)", "el servidor la lee: 10 partidas" in r.stdout, r.stdout)
-    tars = [l for l in open(os.path.join(TMP, "ssh.log"), encoding="utf-8") if "tar -xf" in l]
+    tars = [l for l in open(os.path.join(TMP, "ssh.log"), encoding="utf-8") if "tar -x" in l]
     check("subir: todos los SGF nuevos (dos carpetas) en una sola conexión con tar", len(tars) == 1 and os.path.exists(os.path.join(REMOTE, "sgf", "meijin", "unica-prueba", gid("5a", 5) + ".sgf")), str(len(tars)))
     check("subir: la base sustituida es idéntica y no queda .new", open(os.path.join(REMOTE, "archive.db"), "rb").read() == open(os.path.join(TMP, "data", "archive.db"), "rb").read()
           and not os.path.exists(os.path.join(REMOTE, "archive.db.new")))
     os.remove(os.path.join(LISTS, "meijin", "52", gid("77", 1) + ".sgf"))
+    r = up()
+    check("subir otra vez: nada nuevo ni base distinta", r.returncode == 0 and "0 por subir, 0 por mover" in r.stdout and "igual que la del servidor" in r.stdout, r.stdout + r.stderr)
+    # AR6 (GoGoD): miles de SGF en cientos de carpetas de una vez → un solo tar y ninguna orden demasiado larga para Windows
+    open(os.path.join(TMP, "ssh.log"), "w").close()
+    many = [(f"t{i % 40}", f"e{i}", "%032x" % (0xABC000 + i)) for i in range(600)]
+    for t, e, g in many:
+        put_at(os.path.join(LISTS, t, e), g, "(;GM[1]SZ[19];B[pd])")
+    r = up()
+    log = open(os.path.join(TMP, "ssh.log"), encoding="utf-8").read().splitlines()
+    check("subir muchas (600 en 600 carpetas): un solo tar comprimido, todas en el servidor, ninguna orden de más de 8.000 caracteres",
+          r.returncode == 0 and "600 por subir" in r.stdout and sum("tar -xzf" in l for l in log) == 1 and max(len(l) for l in log) < 8000
+          and all(os.path.exists(os.path.join(REMOTE, "sgf", t, e, g + ".sgf")) for t, e, g in many), r.stdout + r.stderr + str(max(len(l) for l in log)))
     r = up()
     check("subir otra vez: nada nuevo ni base distinta", r.returncode == 0 and "0 por subir, 0 por mover" in r.stdout and "igual que la del servidor" in r.stdout, r.stdout + r.stderr)
     with sqlite3.connect(os.path.join(TMP, "data", "archive.db")) as c:

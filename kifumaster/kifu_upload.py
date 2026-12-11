@@ -80,9 +80,10 @@ def local_sgf():
 
 def send_tar(files, dest, simular=False):
     """Todos los SGF nuevos en UN tar por UNA conexión ssh (antes: un scp por carpeta y tanda, cada uno con
-    su conexión, y eran cientos). Las rutas van relativas: <torneo>/<edición>/<id>.sgf."""
+    su conexión, y eran cientos). Las rutas van relativas: <torneo>/<edición>/<id>.sgf; tar crea las carpetas.
+    Comprimido con gzip: con GoGoD (AR6) pueden ser decenas de miles de SGF de texto de una vez."""
     buf = _io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+    with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.PAX_FORMAT, compresslevel=6) as tar:
         for path, rel in files:
             info = tar.gettarinfo(path, arcname=rel)
             info.uid = info.gid = 0; info.uname = info.gname = ""; info.mode = 0o644
@@ -91,7 +92,7 @@ def send_tar(files, dest, simular=False):
     data = buf.getvalue()
     if simular:
         print(f"  (simulado) tar de {len(files)} fichero(s), {len(data) / 1e6:.1f} MB → {dest}"); return
-    p = subprocess.run(tool("ssh") + OPTS + [HOST, f"mkdir -p {sh_quote(dest)} && tar -xf - -C {sh_quote(dest)} --no-same-owner"],
+    p = subprocess.run(tool("ssh") + OPTS + [HOST, f"mkdir -p {sh_quote(dest)} && tar -xzf - -C {sh_quote(dest)} --no-same-owner"],
                        input=data, capture_output=True)
     if p.returncode != 0:
         raise RuntimeError(f"la subida (tar por ssh) falló ({p.returncode}):\n{p.stderr.decode('utf-8', 'replace').strip()}")
@@ -130,9 +131,11 @@ def main(argv=None):
     new = sorted(g for g in local if g not in remote)
     move = sorted(g for g in local if g in remote and remote[g] != local[g][1])
     print(f"SGF: {len(local)} en el portátil, {len(remote)} en el servidor, {len(new)} por subir, {len(move)} por mover.")
-    dirs = sorted({local[g][1].rsplit("/", 1)[0] for g in new + move})
-    if dirs:
-        ssh("mkdir -p " + " ".join(sh_quote(f"{REMOTE}/sgf/{d}") for d in dirs), a.simular, capture=not a.simular)
+    # carpetas de destino de los que se MUEVEN (las de los nuevos las crea tar), en tandas: con miles de carpetas
+    # una sola orden superaría el límite de la línea de órdenes de Windows (~32.000 caracteres)
+    dirs = sorted({local[g][1].rsplit("/", 1)[0] for g in move})
+    for i in range(0, len(dirs), 100):
+        ssh("mkdir -p " + " ".join(sh_quote(f"{REMOTE}/sgf/{d}") for d in dirs[i:i + 100]), a.simular, capture=not a.simular)
     for g in move:
         ssh(f"mv -n {sh_quote(REMOTE + '/sgf/' + remote[g])} {sh_quote(REMOTE + '/sgf/' + local[g][1])}", a.simular, capture=not a.simular)
     if move:

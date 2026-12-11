@@ -13,6 +13,7 @@ Plan completo: `docs/WORKPLAN_ARCHIVO.md`. Mientras el proceso no esté controla
 | `kifu_probe.py` | `kifu_probe.bat` | AR1.0: baja 7 muestras a `data/probe/` y escribe `resumen.txt` (código, tamaño, tipo, si hay ETag/Last-Modified, nº de claves de los JSON). |
 | `kifu_crawl.py` | `kifu_crawl.bat` | AR1: baja a `data/raw/` los 4 CSV y `seo/{te,t,ts,g}/00…ff.json` (1028 ficheros, ~2 h el primer ciclo). Reanudable; `--nuevo-ciclo` para buscar novedades (condicional por ETag: lo que no cambió no se baja); `--limite N` para pruebas. Log en `data/logs/`. |
 | `kifu_build.py` | `kifu_build.bat` | AR1: construye `data/archive.db` y, por edición, `data/lists/<torneo>/<edición>/games.txt` + `games_pendientes.txt` (un id por línea) desde `data/raw/`, sin red. Se puede repetir cuando se quiera: no borra nada, y si un SGF está en otra carpeta lo mueve a la de su edición. |
+| `kifu_gogod.py` | `kifu_gogod.bat` | AR6: copia a `data/lists/<torneo>/<edición>/<id>.sgf` los SGF de GoGoD (`data/gogod/`) que casan con una partida de kifumaster por fecha (±2 días) y pareja de jugadores (alias de kifumaster + diccionario de GoGoD + `gogod_alias.txt`). No copia las ambiguas, las de ganador distinto ni las ocultas; nunca sobrescribe un SGF puesto a mano. `data/gogod_origen.txt` dice cuáles vinieron de GoGoD; informe en `data/logs/gogod_*.txt`. `--simular` para ver qué haría. |
 | `kifu_upload.py` | `_subir_archivo.bat` | AR2: sube al VPS (`/opt/tsumevault/archive/sgf/<torneo>/<edición>/`) los SGF nuevos de `data/lists/` (y mueve allí los que estén en otra ruta) y `data/archive.db` si cambió (huella sha256; sube como `.new` y sustituye con `mv`). Nunca borra nada. `--simular` para ver qué haría. |
 
 ## Qué es cada fichero de kifumaster
@@ -33,7 +34,9 @@ data/
   probe/       muestras de AR1.0
   raw/         copia tal cual de lo descargado (para rehacer el catálogo sin volver a pedir nada)
   archive.db   catálogo
-  lists/       una carpeta por edición: games.txt, games_pendientes.txt y los SGF (<id>.sgf) que bajas a mano
+  lists/       una carpeta por edición: games.txt, games_pendientes.txt y los SGF (<id>.sgf), a mano o de GoGoD
+  gogod/       GoGoD descomprimido (GameData.txt, NamesXML.xml, carpetas por año); de pago, uso personal: nunca a git ni al servidor entero
+  gogod_origen.txt  qué SGF de lists/ se copiaron de GoGoD (id, partida de GoGoD, fecha)
   logs/
 ```
 

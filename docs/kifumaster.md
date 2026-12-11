@@ -26,6 +26,19 @@ Después, en la página del archivo ya aparecen los torneos, ediciones y partida
 
 Si guardas un SGF en la carpeta equivocada, `kifu_build.bat` lo mueve a la suya.
 
+## Partidas de GoGoD (cuando compres una edición nueva)
+
+GoGoD trae casi todas las partidas profesionales hasta su fecha de edición. Las que casan con partidas de nuestros
+torneos se copian solas a su carpeta de edición; así solo hay que bajar a mano las más recientes.
+
+1. Descomprime la edición nueva en `kifumaster\data\gogod\` (sustituye a la anterior).
+2. **`.\kifu_gogod.bat --simular`**: no copia nada; dice cuántas copiaría y por torneo, y deja un informe en `kifumaster\data\logs\gogod_<fecha>.txt`.
+3. **`.\kifu_gogod.bat`**: copia. Nunca toca los SGF que hayas bajado a mano.
+4. **`.\kifu_build.bat`** (para que `games_pendientes.txt` quite las que ya tienes) y **`.\_subir_archivo.bat`**.
+
+Jugadores que no casan solos (sobre todo nombres coreanos escritos de otra forma): el informe los lista. Si es la misma
+persona, añade a `kifumaster\gogod_alias.txt` una línea `<nombre en kifumaster> = <nombre en GoGoD>` y repite desde el paso 2.
+
 ## Opcional
 
 - **Torneos de «otros eventos»** (ocultos por defecto): para traer uno a la lista principal, añade una línea a `kifumaster\promocionados.txt` (`<torneo-actual> [carpeta-nueva] [nombre]`) y ejecuta los pasos 2 y 3.
