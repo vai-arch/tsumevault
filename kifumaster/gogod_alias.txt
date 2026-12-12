@@ -1,5 +1,6 @@
-# Jugadores que kifu_gogod.py no casa solo entre kifumaster y GoGoD (sobre todo romanizaciones coreanas y erratas).
-# Una línea por jugador:   <nombre en kifumaster> = <nombre en GoGoD>      (# comenta)
+# Jugadores que kifu_gogod.py (GoGoD, Brouwer) y kifubara_cruce.py no casan solos con kifumaster (sobre todo
+# romanizaciones coreanas y erratas).
+# Una línea por jugador:   <nombre en kifumaster> = <nombre en la otra fuente>      (# comenta)
 # El informe de cada pasada (kifumaster/data/logs/gogod_*.txt) lista los nombres de GoGoD que siguen sin casar.
 #
 # Lo que importa no es si son la misma persona, sino si son las mismas partidas: kifu_gogod.py exige igualmente,
@@ -21,3 +22,40 @@ Kiyonari Tetsuya = Kiyonari Tetsuo        # 21 (18 / 0); errata de GoGoD: 260 pa
 Jun Youngkyu = Kim Yeong-kyu              # 12 (12 / 0); en GoGoD también Cheon Yeong-kyu (36)
 Wang Zejin = Wang Yijin                   # 11 (10 / 0); errata de GoGoD: 185 partidas más como Wang Zejin
 Kinoshita Nagatoki = Kinoshita Nobuaki    # 5 (5 / 0)
+
+# kifubara (12-dic-2026), comprobados con data/kifubara/games.tsv y archive.db: partidas con el mismo día y el
+# mismo rival (ganador igual / distinto) y, de ellas, cuántas faltaban en kifumaster sin SGF:
+Lee Jihyun = Lee Ji-hyun M                # 20 (20/0) nuevas 9
+Lu Yiquan = Lu Yichuan                    # 19 (19/0) nuevas 5
+Lee Yun = Li Yun                          # 10 (10/0) nuevas 5
+Zhan Yidian = Chan Yitian                 # 3 (3/0) nuevas 3
+Lin Hanzhang = Lin Hanchang               # 3 (3/0) nuevas 3
+Lin Hanzhang = Lin Hancheng               # 2 (2/0) nuevas 1
+Li Zerui = Li Yirui                       # 3 (3/0) nuevas 2
+Bai Xinhui = Bai Xinyi                    # 2 (2/0) nuevas 2
+Bai Xinhui = Pai Xinhui                   # 4 (4/0) nuevas 0
+Lee Yeonggu = Lee Younggu                 # 533 (533/2) nuevas 0
+Baek Hongsuk = Paek Hongsuk               # 389 (389/1) nuevas 0
+Kim Kieon = Kim Gieon                     # 13 (13/0) nuevas 0
+Yun Seowon = Yoon Seowon                  # 13 (13/0) nuevas 0
+Lee Jooyoung = Lee Juyoung                # 10 (10/0) nuevas 0
+Lim Jiho = Im Jiho                        # 8 (8/0) nuevas 0
+Choi Hwanyoung = Choi Hwanyeong           # 11 (11/0) nuevas 0
+Noh Woojin = No Woojin                    # 11 (11/0) nuevas 0
+Im Kyungchan = Im Gyeongchan              # 7 (7/0) nuevas 0
+Kim Juhyung = Kim Ju-hyeong               # 10 (10/0) nuevas 1
+Kang Kyeonghyeon = Kang Gyeong-hyeon      # 8 (8/0) nuevas 0
+Shim Sungmin = Shim Seong-min             # 4 (4/0) nuevas 0
+Lee Seungseok = Yi Seung-seok             # 5 (5/0) nuevas 0
+Takachi Yuki = Takaji Yuki                # 9 (9/0) nuevas 0
+Chen Yanru = Chem Yanru                   # 1 (1/0) nuevas 1
+Xu Yuqi = Xu Yukqi                        # 1 (1/0) nuevas 1
+Niu Shite = Nyu Shite                     # 1 (1/0) nuevas 1
+Ryu Juhyun = Ryu Joohyun                  # 2 (2/0) nuevas 2
+Yu Oseong = Yoo Ohseong                   # 1 (1/0) nuevas 1
+Pyo Hyeonwoo = P'yo Hyeon-u               # 1 (1/0) nuevas 1
+Jo Namkyun = Cho Nam-kun                  # 1 (1/0) nuevas 1
+Huang Daolong = Huang Donglong            # 1 (1/0) nuevas 1
+Shi Jingyao = Zhi Jingyao                 # 2 (2/0) nuevas 1
+Xiao Zebin = Xiao Yibin                   # 2 (2/0) nuevas 1
+Wang Xiru = Wang Heiru                    # 2 (2/0) nuevas 1
