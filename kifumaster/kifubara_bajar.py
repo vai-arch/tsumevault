@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Baja de kifubara, con la cuenta de Victor, las partidas que nos faltan: como mucho 100 al día y despacio
+(docs/WORKPLAN_ARCHIVO.md, AR7b). El dueño de kifubara lo autorizó para este proyecto con ese límite (12-dic-2026).
+
+    python kifumaster/kifubara_bajar.py              baja hasta completar las 100 de hoy
+    python kifumaster/kifubara_bajar.py --max 20     como mucho 20 en esta pasada (sin pasar de 100 en el día)
+    python kifumaster/kifubara_bajar.py --simular    dice qué bajaría, sin conectarse a nada
+    python kifumaster/kifubara_bajar.py --reintentar vuelve a probar las que fallaron otros días
+
+Lee los kifubara.txt de cada edición (los escribe kifubara_cruce.py) y guarda cada partida como <id>.sgf en esa
+carpeta. Usa el Chrome abierto con kifubara_chrome.bat (puerto de depuración 9222), donde Victor ha iniciado sesión.
+
+Cuidados:
+  - 100 peticiones al día como máximo, contando las que fallan; el registro (data/kifubara/descargas.tsv) se lee
+    al empezar, así que da igual cuántas veces se lance en el día.
+  - Una petición cada vez, con 15-30 s de espera al azar entre una y otra (las 100 tardan unos 40 minutos).
+  - Se para en seco ante un 429, 403 o error del servidor, ante algo que no sea un SGF (sesión caducada) o tras
+    3 fallos seguidos.
+  - Nunca sobrescribe un SGF que ya esté en la carpeta, y lo que ya se bajó o falló no se vuelve a pedir.
+"""
+import argparse, datetime, os, random, re, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.environ.get("KIFU_DATA", os.path.join(HERE, "data"))
+LISTS = os.path.join(DATA, "lists")
+LEDGER = os.path.join(DATA, "kifubara", "descargas.tsv")
+BASE = os.environ.get("KIFUBARA_BASE", "https://kifubara.app").rstrip("/")
+CDP = os.environ.get("KIFUBARA_CDP", "http://127.0.0.1:9222")
+DAILY_MAX = 100                                   # lo pactado con kifubara: no subir
+DELAY = (15.0, 30.0)
+MAX_FAILS_IN_ROW = 3
+LINE = re.compile(r"^([0-9a-f]{32})\s+(\S+/games/([0-9a-f-]{36}))\b(.*)$", re.I)
+PERMANENT = {"http 400", "http 404", "http 410"}         # la partida no está: no volver a pedirla (salvo --reintentar)
+SGF = re.compile(rb"^\s*\(\s*;")
+
+
+class Stop(Exception):
+    """Motivo para dejar de pedir hoy."""
+
+
+def pending(lists=LISTS):
+    """(carpeta, id de kifumaster, uuid de kifubara, descripción) de cada línea de los kifubara.txt, por carpeta."""
+    out = []
+    for d, dirs, files in os.walk(lists):
+        dirs.sort()
+        if "kifubara.txt" not in files:
+            continue
+        for line in open(os.path.join(d, "kifubara.txt"), encoding="utf-8"):
+            m = LINE.match(line.strip())
+            if m:
+                out.append((d, m.group(1).lower(), m.group(3).lower(), m.group(4).strip()))
+    return out
+
+
+def read_ledger(path=LEDGER):
+    """Filas del registro: (fecha y hora, id, uuid, estado)."""
+    rows = []
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8"):
+            p = line.rstrip("\n").split("\t")
+            if len(p) >= 4 and p[0] != "cuando":
+                rows.append(p[:4])
+    return rows
+
+
+def append_ledger(row, path=LEDGER):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    new = not os.path.exists(path)
+    with open(path, "a", encoding="utf-8", newline="\n") as f:
+        if new:
+            f.write("cuando\tid\tuuid\testado\n")
+        f.write("\t".join(row) + "\n")
+
+
+def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sleep, now=datetime.datetime.now,
+        lists=LISTS, ledger=LEDGER, log=print):
+    """fetch(url) -> (estado HTTP, bytes). Devuelve el número de SGF guardados."""
+    today = now().date().isoformat()
+    rows = read_ledger(ledger)
+    used = sum(1 for r in rows if r[0][:10] == today)
+    done = {r[1] for r in rows if r[3] == "ok"}
+    failed = {r[1] for r in rows if r[3] in PERMANENT}  # un 429, la sesión caducada… no cuentan como fallo de la partida
+    todo = [p for p in pending(lists)
+            if not os.path.exists(os.path.join(p[0], p[1] + ".sgf")) and p[1] not in done
+            and (retry or p[1] not in failed)]
+    budget = max(0, min(max_now, DAILY_MAX - used))
+    log(f"Pendientes en kifubara.txt: {len(todo)}. Hoy ya se han pedido {used} de {DAILY_MAX}; "
+        f"en esta pasada, como mucho {budget}.")
+    if simulate:
+        for d, gid, uuid, desc in todo[:budget]:
+            log(f"  bajaría {os.path.relpath(d, lists)}\\{gid}.sgf  {desc}")
+        return 0
+    saved, fails = 0, 0
+    try:
+        for i, (d, gid, uuid, desc) in enumerate(todo[:budget]):
+            if i:
+                sleep(random.uniform(*DELAY))
+            url = f"{BASE}/games/{uuid}/sgf"
+            stamp = now().isoformat(timespec="seconds")
+            try:
+                status, body = fetch(url)
+            except Exception as e:                                       # red caída, Chrome cerrado…
+                append_ledger([stamp, gid, uuid, "error"], ledger)
+                raise Stop(f"no se pudo pedir {url}: {e}")
+            if status in (403, 429) or status >= 500:
+                append_ledger([stamp, gid, uuid, f"http {status}"], ledger)
+                raise Stop(f"kifubara respondió {status}; se para hasta otro día")
+            if status != 200:
+                append_ledger([stamp, gid, uuid, f"http {status}"], ledger)
+                fails += 1
+                log(f"  {gid}: HTTP {status}, se salta")
+            elif not SGF.match(body or b""):
+                append_ledger([stamp, gid, uuid, "no es SGF"], ledger)
+                raise Stop("la respuesta no es un SGF: ¿ha caducado la sesión? Entra en kifubara en el Chrome y vuelve a lanzarlo")
+            else:
+                dst = os.path.join(d, gid + ".sgf")
+                if not os.path.exists(dst):                              # nunca pisar uno que ya esté
+                    with open(dst, "wb") as f:
+                        f.write(body)
+                append_ledger([stamp, gid, uuid, "ok"], ledger)
+                saved, fails = saved + 1, 0
+                log(f"  {saved:3d} {os.path.relpath(d, lists)}\\{gid}.sgf  {desc}")
+            if fails >= MAX_FAILS_IN_ROW:
+                raise Stop(f"{fails} fallos seguidos; se para")
+    except Stop as e:
+        log(f"Parado: {e}")
+    left = len(todo) - saved
+    log(f"\nGuardados {saved} SGF. Quedan {left} en los kifubara.txt.")
+    if saved:
+        log("Cuando quieras: kifu_build.bat y luego _subir_archivo.bat.")
+    return saved
+
+
+def chrome_fetcher(cdp=CDP):
+    """Pide con la sesión del Chrome abierto (kifubara_chrome.bat)."""
+    from playwright.sync_api import sync_playwright
+    pw = sync_playwright().start()
+    try:
+        browser = pw.chromium.connect_over_cdp(cdp)
+    except Exception as e:
+        pw.stop()
+        raise SystemExit(f"No encuentro el Chrome en {cdp}: ábrelo con kifubara_chrome.bat e inicia sesión en kifubara.\n({e})")
+    ctx = browser.contexts[0]
+
+    def fetch(url):
+        r = ctx.request.get(url, timeout=30000)
+        return r.status, r.body()
+    return fetch, pw
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--max", type=int, default=DAILY_MAX, help=f"como mucho N en esta pasada (nunca más de {DAILY_MAX} al día)")
+    ap.add_argument("--simular", action="store_true", help="solo decir qué bajaría")
+    ap.add_argument("--reintentar", action="store_true", help="volver a probar las que fallaron otros días")
+    args = ap.parse_args(argv)
+    if not os.path.isdir(LISTS):
+        print(f"No encuentro {LISTS}")
+        return 1
+    if args.simular:
+        run(None, max_now=args.max, retry=args.reintentar, simulate=True)
+        return 0
+    fetch, pw = chrome_fetcher()
+    try:
+        run(fetch, max_now=args.max, retry=args.reintentar)
+    finally:
+        pw.stop()                       # suelta la conexión; el Chrome sigue abierto
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

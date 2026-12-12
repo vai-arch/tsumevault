@@ -331,6 +331,27 @@ torneo grande año a año, año que pasa del tope, parada tras años vacíos, in
 503 recuperable y persistente, nunca /sgf ni /api ni páginas de partida, cruce Main y --todas); `test_kifu_gogod.py`
 35/35 (exacta gana a ±1; misma fecha sigue siendo ambigua).
 
+## AR7b — Bajar de kifubara con permiso, 100 al día (12-dic) · Dificultad Baja
+
+Victor explicó el proyecto al dueño de kifubara, que le autorizó a bajar con su cuenta hasta **100 partidas al día** y le
+sugirió hacerlo desde un Chrome con sesión iniciada, pidiendo `/games/<uuid>/sgf` (lo que el `robots.txt` cierra a los
+robots en general). `kifubara_bajar.py` hace eso y nada más:
+
+- Lee los `kifubara.txt` de `kifubara_cruce.py` y guarda cada partida como `<id>.sgf` en su carpeta de edición.
+- Se conecta por CDP (Playwright) al Chrome que abre `kifubara_chrome.bat` (puerto 9222, perfil propio en
+  `data/kifubara/chrome_perfil`, fuera de git: Chrome no admite depuración remota con el perfil normal) y pide con su sesión.
+- Tope de 100 peticiones por día natural, contando las fallidas, a partir del registro `data/kifubara/descargas.tsv`
+  (cuándo, id, uuid, estado): da igual cuántas veces se lance. `--max N` solo puede bajarlo.
+- Una petición cada vez, 15-30 s al azar entre una y otra.
+- Para en seco ante 403, 429, 5xx, una respuesta que no es SGF (sesión caducada) o un fallo de red, y tras 3 fallos
+  seguidos. Esas paradas no marcan la partida: se vuelve a pedir otro día. Un 400/404/410 sí la marca (salvo `--reintentar`).
+- Nunca sobrescribe un SGF y salta las partidas que ya tienen uno.
+
+Validación: `tests/test_kifubara_bajar.py` 36/36 con un kifubara falso (simular, URL, guardado, esperas, tope diario
+con --max y fallidas, día siguiente, --reintentar, cada parada y que no marca la partida, 3 fallos seguidos, no pisar
+SGF a mano, SGF con salto de línea); prueba de punta a punta con Chrome real por CDP, cookie de sesión y servidor local
+(sin sesión el servidor devuelve HTML y el script para).
+
 ## Riesgos y decisiones abiertas
 
 - **Formato de las páginas de edición**: es la única parte en la que hay que leer HTML; si kifumaster lo cambia, el parser de fases falla. Mitigación: el parser registra la edición como `error` y las partidas siguen entrando sin fase (la fase se rellena en el siguiente ciclo, cuando se arregle).

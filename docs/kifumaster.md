@@ -51,8 +51,8 @@ No toca ningún SGF que ya tengas (a mano o de GoGoD); lleva su propio registro 
 
 ## Partidas que faltan y están en kifubara
 
-kifubara.app tiene partidas recientes que no están ni en GoGoD ni en Brouwer. No se bajan solas (su `robots.txt` lo
-prohíbe): estos scripts solo te dicen cuáles de las que faltan están allí, con su enlace, para bajarlas a mano.
+kifubara.app tiene partidas recientes que no están ni en GoGoD ni en Brouwer. Su dueño te autorizó (12-dic-2026) a
+bajar con tu cuenta **hasta 100 partidas al día**; el script no deja pasar de ahí.
 
 1. **`.\kifubara_leer.bat`**: lee el listado público de kifubara torneo a torneo, con calma (una página de 50 partidas
    cada 6-8 s). La primera vez, todo: ~3.000 páginas, unas 6 h. Se puede parar con Ctrl-C y seguir otro día con la
@@ -60,8 +60,14 @@ prohíbe): estos scripts solo te dicen cuáles de las que faltan están allí, c
 2. **`.\kifubara_cruce.bat`** (solo la tabla principal, «Main») o **`.\kifubara_cruce.bat --todas`**: escribe
    `kifumaster\data\kifubara_faltan.csv` (Excel) y, en cada carpeta de edición con alguna, `kifubara.txt` con el id
    y el enlace de cada partida.
-3. Abre cada enlace, descarga el SGF desde la web y guárdalo como `<id>.sgf` en esa carpeta. Luego `.\kifu_build.bat`
-   y `.\_subir_archivo.bat`, como siempre.
+3. **`.\kifubara_chrome.bat`**: abre un Chrome aparte (con su propio perfil, en `kifumaster\data\kifubara\chrome_perfil`).
+   La primera vez, inicia sesión en kifubara; el perfil lo recuerda. Déjalo abierto.
+4. **`.\kifubara_bajar.bat`**: baja las partidas de los `kifubara.txt` y las guarda como `<id>.sgf` en su carpeta, una
+   cada 15-30 s, hasta 100 en el día (unos 40 minutos). Puedes lanzarlo cuantas veces quieras: lleva la cuenta del día en
+   `kifumaster\data\kifubara\descargas.tsv` y no repite lo ya bajado. Se para solo si kifubara se queja (429, error
+   del servidor), si la sesión ha caducado (vuelve a entrar en el Chrome y relánzalo) o tras 3 fallos seguidos.
+   Opciones: `--simular` (qué bajaría), `--max 20` (menos en esta pasada), `--reintentar` (las que dieron 404 otro día).
+5. Luego `.\kifu_build.bat` y `.\_subir_archivo.bat`, como siempre. Al día siguiente, otra vez el paso 4.
 
 ## Ver qué falta
 
