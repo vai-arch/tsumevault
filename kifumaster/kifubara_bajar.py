@@ -34,6 +34,11 @@ PERMANENT = {"http 400", "http 404", "http 410"}         # la partida no está: 
 SGF = re.compile(rb"^\s*\(\s*;")
 
 
+def first_line(e):
+    """Solo la primera línea del error: el «Call log» de Playwright incluye las cookies de la sesión."""
+    return (str(e).strip().splitlines() or [type(e).__name__])[0][:200]
+
+
 class Stop(Exception):
     """Motivo para dejar de pedir hoy."""
 
@@ -101,10 +106,12 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
                 status, body = fetch(url)
             except Exception as e:                                       # red caída, Chrome cerrado…
                 append_ledger([stamp, gid, uuid, "error"], ledger)
-                raise Stop(f"no se pudo pedir {url}: {e}")
+                raise Stop(f"no se pudo pedir {url}: {first_line(e)}. Puede ser un corte de red; prueba más tarde y, si se repite, déjalo")
             if status in (403, 429) or status >= 500:
                 append_ledger([stamp, gid, uuid, f"http {status}"], ledger)
-                raise Stop(f"kifubara respondió {status}; se para hasta otro día")
+                hint = (" ¿Has iniciado sesión en el Chrome de kifubara_chrome.bat?" if status == 403 else
+                        " Mejor no insistir hoy." if status == 429 else " Prueba más tarde.")
+                raise Stop(f"kifubara respondió {status}.{hint}")
             if status != 200:
                 append_ledger([stamp, gid, uuid, f"http {status}"], ledger)
                 fails += 1
@@ -139,7 +146,7 @@ def chrome_fetcher(cdp=CDP):
         browser = pw.chromium.connect_over_cdp(cdp)
     except Exception as e:
         pw.stop()
-        raise SystemExit(f"No encuentro el Chrome en {cdp}: ábrelo con kifubara_chrome.bat e inicia sesión en kifubara.\n({e})")
+        raise SystemExit(f"No encuentro el Chrome en {cdp}: ábrelo con kifubara_chrome.bat e inicia sesión en kifubara.\n({first_line(e)})")
     ctx = browser.contexts[0]
 
     def fetch(url):

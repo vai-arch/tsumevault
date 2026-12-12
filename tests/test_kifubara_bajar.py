@@ -121,6 +121,13 @@ for name, over, state in (("429", (429, b""), "http 429"), ("503", (503, b""), "
     f = Fake(); n, out, _ = go(f, day=datetime.date(2026, 12, 13))
     check(f"{name}: no es fallo de la partida, se vuelve a pedir otro día", uid(2) in f.calls[0] and len(f.calls) == 3, f.calls)
 
+# 6b) Un error de red con «Call log» y cookies no se imprime entero
+reset(); write_lists({"t/e": [1, 2]})
+f = Fake({1: TimeoutError("APIRequestContext.get: connect ETIMEDOUT\nCall log:\n  - cookie: kifubara_session=SECRETO")}); n, out, _ = go(f)
+check("error de red: sin cookies en pantalla", "SECRETO" not in out and "ETIMEDOUT" in out, out)
+f = Fake({1: (403, b"")}); n, out, _ = go(f, day=datetime.date(2026, 12, 13))
+check("403: sugiere iniciar sesión", "iniciado sesión" in out, out)
+
 # 7) Tres fallos seguidos (404) paran
 reset(); write_lists({"t/e": [1, 2, 3, 4, 5]})
 f = Fake({1: (404, b""), 2: (404, b""), 3: (404, b"")}); n, out, _ = go(f)

@@ -347,7 +347,7 @@ robots en general). `kifubara_bajar.py` hace eso y nada más:
   seguidos. Esas paradas no marcan la partida: se vuelve a pedir otro día. Un 400/404/410 sí la marca (salvo `--reintentar`).
 - Nunca sobrescribe un SGF y salta las partidas que ya tienen uno.
 
-Validación: `tests/test_kifubara_bajar.py` 36/36 con un kifubara falso (simular, URL, guardado, esperas, tope diario
+Validación: `tests/test_kifubara_bajar.py` 38/38 con un kifubara falso (simular, URL, guardado, esperas, tope diario
 con --max y fallidas, día siguiente, --reintentar, cada parada y que no marca la partida, 3 fallos seguidos, no pisar
 SGF a mano, SGF con salto de línea); prueba de punta a punta con Chrome real por CDP, cookie de sesión y servidor local
 (sin sesión el servidor devuelve HTML y el script para).
