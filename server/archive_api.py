@@ -115,10 +115,10 @@ def handle_tree(qs):
                 return _TREE_CACHE["tree"]
         sgf_by_section = {}
         if have:
-            for sid, gid in con.execute("SELECT section_id, id FROM ar_games WHERE section_id IS NOT NULL"):
+            for sid, gid in con.execute("SELECT section_id, id FROM ar_games WHERE section_id IS NOT NULL AND visible = 1"):
                 if gid in have:
                     sgf_by_section[sid] = sgf_by_section.get(sid, 0) + 1
-        n_by_section = dict(con.execute("SELECT section_id, COUNT(*) FROM ar_games WHERE section_id IS NOT NULL GROUP BY section_id"))
+        n_by_section = dict(con.execute("SELECT section_id, COUNT(*) FROM ar_games WHERE section_id IS NOT NULL AND visible = 1 GROUP BY section_id"))   # visible: sin duplicados (duplicados.txt)
         sections = {}
         for r in con.execute("SELECT id, edition_id, event_name, phases FROM ar_sections ORDER BY edition_id, ord"):
             sections.setdefault(r["edition_id"], []).append({

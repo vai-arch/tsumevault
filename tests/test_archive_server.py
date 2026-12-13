@@ -168,6 +168,17 @@ try:
     check("players: el recuento solo cuenta partidas visibles", pl["players"] and pl["players"][0]["games"] == 3, str(pl))
     st, pl, _ = req("/archive/players?q=Solo")
     check("players: no sugiere jugadores que solo tienen partidas ocultas", st == 200 and pl["players"] == [], str(pl))
+    # una duplicada (duplicados.txt → visible=0) no cuenta en el árbol ni sale en la lista
+    adb = os.path.join(SRV, "archive", "archive.db")
+    c = sqlite3.connect(adb); c.execute("UPDATE ar_games SET visible=0 WHERE id=?", (A[3],)); c.commit(); c.close()
+    time.sleep(0.05); os.utime(adb)
+    st, tree3, _ = req("/archive/tree")
+    m52b = {t["slug"]: t for t in tree3["tournaments"]}["meijin"]["editions"][0]
+    st, r, _ = q("tournament=meijin")
+    check("duplicada oculta: la edición 52 cuenta 5 y la lista no la trae", m52b["games"] == 5 and sum(s["games"] for s in m52b["sections"]) == 5
+      and r["total"] == 5 and A[3] not in [g["id"] for g in r["games"]], json.dumps(m52b)[:300])
+    c = sqlite3.connect(adb); c.execute("UPDATE ar_games SET visible=1 WHERE id=?", (A[3],)); c.commit(); c.close()
+    time.sleep(0.05); os.utime(adb)
 
     # ── ficha y SGF ──
     st, g, _ = req(f"/archive/game?id={A[0]}")

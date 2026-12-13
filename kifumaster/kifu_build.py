@@ -63,7 +63,7 @@ CREATE TABLE ar_games (
   ord INTEGER,                                                      -- posición dentro de la sección
   has_sgf INTEGER NOT NULL DEFAULT 0,
   sgf_path TEXT,                                                    -- <torneo>/<edición>/<id>.sgf (relativo a lists/ y al sgf/ del servidor); NULL si está oculta
-  visible INTEGER NOT NULL DEFAULT 1,                               -- 0 = de un torneo 'otros' (no se muestra en la página)
+  visible INTEGER NOT NULL DEFAULT 1,                               -- 0 = de un torneo 'otros' o duplicada (duplicados.txt): no se muestra
   first_seen TEXT NOT NULL                                          -- se conserva entre reconstrucciones
 );
 CREATE INDEX ix_g_edition ON ar_games(edition_id, section_id, ord);
@@ -98,6 +98,7 @@ def otros_family(event, date):
 
 PROMO = os.environ.get("KIFU_PROMO", os.path.join(HERE, "promocionados.txt"))
 COUNTRIES_FILE = os.environ.get("KIFU_PAISES", os.path.join(HERE, "paises.txt"))
+DUPS_FILE = os.environ.get("KIFU_DUPS", os.path.join(HERE, "duplicados.txt"))
 COUNTRIES = ("japan", "korea", "china", "taiwan", "international", "other")
 LANG_COUNTRY = {"ja": "japan", "ko": "korea", "zh-Hans": "china", "zh-Hant": "taiwan"}
 
@@ -116,6 +117,21 @@ def read_countries(warn):
             if len(parts) != 2 or parts[1] not in COUNTRIES:
                 warn(f"paises.txt línea {n}: se espera '<torneo> <{'|'.join(COUNTRIES)}>'; se ignora"); continue
             out[parts[0]] = parts[1]
+    return out
+
+
+def read_duplicates(warn):
+    """duplicados.txt: "<id que sobra> = <id que se queda>" por línea (# comenta). Ver el propio fichero."""
+    out = {}
+    if os.path.exists(DUPS_FILE):
+        for n, line in enumerate(open(DUPS_FILE, encoding="utf-8-sig"), 1):
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            a, _, b = (x.strip().lower() for x in line.partition("="))
+            if not (re.fullmatch(r"[0-9a-z]{32}", a) and re.fullmatch(r"[0-9a-z]{32}", b)) or a == b:
+                warn(f"duplicados.txt línea {n}: se espera '<id> = <id>' (dos ids distintos de 32 hex); se ignora"); continue
+            out[a] = b
     return out
 
 
@@ -374,6 +390,14 @@ def main():
         "SELECT e.id FROM ar_editions e JOIN ar_tournaments t ON t.slug = e.tournament_slug WHERE t.kind = 'otros'")}
     found = find_sgf()
     n_sgf, moved = 0, []
+    dups = read_duplicates(warn)
+    for a, b in dups.items():
+        if a not in games:
+            warn(f"duplicados.txt: {a} no está en el catálogo; se ignora")
+        elif b not in games:
+            warn(f"duplicados.txt: {a} = {b}, pero {b} no está en el catálogo; {a} se oculta igualmente")
+        elif b in dups:
+            warn(f"duplicados.txt: {b} (la que se queda para {a}) también está marcada como duplicada")
     for gid, gm in games.items():
         rel = f"{ed_dir[gm['edition_id']]}/{gid}.sgf" if gm.get("edition_id") in ed_dir else None
         has = False
@@ -396,7 +420,7 @@ def main():
         con.execute("INSERT INTO ar_games VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (gid, gm.get("event_name"), gm.get("date"), pid(gm.get("b")), pid(gm.get("w")), gm.get("result"),
                      gm.get("result_text"), gm.get("edition_id"), gm.get("section_id"), gm.get("phase"), gm.get("ord"),
-                     int(has), rel, int(gm.get("edition_id") not in hidden_ed), first_seen.get(gid, now)))
+                     int(has), rel, int(gm.get("edition_id") not in hidden_ed and gid not in dups), first_seen.get(gid, now)))
     for gid in found:
         if gid not in games:
             warn(f"SGF de una partida que no está en el catálogo: {found[gid][0]} (no lo toco)")
@@ -427,6 +451,7 @@ def main():
         promocionados=con.execute("SELECT COUNT(*) FROM ar_tournaments WHERE kind='promocionado'").fetchone()[0],
         otros_eventos=con.execute("SELECT COUNT(*) FROM ar_tournaments WHERE kind='otros'").fetchone()[0],
         partidas_visibles=con.execute("SELECT COUNT(*) FROM ar_games WHERE visible=1").fetchone()[0],
+        duplicadas_ocultas=sum(1 for a in dups if a in games),
         partidas_en_otros=con.execute("SELECT COUNT(*) FROM ar_games g JOIN ar_editions e ON e.id=g.edition_id JOIN ar_tournaments t ON t.slug=e.tournament_slug WHERE t.kind='otros'").fetchone()[0],
         ediciones=con.execute("SELECT COUNT(*) FROM ar_editions e JOIN ar_tournaments t ON t.slug=e.tournament_slug WHERE t.kind='kifumaster'").fetchone()[0],
         secciones=con.execute("SELECT COUNT(*) FROM ar_sections").fetchone()[0],

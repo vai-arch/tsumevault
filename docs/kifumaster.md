@@ -77,6 +77,8 @@ bajar con tu cuenta **hasta 100 partidas al día**; el script no deja pasar de a
 
 ## Opcional
 
+- **Partidas duplicadas en kifumaster**: algunas salen dos veces (misma pareja y fecha). Están en `kifumaster\duplicados.txt` (`<id que sobra> = <id que se queda>`); la que sobra deja de verse y de contar como pendiente en el siguiente `.\kifu_build.bat`. Para añadir una, una línea más (en una rama, como los alias).
+
 - **Torneos de «otros eventos»** (ocultos por defecto): para traer uno a la lista principal, añade una línea a `kifumaster\promocionados.txt` (`<torneo-actual> [carpeta-nueva] [nombre]`) y ejecuta los pasos 2 y 3.
 - **País de un torneo**: si un torneo sale en el país equivocado, añade a `kifumaster\paises.txt` una línea `<torneo> <país>` (japan, korea, china, taiwan, international u other) y ejecuta los pasos 2 y 3.
 

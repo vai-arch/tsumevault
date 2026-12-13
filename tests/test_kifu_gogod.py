@@ -18,6 +18,7 @@ GG = os.path.join(DATA, "gogod")
 os.makedirs(os.path.join(GG, "2025")); os.makedirs(os.path.join(GG, "1990"))
 os.environ["KIFU_DATA"] = DATA
 os.environ["KIFU_GOGOD_ALIAS"] = os.path.join(TMP, "gogod_alias.txt")
+os.environ["KIFU_DUPS"] = os.path.join(TMP, "duplicados.txt")
 spec = importlib.util.spec_from_file_location("kg", os.path.join(os.path.dirname(__file__), "..", "kifumaster", "kifu_gogod.py"))
 kg = importlib.util.module_from_spec(spec); spec.loader.exec_module(kg)
 
@@ -142,6 +143,13 @@ check("segunda pasada: gogod_origen.txt no duplica líneas", read(os.path.join(D
 open(os.environ["KIFU_GOGOD_ALIAS"], "w", encoding="utf-8").write("# kifumaster = GoGoD\nKim Junghyun = Kim Cheong-hyeon\n")
 rc, out3 = run()
 check("con gogod_alias.txt, Kim Junghyun casa y se copia", os.path.exists(dst(H("e"), "kbl/2025")) and "nuevas copiadas: 1" in out3, out3)
+
+# ── duplicados.txt: la entrada que sobra no compite, y la buena deja de ser ambigua ──
+open(os.environ["KIFU_DUPS"], "w", encoding="utf-8").write(
+    f"# comentario\n{H('h')} = {H('g')}   # misma fecha\nesto no vale\n{H('x')} = corto\n\n")
+check("read_duplicates: lee «sobra = queda», ignora comentarios y líneas malas", kg.read_duplicates() == {H("h"): H("g")}, kg.read_duplicates())
+rc, out4 = run()
+check("con la duplicada fuera, la de 2025-10-09 ya no es ambigua y recibe su SGF", os.path.exists(dst(H("g"))) and "2025-10-09a" in read(dst(H("g"))) and not os.path.exists(dst(H("h"))), out4)
 
 # ── fuente aeb (Brouwer): cabeceras de los SGF, sin GameData.txt ──
 AEB = os.path.join(DATA, "aeb")

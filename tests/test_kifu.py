@@ -97,7 +97,8 @@ BASE = f"http://127.0.0.1:{srv.server_address[1]}/"
 TMP = tempfile.mkdtemp(prefix="kifu_test_")
 DATA = os.path.join(TMP, "data")
 REPO = os.path.join(TMP, "repo")
-ENV = dict(os.environ, KIFU_BASE=BASE, KIFU_DATA=DATA, KIFU_REPO=REPO, KIFU_DELAY="0", KIFU_BACKOFF="0.01,0.01,0.01", PYTHONIOENCODING="utf-8")
+ENV = dict(os.environ, KIFU_BASE=BASE, KIFU_DATA=DATA, KIFU_REPO=REPO, KIFU_DELAY="0", KIFU_BACKOFF="0.01,0.01,0.01", PYTHONIOENCODING="utf-8",
+           KIFU_DUPS=os.path.join(TMP, "no-hay-duplicados.txt"))
 
 
 def crawl(*args):
@@ -293,6 +294,26 @@ try:
     check("paises.txt: torneo desconocido y país no válido se avisan", "'no-existe' no es ningún torneo" in log and "línea 4" in log, log[-600:])
     db.close()
     ENV.pop("KIFU_PAISES")
+    db.close()
+    # duplicados.txt: la que sobra se oculta (página, listas, cruce, completitud); avisos de líneas malas e ids desconocidos
+    dups = os.path.join(TMP, "duplicados.txt")
+    with open(dups, "w", encoding="utf-8") as f:
+        f.write(f"# comentario\n{M[5]} = {M[4]}   # misma fecha\n{'a' * 32} = {M[4]}\nmal = {M[4]}\n{M[3]} = {'b' * 32}\n")
+    ENV["KIFU_DUPS"] = dups
+    rc, out = build()
+    db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    log = open(os.path.join(DATA, "logs", sorted(f for f in os.listdir(os.path.join(DATA, "logs")) if f.startswith("build_"))[-1]), encoding="utf-8").read()
+    vis = dict(db.execute("SELECT id, visible FROM ar_games"))
+    check("duplicados: la que sobra queda con visible=0; la que se queda, visible", rc == 0 and vis[M[5]] == 0 and vis[M[4]] == 1, out[-400:])
+    check("duplicados: fuera de games.txt y games_pendientes.txt", M[5] not in lst("meijin", "52", "games.txt") and M[5] not in lst("meijin", "52", "games_pendientes.txt") and M[4] in lst("meijin", "52", "games.txt"))
+    check("duplicados: recuento en el resumen", "duplicadas_ocultas: 2" in out, out[-500:])
+    check("duplicados: avisa de id desconocido, línea mala y gemela inexistente (que se oculta igual)",
+          "duplicados.txt: " + "a" * 32 + " no está en el catálogo" in log and "duplicados.txt línea 4" in log and "pero " + "b" * 32 + " no está" in log and vis[M[3]] == 0, log[-800:])
+    db.close()
+    ENV.pop("KIFU_DUPS")
+    rc, out = build()
+    db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    check("duplicados: quitar la línea la devuelve", db.execute("SELECT visible FROM ar_games WHERE id=?", (M[5],)).fetchall() == [(1,)])
     db.close()
 finally:
     srv.shutdown()

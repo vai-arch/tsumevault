@@ -1,0 +1,49 @@
+# Partidas que kifumaster lista dos veces (misma pareja y edición, y misma fecha o casi). Una línea por duplicado:
+#   <id que sobra> = <id que se queda>      # comenta
+# kifu_build.py marca la que sobra como no visible: no sale en la página, ni en games_pendientes.txt, ni en
+# kifubara_cruce.py ni en kifu_completitud.py. kifu_gogod.py tampoco la usa para casar (si no, la partida buena
+# salía «ambigua» y no recibía su SGF). Borrar una línea la devuelve tal cual en el siguiente kifu_build.
+#
+# 13-dic-2026: de las 10.878 que faltaban, las que tienen una gemela en la misma edición: misma fecha y la otra con
+# SGF; un día de diferencia con mismos colores y resultado; sin fecha completa pero idéntica a una con fecha; o
+# misma fecha, colores y resultado (ninguna con SGF: se queda una). No están las parejas que juegan dos veces el
+# mismo día con los colores cambiados (ligas coreanas) ni las del Oteai sin fecha de Go Seigen (son partidas distintas).
+9b123c0adc48ebec88cdf4b60ab156ee = 31c2ae77f19df30ed2efb02337276d45   # Chinese City League A 9th, 2007-10-13, Lee Sedol – Gu Li B+R: misma fecha, la otra tiene SGF
+5cc172671f1d55b94f54b865f356836b = 310a755a28b1ba9b0076166a9404ea4b   # Chinese City League A 19th, 2017-10-30, Kim Jiseok – Han Yizhou B+R: misma fecha, la otra tiene SGF
+e459c9a40f595338a753a542a10e7946 = 34c57852b8d96b9b5e5822b0ca923033   # Gosei 6th, 1981-07-16, Otake Hideo – Katō Masao B+R: misma fecha, la otra tiene SGF
+e3abfbb5c8ba97065b782c73db69fafe = 57ebca35f96d2123329db3f4c291e250   # Honinbo 12th, 1957-08-26, Fujisawa Hosai – Takagawa Shūkaku W+2.5: misma fecha, la otra tiene SGF
+e1c2a47ef684c79f558888b7eba77ffd = cc1dc33d05200ca5abfe10d983273579   # Honinbo 43rd, 1987-10-19, Katō Masao – Sato Sunao B+R: misma fecha, la otra tiene SGF
+013de237c4799a1758f5d1c5291ef516 = 3284016cdcee795128e0d2dab1ecdf4c   # Oza 33rd, 1985-09-19, Katō Masao – Kobayashi Koichi B+R: misma fecha, la otra tiene SGF
+7ac3d36ea05ab01c6ad772731bbe1a8f = 6dac1b94165e5cf21c6486a35abd6237   # Changqi Cup 4th, 2007-10-28, Gu Li – Chen Yaoye B+2.5: misma fecha, la otra tiene SGF; B+2.5 frente a B+3 (compensación china)
+6cb3ae7a88bb9ad1ba38cd74fa32042b = dc52076dcc4d396c90e809676e60d864   # Gosei 6th, 1981-08-03, Otake Hideo – Katō Masao W+2.5: misma fecha, la otra tiene SGF; el duplicado dice W+2.5, la buena B+2.5
+083cb31a9e727b18b94050ef651e292a = 0d13f5b03798493fcc42e34a73eeab2c   # Kisei 18th, 1994, Cho Chikun – Kobayashi Koichi B+R: sin fecha completa; la misma partida está con fecha, colores y resultado y con SGF
+126ec5ab3d967a92be9abccc09f2dea4 = 068c4f45609303869407bee1c411a763   # Oteai 1968, 1968, Seo Hisashi – Matsumoto Tokuji B+R: sin fecha completa; la misma partida está con fecha, colores y resultado y con SGF
+04e5e5be553d9b5b3301ef78e774b27d = 8091565a71b50da24cfdd141c7676d97   # Korean Baduk League 2007, 2007-10-07, Song Taekon – Mok Jinseok W+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+68d4035bdc3f88b3363a1c2b28b88137 = 9663988f80e2afe902d663cb47a83e8c   # Korean Baduk League 2023-2024, 2023-12-29, An Sungjun – Byun Sangil W+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+211f8dfbb83a7c17c899c1d53948e021 = ac596a97eed51353cb7501f0a373c75a   # Korean Kuksu 32nd, 1988-12-28, Cho Hunhyun – Seo Bongsoo B+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+2eb50fc56a831d371b821c890fc241b5 = 46e8306f7ff471897eb51c40f3f435d4   # Korean Kuksu 54th, 2010-08-31, Heo Youngho – Lee Chungyu B+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+041034fcbac2fdd64c67b2654f1d7383 = b90bf1b21810659ff3b9921b0e6b450c   # Korean Legend Baduk League 1st, 2016-06-15, Seo Nungwuk – Kim Ilhwan W+10.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+5411881f3d275597b839704f813f873f = 5befe336b0941335149fd0866408c993   # Korean Legend Baduk League 3rd, 2018-07-18, Seo Bongsoo – Kim Dongyeop B+6.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+234f6e1401574239b724fb9a0edd61d4 = 7381ba3aac40936588b045f798887f95   # Korean Legend Baduk League 5th, 2020-10-07, Seo Bongsoo – Kim Jongjun B+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+90687ab400283760e8e06f59ce8d8a4e = dec346bf008a4e38427b935971aa5743   # Korean Myeongin 39th, 2011-07-22, Lee Taehyun – Kim Jiseok B+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+432b018382ca9df3b329368fd8c909ec = 4389302dc12cfef5add8fb1efd54a463   # LG Cup 7th, 2002-04-30, Ma Xiaochun – Kim Seungjun B+5.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+47b8e52b9e8f00a3a0b24c0c88e8e8e3 = ba6439ffe0f6c48be127f9e3cea9cce7   # LG Cup 7th, 2002-05-02, Park Yeonghun – Ma Xiaochun B+4.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+33a49561781d3b30029d14333b51b8f0 = a0601e66562089ed041a1946c8274768   # LG Cup 11th, 2006-05-17, Lee Changho – Kōno Rin B+1.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+644f1079544caa218004ea89e946c9fa = 885ad8bd25203fb4f130bca232aeb349   # Nihon Ki-in Championship 19th, 1971-02-18, Hayashi Yutaro – Cho Chikun B+0.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+235c4e19129195776b2978a00097ad46 = ad5e7ead88fc0757466d4418ff3bd05a   # Nongshim Cup 1st, 2000-03-28, Ma Xiaochun – Lee Changho W+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+5bf03cdf58e796856e7d08fadec30635 = ba94ff903bc616c00dd693a521bada5b   # Nongshim Cup 4th, 2003-01-20, Cho Hunhyun – Hu Yaoyu W+1.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+b5b7a1e5de8f277fb160b40aff8399d2 = c6c3f39201438dc3d435aa791baf49db   # Nongshim Cup 4th, 2003-01-22, Lee Changho – Hu Yaoyu B+5.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+2749632105efb6816314845d4269e54a = 2b26c8aab214edaabce30f175832f58e   # Nongshim Cup 7th, 2005-10-12, Wang Yao – Hane Naoki W+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+033beee72e48beeb00bf71ac688e7f76 = 92b87a94ceaef9f98ba1e2e927bcdf21   # Oteai 1935, 1935-05-15, Go Seigen – Kato Shin B+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+55b0e507800572843a7e841434379bf3 = 75a7da1038c13ce231335d5602e54062   # Oteai 1939, 1939-04-12, Kajiwara Takeo – Takagawa Shūkaku W+5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+3f2626d992c6147c7ec616db7bc68146 = db2c56050edc63f1b902aee1d480674a   # Samsung Cup 1st, 1996-09-24, Seo Bongsoo – Cho Chikun B+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+7292f1c7cfe1e10eeb7f3c1adc7cbd45 = b607857af278854a2f936864ebcc9274   # Samsung Cup 3rd, 1998-09-04, Nie Weiping – Cho Chikun W+5.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+2d7fc2f66387dfa77dc21dbf4ffc9f20 = 629973b083a5053f0eb45ed5fca6bac7   # Samsung Cup 7th, 2002-10-17, Cho Hunhyun – Luo Xihe B+0.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+0185561340db20f5d40fd5b437b5ee24 = a9723a29076c0d2aebd6f3885944fa69   # Samsung Cup 8th, 2003-08-27, Cho Hansung – Hu Yaoyu W+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+15edd165789927a5a2e08130b7dc1be2 = aad161904f64dfbdd9bb0cc628dc1be4   # Samsung Cup 8th, 2003-10-15, Xie He – Lee Changho B+0.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+1b9edfa0687b3fbb0c96241b337a1f5c = 68e3da4e4e8a73f0de48135a83c22a9e   # Samsung Cup 9th, 2004-09-01, Hu Yaoyu – Lee Changho B+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+381fb5f982f876cc53548bd1739ee3ec = 889feba9605114493446a7d2ce2fc456   # Samsung Cup 18th, 2013-11-06, Wu Guangya – Lee Sedol W+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+253de5d732602f1d4d44b45db1e3da9b = 6f2e60a897644a55be65764ece50e7c3   # Samsung Cup 25th, 2020-08-31, Na Hyun – Park Hyunsu B+R: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+372b6082b5949b402ab07181e2db84dc = e709e40d34698dc2a1589e4a362ac219   # Women's Honinbo 13th, 1994-09-07, Aoki Kikuyo – Tsukuda Akiko W+3.5: misma fecha, mismos colores y resultado (ninguna tenía SGF)
+717bf4bc5dabfe3738b900c928ea9a14 = a9c5b66fc47030e767ee979e96809961   # Chinese City League A 15th, 2013-11-17, Na Hyun – Yang Dingxin W+0.5: 1 día de diferencia, mismos colores y resultado
+0a34ed56a8e7ac0e0ee5f4f5788a1081 = 88c11883049ae4745e00e620121eb346   # Korean Baduk League 2006, 2006-07-01, Yang Jaeho – Kim Youngsam W+1.5: 1 día de diferencia, mismos colores y resultado
