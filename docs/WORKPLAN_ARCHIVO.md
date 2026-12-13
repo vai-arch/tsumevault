@@ -352,6 +352,22 @@ con --max y fallidas, día siguiente, --reintentar, cada parada y que no marca l
 SGF a mano, SGF con salto de línea); prueba de punta a punta con Chrome real por CDP, cookie de sesión y servidor local
 (sin sesión el servidor devuelve HTML y el script para).
 
+## AR8 — Fechas distintas y duplicados de kifumaster (13-dic) · Dificultad Baja
+
+- **Fechas distintas**: kifumaster usa la fecha de emisión en los torneos de televisión (NHK Cup, Ryusei, Women's Kisei)
+  y GoGoD/Brouwer la de grabación (de semanas a 3 meses antes), así que el casado por fecha (±2 días) no las encontraba.
+  Análisis puntual (misma pareja, 3-150 días, evento y edición, colores y ganador): 909 con candidata, 697 de alta
+  confianza copiadas a mano (registradas en gogod_origen.txt/aeb_origen.txt con la marca `_fechas`); el resto, sin tocar.
+- **Duplicados**: `kifumaster/duplicados.txt` (39) con las entradas que kifumaster repite (misma pareja y edición; misma
+  fecha o un día, o sin fecha completa pero idéntica). `kifu_build.py` las deja con `visible=0`; `kifu_gogod.py` no las usa
+  para casar (antes dejaban «ambigua» a la buena: con ellas fuera casan 22 más de GoGoD); el árbol de `/archive/tree`
+  cuenta solo las visibles. No se incluyen las parejas que juegan dos veces el mismo día con colores cambiados (ligas
+  coreanas) ni las del Oteai sin fecha de Go Seigen (son partidas distintas).
+
+Validación: `test_kifu.py` (oculta, fuera de listas, recuento, avisos, quitar la línea la devuelve), `test_kifu_gogod.py`
+37/37 (lectura y la buena deja de ser ambigua), `test_archive_server.py` (el árbol y la lista no cuentan la duplicada;
+falla con el servidor anterior).
+
 ## Riesgos y decisiones abiertas
 
 - **Formato de las páginas de edición**: es la única parte en la que hay que leer HTML; si kifumaster lo cambia, el parser de fases falla. Mitigación: el parser registra la edición como `error` y las partidas siguen entrando sin fase (la fase se rellena en el siguiente ciclo, cuando se arregle).

@@ -38,6 +38,7 @@ ORIGEN = os.path.join(DATA, "gogod_origen.txt")
 FUENTES = {"gogod": "GoGoD", "aeb": "Brouwer (aeb)"}                # fuente → nombre para el informe
 origen_of = lambda fuente: os.path.join(DATA, f"{fuente}_origen.txt")
 ALIAS_FILE = os.environ.get("KIFU_GOGOD_ALIAS", os.path.join(HERE, "gogod_alias.txt"))
+DUPS_FILE = os.environ.get("KIFU_DUPS", os.path.join(HERE, "duplicados.txt"))
 DAY_SHIFTS = (0, -1, 1, -2, 2)
 _MARK = re.compile(r"\s*[\(\{][^\)\}]*[\)\}]\s*")
 
@@ -93,6 +94,20 @@ def read_alias_file(path):
                 a, b = (x.strip() for x in line.split("=", 1))
                 if a and b:
                     out.append((a, b))
+    return out
+
+
+def read_duplicates(path=None):
+    """duplicados.txt: '<id que sobra> = <id que se queda>' por línea; # comenta. Devuelve {sobra: se queda}."""
+    out = {}
+    path = path or DUPS_FILE
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8-sig"):
+            line = line.split("#", 1)[0].strip()
+            if "=" in line:
+                a, b = (x.strip().lower() for x in line.split("=", 1))
+                if re.fullmatch(r"[0-9a-z]{32}", a) and re.fullmatch(r"[0-9a-z]{32}", b):
+                    out[a] = b
     return out
 
 
@@ -211,9 +226,10 @@ def match(con, gd_games, cands, aliases):
 
     kg = collections.defaultdict(list)
     kinfo = {}
+    dups = read_duplicates()                                 # duplicados de kifumaster: no compiten con la buena
     for gid, date, b, w, res, vis, path in con.execute(
             "SELECT id, date, black_id, white_id, result, visible, sgf_path FROM ar_games"):
-        if date and b and w:
+        if date and b and w and gid not in dups:
             kg[(date[:10], frozenset((b, w)))].append(gid)
             kinfo[gid] = {"date": date[:10], "b": b, "w": w, "res": res, "visible": vis, "path": path}
 
