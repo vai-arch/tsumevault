@@ -160,6 +160,16 @@ Cada partida lleva un **nivel** sacado de su fase: **título** (partida por el t
   tiene partidas suyas desde octubre de 2024. Y `otros-lanke-cup` de kifumaster mezcla la Lanke Cup nacional y la mundial: al promoverla habrá
   que separarlas.
 
+## Fuente Go to Everyone (GtE) (14-dic, propuesta)
+
+- **Lectura de páginas** (`/news/<país>/<torneo>/<edición>/`): permitida por su robots.txt, que solo cierra `/*.sgf$` y
+  `/sgf/*`. Da lo que kifubara no da: **edición y fase explícitas** y quién pasa de ronda. Se leería con calma (una
+  página cada 6-8 s, solo los torneos seguidos, una vez por semana) y se usaría para asignar edición y fase sin deducirlas.
+- **Descarga de SGF**: el adaptador existe pero va **desactivado** (`GTE_SGF_PERMITIDO = False`) hasta que el autor dé
+  permiso. Mientras, el informe lista las partidas que solo tiene GtE, con su enlace, para bajarlas a mano.
+- **De dónde sale cada SGF**: kifubara primero (ya tenemos permiso y tope de 100/día); GtE solo para lo que kifubara no
+  tenga (por ejemplo, el Ryusei), para cargar lo mínimo una web personal. Si una partida está en las dos, se casa y es una.
+
 ## Vistas de seguimiento (idea, fase posterior)
 
 A Victor le gusta cómo presenta los datos Go to Everyone: por torneo, la edición en curso y el campeón vigente
