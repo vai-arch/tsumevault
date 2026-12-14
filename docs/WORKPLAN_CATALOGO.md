@@ -1,0 +1,127 @@
+# Catálogo del archivo v2: varias fuentes, kifubara para lo nuevo (diseño, 14-dic-2026)
+
+Estado: **análisis**. Nada de esto está hecho; las preguntas abiertas están al final (§9).
+
+## 1. Por qué
+
+Hasta ahora el catálogo (qué partidas existen y en qué torneo, edición y fase van) sale solo de kifumaster, y las otras
+fuentes (GoGoD, Brouwer, kifubara) solo ponen SGF a partidas que kifumaster ya lista. Problemas:
+
+- **Lo nuevo:** kifubara tiene más partidas recientes que kifumaster, sobre todo preliminares (de junio a diciembre de
+  2026: Gosei 110 frente a 33, Kisei 108 frente a 35, Honinbo 80 frente a 19, Taiwan Qiwang 123 frente a 29), y torneos
+  que kifumaster no lista o que están en «otros» (Korean Challenge League, Chungam League, IBK Cup…). Esas partidas no
+  tienen dónde ir.
+- **Depender de una sola web:** kifumaster no se puede automatizar (App Check), go4go lleva parado desde marzo de 2026 y
+  kifubara la mantiene una sola persona. Si el catálogo es de una fuente, el archivo muere con ella.
+
+## 2. Idea
+
+1. **El catálogo es nuestro.** Cada partida tiene un id propio y una lista de **fuentes** donde está («la conoce
+   kifumaster con id X, kifubara con uuid Y y GoGoD con el fichero Z»). El SGF sale de la primera fuente que lo tenga.
+2. **Pasado:** lo que hay hoy (catálogo de kifumaster + SGF de todas las fuentes) se queda tal cual.
+3. **Presente y futuro:** kifubara es la fuente principal. Sus partidas nuevas entran en el catálogo aunque kifumaster
+   no las tenga, en el torneo, la edición y la fase que les toquen.
+4. **Adaptadores:** cada fuente es un módulo con dos funciones: *listar* (qué partidas tiene, con jugadores, fecha,
+   torneo, ronda y resultado) y *SGF* (cómo conseguirlo: copiar de disco, bajar con permiso o a mano). Añadir una fuente
+   nueva (go4go si vuelve, por ejemplo) es escribir su adaptador, sin tocar el resto.
+
+## 3. Identidad de una partida
+
+- **Id:** el de siempre para lo que ya existe (el id de kifumaster, 32 caracteres hexadecimales). Para una partida que
+  solo trae kifubara, su uuid sin guiones, que también son 32 hexadecimales. El servidor, las rutas de los SGF
+  (`lists/<torneo>/<edición>/<id>.sgf`) y la página no cambian.
+- **Misma partida en dos fuentes:** se decide con el emparejamiento que ya usamos (pareja de jugadores con alias y el
+  diccionario de GoGoD, fecha ±2 días, ganador que no discrepe; ambiguas fuera). Si casa, es una sola partida con dos
+  fuentes; si no, es una partida nueva.
+- **Tabla nueva `ar_game_sources`** (partida, fuente, referencia): kifumaster → id, kifubara → uuid, GoGoD → fichero,
+  Brouwer → ruta. Sustituye a `gogod_origen.txt` y `aeb_origen.txt` (se importan) y deja ver en la página de dónde sale
+  cada SGF.
+
+## 4. Torneos: la tabla de correspondencias
+
+Kifubara llama a sus torneos a su manera («Korean Women's League», «Samsung Cup World Open», «Zhonghuan Qisheng»…).
+Un fichero versionado, `kifumaster/kifubara_torneos.txt`, dice qué hacer con cada uno:
+
+```
+Kisei                         = kisei
+Korean Women's League         = korean-womens-baduk-league
+Zhonghuan Qisheng             = taiwan-gosei
+Korean Challenge League       = nuevo: korean-challenge-league | Korean Challenge League | Corea
+Fox Weiqi Research Society    = ignorar
+```
+
+- **Ya existe:** las partidas van a ese torneo.
+- **Nuevo:** se crea un torneo con ese slug, nombre y país.
+- **Ignorar:** no entra (online, amateurs, exhibiciones…; según el alcance que decidas, §9).
+- **Sin línea:** no entra y sale en un informe «torneos de kifubara sin decidir», para ir decidiéndolos.
+
+Con el índice de kifubara propongo una primera versión: unos 40 torneos que ya existen y una lista de candidatos
+nuevos para que elijas.
+
+## 5. Edición y fase
+
+Kifubara no da la edición (dice «Kisei», no «51st Kisei»), solo la fecha y la ronda. Se deduce así:
+
+1. **Por fechas, con las ediciones que ya tenemos.** Cada edición tiene su rango (Kisei 50.ª: dic 2024 – mar 2026;
+   51.ª: ene 2026 – nov 2026). Si una fecha cae en una sola, es esa.
+2. **Ediciones que se solapan** (en los títulos japoneses, las preliminares de la siguiente empiezan antes de que acabe
+   la final de la anterior): decide la fase. La partida por el título va a la edición vieja; la preliminar, a la nueva.
+3. **Edición que aún no existe** (empieza el ciclo siguiente): se crea con el número siguiente cuando llega la primera
+   partida que no cabe en ninguna. Por torneo, el mes habitual de inicio sale del histórico.
+4. **Confirmación con el SGF:** al bajar el SGF, su `EV` suele traer el ordinal («52nd Kisei»). Si no coincide con la
+   edición deducida, la partida se mueve y queda anotado en el informe.
+5. **Ligas por temporadas** (Korean Baduk League «2025-2026», Chinese A League por año): la regla de la temporada va en
+   la tabla del torneo (meses de inicio y fin).
+
+**Fase:** una tabla de equivalencias para las rondas de kifubara, igual para todos los torneos. «Preliminary A», «A
+Preliminary» y «A Preliminary, Group Final» dan «Preliminary A»; «C League» da «C League»; «Round 13» en una liga es la
+jornada 13 de la fase principal. Lo que no esté en la tabla queda tal cual y sale en el informe.
+
+## 6. SGF: qué se baja y en qué orden
+
+- `kifubara_bajar` ya existe: tope de 100 al día, una cada 15-30 s, registro y paradas ante errores. Solo cambia de
+  dónde lee la lista: en lugar de los `kifubara.txt`, de las partidas del catálogo sin SGF cuya fuente es kifubara.
+- **Volumen:** kifubara sube unas 700-800 partidas al mes de todos sus torneos, y 100 al día son unas 3.000 al mes.
+  Sobra margen, más aún si solo entran los torneos elegidos.
+- **Prioridad:** primero lo reciente de los torneos principales; luego los huecos del pasado que tenga kifubara.
+- **Kifumaster** sigue siendo la fuente a mano para lo que solo tiene él (ligas coreanas antiguas, Taiwan Judan…), con
+  `games_pendientes.txt` como hasta ahora.
+
+## 7. Rutina
+
+| cuándo | qué | dónde |
+|---|---|---|
+| cada día | `kifubara_bajar` (100) | portátil (necesita tu sesión de kifubara) |
+| cada semana | `kifubara_leer` (solo lo nuevo, minutos) + `kifu_build` + `_subir_archivo` | portátil |
+| cada mes | informe: torneos de kifubara sin decidir, ediciones nuevas, fases sin traducir, partidas movidas por el `EV` | portátil |
+| cada año | GoGoD nuevo + Brouwer actualizado (`kifu_gogod`) | portátil |
+| opcional | catálogo de kifumaster (`kifu_crawl`), si decides mantenerlo (§9) | portátil |
+
+`kifubara_leer` podría pasar más adelante al VPS con un temporizador, porque solo lee el listado público. Las
+descargas no, porque necesitan tu sesión.
+
+## 8. Fases de trabajo
+
+| fase | qué | resultado |
+|---|---|---|
+| C0 | Tabla de torneos (§4) y de fases (§5) con el índice de kifubara; las revisas | `kifubara_torneos.txt`, `fases.txt` |
+| C1 | `ar_game_sources` + importar los orígenes que ya tenemos (kifumaster, GoGoD, Brouwer, kifubara) | mismo archivo, con las fuentes a la vista |
+| C2 | `kifu_build` añade las partidas solo-kifubara de los torneos elegidos, con edición y fase deducidas; informe de dudas | partidas nuevas en la página (sin SGF hasta bajarlas) |
+| C3 | `kifubara_bajar` lee del catálogo, con prioridad; confirmación del `EV` | los SGF entran solos, 100 al día |
+| C4 | Página: fuente de cada partida; marca «sin SGF todavía» | — |
+| C5 | Rutina (§7) documentada en `docs/kifumaster.md`; `kifubara_leer` al VPS (opcional) | — |
+
+Cada fase va en su rama, con tests como hasta ahora (kifubara falso, catálogo pequeño).
+
+## 9. Decisiones que necesito de ti
+
+1. **Alcance:** ¿solo profesionales (títulos, ligas, mundiales)? ¿También torneos femeninos (recomendado: hoy casi todo
+   el Go femenino está en «otros»)? ¿Juveniles (Future Stars, Wu Qingyuan Cup)? ¿Amateurs (Prime Minister's Cup)?
+   ¿Partidas de entrenamiento (Japanese National Squad Training, Fox Weiqi Research Society)?
+2. **Kifumaster a partir de ahora:** (a) congelar su catálogo en la última lectura (26-nov-2026) y que lo nuevo venga
+   solo de kifubara, o (b) seguir leyéndolo cada mes como segunda fuente del catálogo. La (a) es más simple; la (b)
+   recoge lo que kifubara no tenga (por ejemplo, la Futures League antigua, aunque ya no se juega así).
+3. **Torneos «otros» que ya tienes con partidas** (Women's Kuksu, Female Kisung, Senko Cup, Lanke Cup…): ¿se promocionan
+   a visibles cuando entren en la tabla?
+4. **Partidas de kifubara sin SGF todavía:** ¿se muestran en la página (como ahora las de kifumaster pendientes) o solo
+   cuando tengan SGF?
