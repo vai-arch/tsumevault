@@ -13,7 +13,9 @@ const AR_PAGE = 200;
 const AR_COUNTRIES = [['japan', 'Japan'], ['korea', 'Korea'], ['china', 'China'], ['taiwan', 'Taiwan'], ['international', 'International'], ['other', 'Other']];
 
 function arEmptyState() {
-  return { t: null, e: null, s: null, ph: null, p1: null, color: 'any', p2: null, y1: '', y2: '', sgf: false };
+  // tab: pestaña de la izquierda ('archive' | 'follow'); fol: solo torneos seguidos en el árbol;
+  // fv: vista de seguimiento abierta en el centro ({k:'edition', id} | {k:'champions', t} | {k:'audit'}) o null
+  return { t: null, e: null, s: null, ph: null, p1: null, color: 'any', p2: null, y1: '', y2: '', sgf: false, tab: 'archive', fol: false, fv: null };
 }
 
 // el estado guardado puede venir de otra versión o estar roto: solo se acepta lo que tiene la forma esperada
@@ -29,7 +31,18 @@ function arSanitizeState(o) {
   for (const k of ['y1', 'y2']) if (typeof o[k] === 'string' && /^\d{0,4}$/.test(o[k])) s[k] = o[k];
   s.sgf = o.sgf === true;
   if (!s.p1) { s.p2 = null; s.color = 'any'; }
+  if (o.tab === 'follow') s.tab = 'follow';
+  s.fol = o.fol === true;
+  s.fv = arSanitizeView(o.fv);
   return s;
+}
+
+function arSanitizeView(v) {
+  if (!v || typeof v !== 'object') return null;
+  if (v.k === 'edition' && Number.isInteger(v.id)) return { k: 'edition', id: v.id };
+  if (v.k === 'champions' && typeof v.t === 'string' && v.t) return { k: 'champions', t: v.t };
+  if (v.k === 'audit') return { k: 'audit' };
+  return null;
 }
 
 // hay algún filtro aparte de la selección del árbol
@@ -149,8 +162,72 @@ function arCountText(shown, total, filtered) {
   return `${shown} of ${total}`;
 }
 
+// ── seguimiento (funciones puras) ──
+const AR_NIVEL = { titulo: 'Title', principal: 'Main', 'preliminar final': 'Final prelim.', preliminar: 'Prelim.' };
+
+// texto del campeón: «Ichiriki Ryo · 4–1 title» / «Leader: X 2–1» / «Team league (GtE: Team Wonik)» / ''
+function arChampText(ch, team, teamChampion) {
+  if (team) return teamChampion ? `Team league · ${teamChampion}` : 'Team league';
+  if (!ch) return '';
+  const how = { titulo: 'title match', final: 'final', ultima: 'last game' }[ch.source] || '';
+  if (ch.open) return ch.leader ? `Leader: ${ch.leader.name}${ch.score ? ' ' + ch.score : ''}` : (ch.score ? `Title match ${ch.score}` : '');
+  if (ch.id === undefined || ch.id === null) return ch.score ? `No champion yet (${ch.score})` : '';
+  return [ch.name, [ch.score, how].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+}
+
+// una fila del panel: título, línea de detalle y estado
+function arFollowRow(r) {
+  const c = r.current;
+  const bits = [];
+  if (c) bits.push(`${c.label} · ${c.sgf}/${c.games} SGF`);
+  if (r.also) bits.push(`${r.also.label}: ${r.also.score ? 'title ' + r.also.score : 'title match'}${r.also.leader ? ' ' + r.also.leader.name : ''}`);
+  else if (c && c.open && (c.score || c.leader)) bits.push(arChampText({ open: true, leader: c.leader, score: c.score }));
+  let champ;
+  if (r.team) champ = arChampText(null, true, r.team_champion);
+  else if (r.champion) champ = `🏆 ${r.champion.name} (${r.champion.edition})`;
+  else champ = 'champion unknown';
+  return { title: r.name, sub: bits.join(' · '), champ, live: !!(c && c.open || r.also), last: c && c.last || '' };
+}
+
+// tabla cruzada de una liga: jugadores ordenados por victorias y, para cada par, sus partidas
+function arCrossTable(games) {
+  const P = new Map();
+  const add = (id, name) => { if (id !== null && id !== undefined && !P.has(id)) P.set(id, { id, name: name || '?', w: 0, l: 0 }); };
+  for (const g of games) { add(g.black_id, g.black); add(g.white_id, g.white); }
+  const cells = {};
+  for (const g of games) {
+    const loser = g.winner_id === null || g.winner_id === undefined ? null : (g.winner_id === g.black_id ? g.white_id : g.black_id);
+    if (g.winner_id !== null && g.winner_id !== undefined) { P.get(g.winner_id).w++; P.get(loser).l++; }
+    for (const [a, b] of [[g.black_id, g.white_id], [g.white_id, g.black_id]]) {
+      const k = a + ',' + b;
+      (cells[k] = cells[k] || []).push({ g, mark: g.winner_id === a ? 'win' : g.winner_id === b ? 'loss' : 'none' });
+    }
+  }
+  const players = [...P.values()].sort((x, y) => y.w - x.w || x.l - y.l || String(x.name).localeCompare(String(y.name)));
+  return { players, cells };
+}
+
+// marcador de una serie por el título: [{id, name, n}] de más a menos victorias
+function arSeries(games) {
+  const P = new Map();
+  for (const g of games) for (const [id, name] of [[g.black_id, g.black], [g.white_id, g.white]]) if (!P.has(id)) P.set(id, { id, name, n: 0 });
+  for (const g of games) if (g.winner_id !== null && g.winner_id !== undefined && P.has(g.winner_id)) P.get(g.winner_id).n++;
+  return [...P.values()].sort((a, b) => b.n - a.n || String(a.name).localeCompare(String(b.name)));
+}
+
+function arWinnerName(g) {
+  return g.winner_id === g.black_id ? g.black : g.winner_id === g.white_id ? g.white : null;
+}
+
+// apellido o nombre corto para la cabecera de la tabla cruzada en pantallas estrechas
+function arShortName(name, max) {
+  const n = String(name || '?');
+  return n.length <= (max || 12) ? n : n.slice(0, (max || 12) - 1) + '…';
+}
+
 // ══ Página ══
 let arTree = null, arState = arEmptyState(), arOpen = {}, arGames = [], arTotal = 0, arSeq = 0, arSelected = null, arInfoVisible = false;
+let arFollow = null, arViewVisible = false, arViewSeq = 0;
 
 function arLoadState() {
   try { arState = arSanitizeState(JSON.parse(lsGet(AR_STATE_KEY) || 'null')); } catch (e) { arState = arEmptyState(); }
@@ -201,13 +278,14 @@ function arRenderTree() {
   const text = document.getElementById('tree-filter').value;
   let any = false;
   for (const [, label, list] of arGroupByCountry(arTree.tournaments)) {
-    const shown = list.filter(t => arMatchTournament(t, text));
+    const shown = list.filter(t => arMatchTournament(t, text) && (!arState.fol || t.seguido));
     if (!shown.length) continue;
     any = true;
     box.appendChild(arEl('div', 'tr-country', label));
     for (const t of shown) {
       const row = arEl('div', 'tr-row' + (arState.t === t.slug && arState.e === null ? ' sel' : ''));
       row.appendChild(arEl('span', 'nm', (arOpen[t.slug] ? '▾ ' : '▸ ') + t.name));
+      if (t.seguido) { const st = arEl('span', 'star', '★'); st.title = 'Followed tournament'; row.appendChild(st); }
       if (t.local) row.appendChild(arEl('span', 'lc', t.local));
       row.appendChild(arCount(t.games, t.sgf));
       row.title = `${t.name}${t.local ? ' · ' + t.local : ''}${t.years ? ' · ' + t.years : ''}`;
@@ -274,7 +352,8 @@ function arShowInfo(jump) {
   if (card.history.length) for (const para of card.history) box.appendChild(arEl('p', '', para));
   else box.appendChild(arEl('p', 'none', 'No description on kifumaster.'));
   if (typeof gmStopTimer === 'function') gmStopTimer();
-  for (const id of ['welcome', 'board-wrap', 'gm-controls', 'comment-box']) document.getElementById(id).style.display = 'none';
+  for (const id of ['welcome', 'board-wrap', 'gm-controls', 'comment-box', 'f-view']) document.getElementById(id).style.display = 'none';
+  arViewVisible = false;
   box.style.display = 'block';
   box.scrollTop = 0;
   arInfoVisible = true;
@@ -381,7 +460,8 @@ async function arOpenGame(g, row) {
     document.querySelectorAll('.g-row.sel').forEach(r => r.classList.remove('sel'));
     if (row) row.classList.add('sel');
     document.getElementById('t-info').style.display = 'none';
-    arInfoVisible = false;
+    document.getElementById('f-view').style.display = 'none';
+    arInfoVisible = false; arViewVisible = false;
     await gmOpenGame({ name: `${g.black || '?'} – ${g.white || '?'}`, sgf: data.sgf });
     document.getElementById('gm-controls').style.display = 'flex';   // en tsumevault.html lo hace switchTab('games')
     document.getElementById('comment-box').style.display = 'block';
@@ -462,6 +542,327 @@ async function arLoadTree() {
   }
 }
 
+// ── seguimiento: pestaña de la izquierda y vistas del centro ──
+function arApplyTab() {
+  const follow = arState.tab === 'follow';
+  for (const b of document.querySelectorAll('#tabs .tab')) b.classList.toggle('active', b.dataset.tab === arState.tab);
+  for (const id of ['tree-box', 'filters', 'crumb', 'list']) document.getElementById(id).style.display = follow ? 'none' : '';
+  document.getElementById('follow').style.display = follow ? 'flex' : 'none';
+  if (follow && !arFollow) arLoadFollow();
+}
+
+async function arLoadFollow() {
+  const box = document.getElementById('follow');
+  box.innerHTML = '';
+  box.appendChild(arEl('div', 'msg', 'Loading…'));
+  try {
+    const { data, offline } = await arFetchJson('/archive/follow');
+    arFollow = data;
+    arRenderFollow(offline);
+  } catch (err) {
+    box.innerHTML = '';
+    box.appendChild(arEl('div', 'msg', err.code === 401 ? 'Server token missing: set it in TsumeVault ⚙' : 'Not available offline (open it once with connection)'));
+  }
+}
+
+function arRenderFollow(offline) {
+  const box = document.getElementById('follow');
+  const prev = box.querySelector('.fw-body');
+  const keep = prev ? prev.scrollTop : 0;
+  box.innerHTML = '';
+  const head = arEl('div', 'fw-head');
+  const n = (arFollow.tournaments || []).length;
+  head.appendChild(arEl('span', '', `${n} followed`));
+  const audit = arEl('button', 'hdr-btn', 'Audit');
+  audit.title = 'Consistency checks: champions, results, duplicates, missing SGF';
+  audit.onclick = () => arOpenView({ k: 'audit' }, true);
+  const again = arEl('button', 'hdr-btn', '↻');
+  again.title = 'Reload';
+  again.onclick = () => { arFollow = null; arLoadFollow(); };
+  head.appendChild(arEl('span', 'grow'));
+  head.appendChild(audit); head.appendChild(again);
+  box.appendChild(head);
+  const body = arEl('div', 'fw-body');
+  box.appendChild(body);
+  if (offline) body.appendChild(arEl('div', 'msg', 'Offline: saved copy'));
+  if (!arFollow.ready) { body.appendChild(arEl('div', 'msg', 'The catalogue on the server is old: run kifu_build and _subir_archivo')); return; }
+  for (const [, label, list] of arGroupByCountry(arFollow.tournaments)) {
+    body.appendChild(arEl('div', 'tr-country', label));
+    for (const r of list) {
+      const f = arFollowRow(r);
+      const row = arEl('div', 'fw-row' + (arState.fv && arState.fv.k === 'edition' && r.current && arState.fv.id === r.current.id ? ' sel' : ''));
+      const l1 = arEl('div', 'l1');
+      l1.appendChild(arEl('span', 'dot ' + (f.live ? 'live' : 'done'), '●'));
+      l1.appendChild(arEl('span', 'nm', f.title));
+      l1.appendChild(arEl('span', 'ct', f.last));
+      row.appendChild(l1);
+      row.appendChild(arEl('div', 'l2', f.sub));
+      row.appendChild(arEl('div', 'l3', f.champ));
+      row.title = (f.live ? 'In progress' : 'Finished') + (f.last ? ' · last game ' + f.last : '');
+      if (r.current) row.onclick = () => arOpenView({ k: 'edition', id: r.current.id }, true);
+      body.appendChild(row);
+    }
+  }
+  requestAnimationFrame(() => { body.scrollTop = keep; });
+  body.appendChild(arEl('div', 'tr-country', `Last ${arFollow.recent_days || 14} days`));
+  const rec = arFollow.recent || [];
+  if (!rec.length) body.appendChild(arEl('div', 'msg', 'No games'));
+  for (const g of rec) {
+    const p = arRowParts(g, { global: true, phaseChosen: true });
+    const row = arEl('div', 'g-row ' + (g.has_sgf ? 'has' : 'no'));
+    row.appendChild(arEl('span', 'd', p.date));
+    row.appendChild(arEl('span', 'p', p.players));
+    row.appendChild(arEl('span', 'r', p.result));
+    row.appendChild(arEl('span', 'x', [g.tournament_name, g.edition, g.ronda || AR_NIVEL[g.nivel] || ''].filter(Boolean).join(' · ')));
+    row.title = p.title;
+    row.style.cursor = 'pointer';
+    row.onclick = () => g.has_sgf ? arOpenGame(g, row) : arOpenView({ k: 'edition', id: g.edition_id }, true);
+    body.appendChild(row);
+  }
+}
+
+// abre una vista de seguimiento en el centro (en móvil, jump=true pasa a esa pantalla)
+async function arOpenView(fv, jump) {
+  fv = arSanitizeView(fv);
+  if (!fv) return;
+  arState.fv = fv; arSaveState();
+  const seq = ++arViewSeq;
+  const box = document.getElementById('f-view');
+  if (typeof gmStopTimer === 'function') gmStopTimer();
+  for (const id of ['welcome', 'board-wrap', 'gm-controls', 'comment-box', 't-info']) document.getElementById(id).style.display = 'none';
+  arInfoVisible = false; arViewVisible = true;
+  box.style.display = 'block';
+  box.innerHTML = '';
+  box.appendChild(arEl('div', 'msg', 'Loading…'));
+  if (jump) switchToBoard();
+  if (arFollow) arRenderFollow();
+  try {
+    if (fv.k === 'audit') { await arRenderAudit(box, seq); return; }
+    const path = fv.k === 'edition' ? '/archive/edition?id=' + fv.id : '/archive/champions?tournament=' + encodeURIComponent(fv.t);
+    const { data } = await arFetchJson(path);
+    if (seq !== arViewSeq) return;
+    box.innerHTML = '';
+    arViewTop(box);
+    if (data.ready === false) { box.appendChild(arEl('div', 'msg', 'The catalogue on the server is old: run kifu_build and _subir_archivo')); return; }
+    if (data.error) { box.appendChild(arEl('div', 'msg', 'Not found')); return; }
+    if (fv.k === 'edition') arRenderEdition(box, data); else arRenderChampions(box, data);
+    box.scrollTop = 0;
+  } catch (err) {
+    if (seq !== arViewSeq) return;
+    box.innerHTML = '';
+    arViewTop(box);
+    box.appendChild(arEl('div', 'msg', err.code === 401 ? 'Server token missing: set it in TsumeVault ⚙' : 'Not available offline (open it once with connection)'));
+  }
+}
+
+function arViewTop(box) {
+  if (!gmActive) return;
+  const back = arEl('button', 'ctrl-btn back', '← Back to the game');
+  back.onclick = () => arHideView();
+  box.appendChild(back);
+}
+
+function arHideView() {
+  document.getElementById('f-view').style.display = 'none';
+  const was = arViewVisible;
+  arViewVisible = false;
+  if (gmActive) {
+    if (was) {
+      document.getElementById('gm-controls').style.display = 'flex';
+      document.getElementById('comment-box').style.display = 'block';
+      initBoard(boardSize); gmRenderCurrentNode();
+    }
+  } else document.getElementById('welcome').style.display = '';
+}
+
+function arGameCell(g, text, cls) {
+  const c = arEl('span', 'gl ' + (g.has_sgf ? 'has' : 'no') + (cls ? ' ' + cls : ''), text);
+  c.title = `${g.date || ''} · ${g.black || '?'} (B) – ${g.white || '?'} (W) · ${g.result || 'no result'}${g.has_sgf ? '' : ' · not downloaded yet'}`;
+  if (g.has_sgf) c.onclick = (ev) => { ev.stopPropagation(); arOpenGame(g, null); };
+  return c;
+}
+
+function arRenderEdition(box, d) {
+  const t = d.tournament, e = d.edition;
+  const h = arEl('div', 'fv-h');
+  const older = arEl('button', 'ctrl-btn', '‹');
+  older.title = 'Previous edition'; older.disabled = !d.older;
+  older.onclick = () => arOpenView({ k: 'edition', id: d.older }, false);
+  const newer = arEl('button', 'ctrl-btn', '›');
+  newer.title = 'Next edition'; newer.disabled = !d.newer;
+  newer.onclick = () => arOpenView({ k: 'edition', id: d.newer }, false);
+  h.appendChild(older);
+  h.appendChild(arEl('h2', '', `${t.name} · ${e.label}`));
+  h.appendChild(newer);
+  box.appendChild(h);
+  if (t.local && t.local !== t.name) box.appendChild(arEl('div', 'loc', t.local));
+  const dates = [e.from, e.to].filter(Boolean);
+  box.appendChild(arEl('div', 'facts', [e.open ? '● In progress' : 'Finished', `${e.games} games · ${e.sgf} with SGF`,
+    dates.length === 2 && dates[0] !== dates[1] ? `${dates[0]} – ${dates[1]}` : (dates[0] || '')].filter(Boolean).join(' · ')));
+  const champ = arChampText(d.champion, t.team, null);
+  if (champ) box.appendChild(arEl('div', 'facts champ', (d.champion && !d.champion.open && d.champion.id != null ? '🏆 ' : '') + champ));
+  const links = arEl('div', 'fv-links');
+  const ch = arEl('span', 'lnk', 'Champions');
+  ch.onclick = () => arOpenView({ k: 'champions', t: t.slug }, false);
+  const ls = arEl('span', 'lnk', 'Game list');
+  ls.title = 'Show these games in the Archive tab';
+  ls.onclick = () => { arState.tab = 'archive'; arOpen[t.slug] = true; arApplyTab(); arSelect({ t: t.slug, e: e.id, s: null, ph: null }); };
+  links.appendChild(ch); links.appendChild(ls);
+  box.appendChild(links);
+  if (!d.blocks.length) box.appendChild(arEl('div', 'msg', 'No games'));
+  for (const b of d.blocks) {
+    const sec = arEl('div', 'fv-block');
+    const title = [b.section || '', b.phase || '', b.group || ''].filter(Boolean).join(' · ');
+    const hh = arEl('div', 'fv-bh');
+    hh.appendChild(arEl('span', '', title));
+    if (b.nivel) hh.appendChild(arEl('span', 'tag n-' + b.nivel.replace(' ', '-'), AR_NIVEL[b.nivel] || b.nivel));
+    sec.appendChild(hh);
+    const games = b.rounds.flatMap(([, gs]) => gs);
+    if (b.tipo === 'titulo') arRenderSeries(sec, games);
+    else if (b.tipo === 'liga') arRenderLeague(sec, games);
+    else arRenderRounds(sec, b.rounds);
+    box.appendChild(sec);
+  }
+}
+
+function arRenderSeries(sec, games) {
+  const sc = arSeries(games);
+  if (sc.length >= 2) sec.appendChild(arEl('div', 'fv-score', `${sc[0].name} ${sc[0].n} – ${sc[1].n} ${sc[1].name}`));
+  const tb = arEl('div', 'fv-list');
+  games.forEach((g, i) => {
+    const row = arEl('div', 'fv-g');
+    row.appendChild(arEl('span', 'd', g.date || '—'));
+    row.appendChild(arEl('span', 'k', g.ronda || String(i + 1)));
+    const w = arWinnerName(g);
+    row.appendChild(arGameCell(g, w ? `${w} wins` : `${g.black || '?'} – ${g.white || '?'}`, 'w'));
+    row.appendChild(arEl('span', 'r', g.result || ''));
+    tb.appendChild(row);
+  });
+  sec.appendChild(tb);
+}
+
+function arRenderRounds(sec, rounds) {
+  for (const [ronda, gs] of rounds) {
+    if (ronda) sec.appendChild(arEl('div', 'fv-rh', ronda));
+    const tb = arEl('div', 'fv-list');
+    for (const g of gs) {
+      const row = arEl('div', 'fv-g');
+      row.appendChild(arEl('span', 'd', g.date || '—'));
+      const w = arWinnerName(g);
+      const l = w === null ? null : (g.winner_id === g.black_id ? g.white : g.black);
+      row.appendChild(arGameCell(g, w ? `${w} ▸ ${l}` : `${g.black || '?'} – ${g.white || '?'}`, 'p'));
+      row.appendChild(arEl('span', 'r', g.result || ''));
+      tb.appendChild(row);
+    }
+    sec.appendChild(tb);
+  }
+}
+
+function arRenderLeague(sec, games) {
+  const { players, cells } = arCrossTable(games);
+  const wrap = arEl('div', 'fv-scroll');
+  const tbl = arEl('table', 'fv-cross');
+  const head = arEl('tr');
+  head.appendChild(arEl('th', '', ''));
+  head.appendChild(arEl('th', 'nm', ''));
+  players.forEach((_, i) => head.appendChild(arEl('th', '', String(i + 1))));
+  head.appendChild(arEl('th', '', 'W–L'));
+  tbl.appendChild(head);
+  players.forEach((p, i) => {
+    const tr = arEl('tr');
+    tr.appendChild(arEl('td', 'num', String(i + 1)));
+    const nm = arEl('td', 'nm', arShortName(p.name, 16));
+    nm.title = p.name;
+    tr.appendChild(nm);
+    players.forEach((q, j) => {
+      const td = arEl('td', i === j ? 'self' : '');
+      for (const c of (i === j ? [] : cells[p.id + ',' + q.id] || [])) td.appendChild(arGameCell(c.g, c.mark === 'win' ? '○' : c.mark === 'loss' ? '●' : '·', c.mark));
+      tr.appendChild(td);
+    });
+    tr.appendChild(arEl('td', 'wl', `${p.w}–${p.l}`));
+    tbl.appendChild(tr);
+  });
+  wrap.appendChild(tbl);
+  sec.appendChild(wrap);
+  sec.appendChild(arEl('div', 'fv-note', '○ win · ● loss (for the player in the row). Tap a mark to open the game.'));
+}
+
+function arRenderChampions(box, d) {
+  box.appendChild(arEl('h2', '', `${d.tournament.name} · champions`));
+  if (d.tournament.team) { box.appendChild(arEl('div', 'msg', 'Team league: no individual champion')); return; }
+  if (d.titles.length) {
+    const t = arEl('div', 'fv-titles');
+    for (const x of d.titles.slice(0, 12)) t.appendChild(arEl('span', 'chip', `${x.name} ×${x.n}`));
+    box.appendChild(t);
+  }
+  const tb = arEl('div', 'fv-list');
+  for (const r of d.editions) {
+    const row = arEl('div', 'fv-g lnk-row');
+    row.appendChild(arEl('span', 'k', r.edition));
+    row.appendChild(arEl('span', 'd', (r.to || r.from || '').slice(0, 4)));
+    const c = r.champion;
+    const txt = r.open ? ('● ' + (arChampText(c, false, null) || 'in progress')) : (c && c.id != null ? c.name : '—');
+    const nm = arEl('span', 'p' + (c && c.source === 'ultima' ? ' guess' : ''), txt);
+    if (c && c.source === 'ultima') nm.title = 'Guessed from the last game (no title match or final in our data)';
+    row.appendChild(nm);
+    row.appendChild(arEl('span', 'r', c && !r.open ? [c.score, { titulo: 'title', final: 'final', ultima: '?' }[c.source] || ''].filter(Boolean).join(' ') : ''));
+    row.onclick = () => arOpenView({ k: 'edition', id: r.edition_id }, false);
+    tb.appendChild(row);
+  }
+  box.appendChild(tb);
+}
+
+// auditoría: misma presentación que la de la base de la app (tsumevault.html, F11)
+const AR_SEV_COLOR = { ERROR: '#e5484d', WARNING: '#c9a86a', INFO: '#6a9fc9', PASS: '#4a915f', SKIP: '#777' };
+async function arRenderAudit(box, seq) {
+  const r = await syncFetch('/archive/audit?summary=1');
+  if (r.status === 401) throw Object.assign(new Error('token'), { code: 401 });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const rep = await r.json();
+  if (seq !== arViewSeq) return;
+  box.innerHTML = '';
+  arViewTop(box);
+  box.appendChild(arEl('h2', '', 'Archive audit'));
+  const s = rep.summary || {};
+  box.appendChild(arEl('div', 'facts', `${rep.ok ? 'OK · ' : ''}${s.errors | 0} err · ${s.warnings | 0} warn · ${s.info | 0} info · ${s.pass | 0} pass · ${Math.round(rep.elapsed_ms || 0)} ms`));
+  const checks = rep.checks || [];
+  const bad = checks.filter(c => c.severity !== 'PASS');
+  for (const c of bad) {
+    const row = arEl('div', 'au-row');
+    const sev = arEl('span', 'sev', c.severity);
+    sev.style.color = AR_SEV_COLOR[c.severity] || 'var(--dim)';
+    row.appendChild(sev);
+    row.appendChild(arEl('span', 'id', String(c.id)));
+    row.appendChild(arEl('span', 'tt', `${c.title} (${c.count})`));
+    const det = arEl('div', 'det');
+    det.style.display = 'none';
+    det.onclick = (ev) => ev.stopPropagation();
+    row.appendChild(det);
+    row.onclick = () => arAuditDetail(c, det);
+    box.appendChild(row);
+  }
+  box.appendChild(arEl('div', 'fv-note', bad.length ? `+ ${checks.length - bad.length} checks in PASS` : `✔ All ${checks.length} checks PASS`));
+}
+
+async function arAuditDetail(c, det) {
+  if (det.style.display !== 'none') { det.style.display = 'none'; return; }
+  det.style.display = 'block';
+  if (det.dataset.loaded) return;
+  det.textContent = 'Loading…';
+  try {
+    const r = await syncFetch('/archive/audit?check=' + encodeURIComponent(c.id));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const full = ((await r.json()).checks || [])[0];
+    det.textContent = '';
+    if (full && full.note) det.appendChild(arEl('div', 'fv-note', full.note));
+    const pre = arEl('pre', '');
+    const ex = (full && full.examples) || [];
+    pre.textContent = ex.length ? JSON.stringify(ex, null, 1) + (full.count > ex.length ? `\n… (${full.count} in total, showing ${ex.length})` : '') : '(no examples)';
+    det.appendChild(pre);
+    det.dataset.loaded = '1';
+  } catch (e) { det.textContent = 'KO: ' + e.message; }
+}
+
 function arInit() {
   bsApply('archive');   // estilo del tablero del archivo (⚙ de la app, «Apply to: Archive»); js/board_style.js
   arLoadState();
@@ -470,6 +871,9 @@ function arInit() {
   arRenderP2 = arPlayerInput('f-p2', 'f-p2-box', 'p2');
   arSyncFilters();
   document.getElementById('tree-filter').addEventListener('input', arRenderTree);
+  document.getElementById('tree-fol').checked = arState.fol;
+  document.getElementById('tree-fol').addEventListener('change', (e) => { arState.fol = e.target.checked; arSaveState(); arRenderTree(); });
+  for (const b of document.querySelectorAll('#tabs .tab')) b.onclick = () => { arState.tab = b.dataset.tab; arSaveState(); arApplyTab(); };
   document.getElementById('f-color').addEventListener('change', (e) => { arState.color = e.target.value; arSaveState(); arReloadList(); });
   for (const id of ['f-y1', 'f-y2']) {
     document.getElementById(id).addEventListener('change', (e) => {
@@ -487,7 +891,12 @@ function arInit() {
     clearTimeout(rt);
     rt = setTimeout(() => { if (gmActive && wgoBoard && !arInfoVisible) { initBoard(boardSize); gmRenderCurrentNode(); } }, 200);
   });
-  arLoadTree().then(() => { arReloadList(); arShowInfo(false); });
+  arApplyTab();
+  arLoadTree().then(() => {
+    arReloadList();
+    // la vista de seguimiento que se dejó abierta vuelve (en móvil, sin saltar de pantalla); si no, la ficha del torneo
+    if (arState.tab === 'follow' && arState.fv) arOpenView(arState.fv, false); else arShowInfo(false);
+  });
   // sin conexión: el service worker de TsumeVault (ámbito /tsumevault/) ya sirve esta página; solo se registra
   // aquí si aún no hay ninguno, con la misma URL que usa tsumevault.html, para no pelearse con el suyo
   if ('serviceWorker' in navigator) {

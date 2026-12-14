@@ -15,7 +15,7 @@ const S = (o) => R(`Object.assign(arEmptyState(), ${JSON.stringify(o)})`);
 // ── estado guardado ──
 check('estado roto o de otra versión → vacío', eq(R('arSanitizeState("x")'), R('arEmptyState()')) && eq(R('arSanitizeState(null)'), R('arEmptyState()')));
 const dirty = R(`arSanitizeState({ t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, p2: { id: 'x' }, color: 'rojo', y1: '20x', y2: '2026', sgf: 'si', extra: 1 })`);
-check('estado: se queda solo lo válido', eq(dirty, { t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, color: 'any', p2: null, y1: '', y2: '2026', sgf: false }), JSON.stringify(dirty));
+check('estado: se queda solo lo válido', eq(dirty, { t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, color: 'any', p2: null, y1: '', y2: '2026', sgf: false, tab: 'archive', fol: false, fv: null }), JSON.stringify(dirty));
 check('estado: sin jugador 1 no hay jugador 2 ni color', eq(R(`arSanitizeState({ p2: { id: 2, name: 'B' }, color: 'b' })`), R('arEmptyState()')));
 check('estado: fase sin sección se descarta', R(`arSanitizeState({ e: 3, ph: '' }).ph`) === null);
 
@@ -86,6 +86,25 @@ const bare = R(`arTournamentCard(TREE, ${JSON.stringify(S({ t: 'samsung-cup' }))
 check('ficha: sin historia ni años; miles con separador', eq(bare.facts, ['2,407 games · 0 with SGF', '0 editions']) && eq(bare.history, []) && bare.local === '삼성화재배', JSON.stringify(bare));
 check('ficha: sin torneo (o que ya no existe) no hay ficha', R('arTournamentCard(TREE, arEmptyState())') === null && R(`arTournamentCard(TREE, ${JSON.stringify(S({ t: 'nada' }))})`) === null);
 check('ficha: nombre local igual al nombre no se repite', R(`arTournamentCard({ tournaments: [{ slug: 'x', name: 'X', local: 'X', games: 1, sgf: 0, editions: [] }] }, ${JSON.stringify(S({ t: 'x' }))}).local`) === '');
+
+// ── seguimiento ──
+check('estado: pestaña, solo seguidos y vista abierta se guardan', eq(R(`(() => { const s = arSanitizeState({ tab: 'follow', fol: true, fv: { k: 'edition', id: 7 } }); return [s.tab, s.fol, s.fv]; })()`), ['follow', true, { k: 'edition', id: 7 }]));
+check('estado: vista rota → null; pestaña desconocida → archive', R(`arSanitizeState({ tab: 'x', fv: { k: 'edition', id: 'a' } }).fv`) === null && R(`arSanitizeState({ tab: 'x' }).tab`) === 'archive'
+      && eq(R(`arSanitizeView({ k: 'champions', t: 'meijin', x: 1 })`), { k: 'champions', t: 'meijin' }) && eq(R(`arSanitizeView({ k: 'audit' })`), { k: 'audit' }));
+check('campeón: terminado', R(`arChampText({ id: 1, name: 'Ichiriki', score: '4–1', source: 'titulo', open: false })`) === 'Ichiriki · 4–1 title match');
+check('campeón: en juego con líder', R(`arChampText({ open: true, leader: { name: 'Shibano' }, score: '2–1' })`) === 'Leader: Shibano 2–1');
+check('campeón: serie empatada sin campeón', R(`arChampText({ open: false, score: '2–2', source: 'titulo' })`) === 'No champion yet (2–2)');
+check('campeón: por equipos', R(`arChampText(null, true, 'Team Wonik')`) === 'Team league · Team Wonik' && R(`arChampText(null, false)`) === '');
+const fr = R(`arFollowRow({ name: 'Tengen', team: false, current: { label: '53rd', sgf: 3, games: 40, open: true, last: '2026-12-08' },
+  also: { label: '52nd', score: '2–2', leader: null }, champion: { name: 'Ichiriki', edition: '51st' } })`);
+check('panel: fila con la en curso, la del título en juego y el campeón vigente', fr.sub === '53rd · 3/40 SGF · 52nd: title 2–2' && fr.champ === '🏆 Ichiriki (51st)' && fr.live === true, JSON.stringify(fr));
+check('panel: liga por equipos', R(`arFollowRow({ name: 'KBL', team: true, team_champion: 'Team Wonik', current: null }).champ`) === 'Team league · Team Wonik');
+const G = (b, w, win) => ({ black_id: b, black: 'P' + b, white_id: w, white: 'P' + w, winner_id: win });
+const ct = R(`arCrossTable(${JSON.stringify([G(1, 2, 1), G(3, 1, 1), G(2, 3, 2), G(2, 3, null)])})`);
+check('liga: orden por victorias', eq(ct.players.map(p => [p.id, p.w, p.l]), [[1, 2, 0], [2, 1, 1], [3, 0, 2]]), JSON.stringify(ct.players));
+check('liga: celdas desde cada lado (y sin resultado)', ct.cells['1,2'][0].mark === 'win' && ct.cells['2,1'][0].mark === 'loss' && ct.cells['2,3'].map(c => c.mark).join() === 'win,none');
+check('serie: marcador', eq(R(`arSeries(${JSON.stringify([G(1, 2, 1), G(2, 1, 1), G(1, 2, 2)])})`).map(x => [x.id, x.n]), [[1, 2], [2, 1]]));
+check('nombre corto', R(`arShortName('Shibano Toramaru', 10)`) === 'Shibano T…' && R(`arShortName('Iyama', 10)`) === 'Iyama');
 
 console.log(`\n${N - FAILS}/${N} PASS`);
 process.exit(FAILS ? 1 : 0);

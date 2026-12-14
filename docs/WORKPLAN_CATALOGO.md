@@ -266,13 +266,43 @@ Tests: `tests/test_catalogo.py` (15).
 kifubara.txt). `kifubara_bajar` ordena lo pendiente: torneos seguidos con nivel importante primero, luego seguidos
 preliminares, luego el resto; dentro, lo más reciente primero. Mismo tope (100/día) y mismas pausas.
 
-## Vistas de seguimiento (idea, fase posterior)
+## Vistas de seguimiento (14-dic, hecho; rama `seguimiento`)
 
-A Victor le gusta cómo presenta los datos Go to Everyone: por torneo, la edición en curso y el campeón vigente
-(«Holding: 51, Winner: Shibano Toramaru»); por edición, cada fase con sus cuadros (preliminar final como pares,
-preliminares por bloques), resultado, ganador, fecha y enlace al kifu; resultados recientes; balance de los campeones.
-Lo tomamos como modelo de las vistas de seguimiento (§ fases), calculadas con nuestros datos. No usamos Go to Everyone
-como fuente sin permiso del autor.
+Modelo: Go to Everyone (por torneo, edición en curso y campeón vigente; por edición, sus fases). Decisiones de Victor:
+los torneos no seguidos siguen visibles, con ★ en los seguidos y «solo seguidos» guardado entre sesiones; cuadros
+dibujados, para después (pensando en el móvil); campeón **nuestro**, con consultas que detecten incoherencias como la
+auditoría de la base de SM-2.
+
+**Datos (esquema 7, `catalogo.py`).** `ar_tournaments`: `seguido`, `en_curso` (la de GtE o una más nueva con ≥ 5
+partidas: las preliminares de la siguiente empiezan antes de acabar el título), `gte_en_curso`/`gte_cerrada`,
+`gte_campeon(_id)`/`gte_edicion_campeon` (solo para comprobar). `ar_sections.tipo` (titulo, cuadro, liga, equipos,
+eliminatoria, kifubara; las de kifumaster, por votos de sus partidas de GtE). `ar_games.ronda`. Las partidas nuevas
+de GtE van a la sección del archivo donde están las de su misma fase (la serie por el título no se parte). Los
+resultados que faltan (los de «otros» no traen) se completan con GtE y kifubara: el ganador por nombre, el color el
+nuestro (2.302 en la réplica).
+
+**Campeón** (`server/archive_follow.py`): serie por el título (quien gana más); si no, la final (ronda «Final…»); si
+no, la última partida principal (≥ 3 partidas; la auditoría lo marca). Edición en juego: sin campeón, «va delante».
+Ligas por equipos (GtE da un equipo, secciones de equipos, o «League» sin título): sin campeón individual.
+
+**API** (solo lectura, token): `/archive/follow` (panel + últimos 14 días), `/archive/edition?id=` (bloques por
+sección y fase: serie, liga —cada grupo de 4-20 jugadores bastante lleno es una tabla cruzada—, rondas),
+`/archive/champions?tournament=` y `/archive/audit` (misma forma que `/db/audit`; en caché mientras no cambien
+archive.db ni los SGF). `/archive/tree` lleva `seguido`.
+
+**Auditoría:** A1-A3 (integridad, claves, esquema), P1 negras = blancas, P2 misma pareja el mismo día, P3 seguido sin
+ganador, P4 fecha futura, P5 sin sección o ruta, P6 sin nivel, F1 SGF sin partida, S1 seguido sin en curso, S2 sin
+partidas en un año, S3 lo que falta por bajar de la en curso, S4 edición más nueva que la en curso (partida mal
+puesta), C1 campeón ≠ GtE, C2 GtE lo sabe y nosotros no, C3 serie empatada, C4 serie con más de dos jugadores, C5
+reciente sin campeón, C6 campeón por la última partida, C7 antiguas sin campeón, C8 campeón con una sola victoria.
+Réplica: C1 = 0; P1 9, P2 93, S4 6 (Kisei 66th, Judan 70th… una partida cada una), C3 6, C4 5, C8 26.
+
+**Página** (`archive.html`, `js/archive.js`): pestañas Archive / Following. Following: torneos por país (● en juego,
+edición en curso y SGF, campeón vigente; la del título si sigue en juego mientras empieza la siguiente), últimos 14
+días, botón Audit. Vista de edición en el centro (‹ ›, Champions, Game list), serie con marcador, liga con tabla
+cruzada (○ ●, se abre la partida al tocar), rondas «ganador ▸ perdedor». Móvil: misma pantalla única que el resto
+del archivo (← vuelve), tablas con desplazamiento horizontal. Pestaña, ★ y vista abierta se guardan.
+Tests: `test_archive_follow.py` (31), `test_archive_page.js` (46), `test_archive_server.py`, `test_catalogo.py` (20).
 
 ## 9. Decisiones que necesitaba (ya contestadas arriba)
 

@@ -16,6 +16,7 @@ auditoría, para detectar diferencias.
 """
 import collections
 import datetime
+import os
 import re
 import time
 
@@ -216,8 +217,48 @@ def _layout(games):
     out = []
     for b in blocks.values():
         b["rounds"] = [[k, v] for k, v in b["rounds"].items()]
-        out.append(b)
+        out.extend(_split_league(b) if b["tipo"] == "liga" else [b])
     out.sort(key=lambda b: (nivel_ord.get(b["nivel"], 9), ))   # sort estable: dentro de cada nivel, el orden de las secciones
+    return out
+
+
+def _split_league(b):
+    """Una sección de liga de kifumaster puede traer varias ligas a la vez (Kisei: S, A, B-1, B-2, C) y alguna
+    eliminatoria: cada grupo de jugadores que juegan entre sí es una liga si está bastante lleno (al menos la mitad de
+    los cruces posibles, de 4 a 20 jugadores); si no, se pinta por rondas."""
+    games = [g for _, gs in b["rounds"] for g in gs]
+    parent = {}
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for g in games:
+        parent[find(g["black_id"])] = find(g["white_id"])
+    comps = collections.OrderedDict()
+    for g in sorted(games, key=lambda g: g["date"] or ""):
+        comps.setdefault(find(g["black_id"]), []).append(g)
+    out, rest = [], []
+    for gs in comps.values():
+        players = {p for g in gs for p in (g["black_id"], g["white_id"])}
+        pairs = {frozenset((g["black_id"], g["white_id"])) for g in gs}
+        n = len(players)
+        if 4 <= n <= 20 and len(pairs) >= 0.5 * n * (n - 1) / 2:
+            wins = collections.Counter(g["winner_id"] for g in gs if g["winner_id"] is not None)
+            names = {}
+            for g in gs:
+                names[g["black_id"]], names[g["white_id"]] = g["black"], g["white"]
+            top = [names[p] for p, _ in wins.most_common(2)]
+            out.append(dict(b, rounds=[["", gs]], group=f"{n} players" + (f" · {', '.join(top)}" if top else "")))
+        else:
+            rest.extend(gs)
+    if len(out) == 1 and not rest:
+        out[0].pop("group")
+    if rest:
+        rounds = collections.OrderedDict()
+        for g in rest:
+            rounds.setdefault(g["ronda"] or "", []).append(g)
+        out.append(dict(b, tipo="cuadro", rounds=[[k, v] for k, v in rounds.items()]))
     return out
 
 
@@ -364,7 +405,7 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
 
     # ── [SEGUIMIENTO] y [CAMPEONES] ──
     nofix, stale, sinsgf, newer = [], [], [], []
-    diff, nogte, tied, many, missing_recent, missing_old, guessed = [], [], [], [], [], [], []
+    diff, nogte, tied, many, missing_recent, missing_old, guessed, short = [], [], [], [], [], [], [], []
     t0 = time.perf_counter()
     for t in _tournaments(con):
         eds = _editions(con, t["slug"])
@@ -388,6 +429,8 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
                 n = sum(1 for g in games if g["id"] not in have)
                 if n:
                     sinsgf.append({"torneo": t["slug"], "edicion": lab, "sin_sgf": n, "partidas": len(games)})
+            if ch and not op and ch.get("id") is not None and ch["source"] in ("titulo", "final") and ch["score"].startswith("1–"):
+                short.append({"torneo": t["slug"], "edicion": lab, "campeon": ch["name"], "marcador": ch["score"], "fuente": ch["source"]})
             if ch and ch.get("players", 0) > 2 and ch["source"] == "titulo":
                 many.append({"torneo": t["slug"], "edicion": lab, "jugadores": ch["players"], "marcador": ch["score"]})
             if op or team:
@@ -418,17 +461,31 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
     add("C6", "CAMPEONES", "campeón deducido por la última partida (sin título ni final)", guessed, "INFO",
         "comprobar a mano: la última partida principal no siempre es la final", t0)
     add("C7", "CAMPEONES", "ediciones antiguas sin campeón", missing_old, "INFO", "suele ser que faltan las partidas de la final", t0)
+    add("C8", "CAMPEONES", "campeón con una sola victoria en la serie o la final", short, "INFO",
+        "si el formato es a más partidas, faltan las otras: el campeón puede estar mal", t0)
     checks.append({"id": "T", "section": "_", "title": "_", "severity": "_", "elapsed_ms": round((time.perf_counter() - t_all) * 1000.0, 1)})
     return checks
 
 
+_AUDIT_CACHE = {"key": None, "checks": None}
+
+
 def handle_audit(qs):
+    """La auditoría entera tarda unos segundos con el archivo completo: se guarda mientras no cambien archive.db
+    ni los SGF del servidor (ver el detalle de un check no la repite)."""
     verbose = aa._one(qs, "verbose") == "1"
+    skip = aa._one(qs, "skip_integrity") == "1"
     con = aa._connect()
     try:
-        checks = run_audit(con, limit=None if verbose else 20, skip_integrity=aa._one(qs, "skip_integrity") == "1")
+        key = (os.stat(aa.db_path()).st_mtime_ns, len(aa.sgf_ids()), skip, _today().isoformat())
+        if _AUDIT_CACHE["key"] == key:
+            checks = _AUDIT_CACHE["checks"]
+        else:
+            checks = run_audit(con, limit=None, skip_integrity=skip)
+            _AUDIT_CACHE.update(key=key, checks=checks)
     finally:
         con.close()
+    checks = [dict(c, examples=c["examples"] if verbose else c["examples"][:20]) if "examples" in c else dict(c) for c in checks]
     total = checks.pop()["elapsed_ms"] if checks and checks[-1]["id"] == "T" else 0
     n = collections.Counter(c["severity"] for c in checks)
     rep = {"checks": checks, "elapsed_ms": total, "ok": n["ERROR"] == 0,

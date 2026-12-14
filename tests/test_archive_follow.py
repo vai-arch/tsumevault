@@ -100,11 +100,19 @@ check("SGF contados desde el disco", af.handle_edition({"id": [str(e51)]})["edit
 
 # ── edición ──
 ed = af.handle_edition({"id": [str(e51)]})
-check("edición: bloques por sección, el título primero", [b["tipo"] for b in ed["blocks"]] == ["titulo", "liga"], [(b["section"], b["tipo"]) for b in ed["blocks"]])
+check("edición: bloques por sección, el título primero (una liga de una sola partida se pinta por rondas)", [b["tipo"] for b in ed["blocks"]] == ["titulo", "cuadro"], [(b["section"], b["tipo"]) for b in ed["blocks"]])
 check("edición: rondas y partidas con ganador y SGF", ed["blocks"][0]["rounds"][0][0] == "1" and ed["blocks"][0]["rounds"][0][1][0]["winner_id"] == P["Ichiriki"]
       and ed["blocks"][0]["rounds"][0][1][0]["has_sgf"] is True)
 check("edición: más nueva y más vieja", ed["newer"] == e52 and ed["older"] is None and ed["champion"]["name"] == "Ichiriki")
-check("sin título: tipo por el nombre (League → liga)", af._layout([dict(tipo=None, section="X League", nivel="principal", section_id=1, phase="", ronda="")])[0]["tipo"] == "liga")
+L = lambda b, w, win: dict(tipo="liga", section="League", nivel="principal", section_id=1, phase="", ronda="", date="2020", black_id=b, white_id=w,
+                           black=f"P{b}", white=f"P{w}", winner_id=win)
+two = [L(1, 2, 1), L(1, 3, 3), L(1, 9, 1), L(2, 3, 2), L(4, 5, 4), L(4, 6, 6), L(5, 6, 5), L(4, 10, 4), L(7, 8, 7)]
+lay = af._layout(two)
+check("liga mezclada: dos ligas de 3 llenas y lo suelto por rondas", [(b["tipo"], len(b["rounds"][0][1])) for b in lay] == [("liga", 4), ("liga", 4), ("cuadro", 1)]
+      and lay[0]["group"].startswith("4 players"), [(b["tipo"], b.get("group")) for b in lay])
+check("una sola liga: sin etiqueta de grupo", "group" not in af._layout(two[:4])[0])
+check("3 jugadores con 2 partidas (un cuadro): por rondas", af._layout(two[:2])[0]["tipo"] == "cuadro")
+check("sin tipo: por el nombre de la sección (League → liga)", af._layout([dict(g, tipo=None, section="X League") for g in two[:4]])[0]["tipo"] == "liga")
 check("edición que no existe → 404", af.handle_edition({"id": ["99999"]})[1] == 404)
 ch = af.handle_champions({"tournament": ["meijin"]})
 check("campeones: por edición y títulos por jugador", [r["edition"] for r in ch["editions"]] == ["54th", "53rd", "52nd", "51st"]

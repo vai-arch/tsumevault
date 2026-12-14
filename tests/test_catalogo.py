@@ -97,7 +97,8 @@ check("la que ya estaba: se anota nivel principal, kifu de GtE, fuente kifumaste
 kid = UU.replace("-", "")
 check("la que tiene kifubara: id = uuid sin guiones, fuente kifubara, con su SGF ya en su sitio",
       kid in games and games[kid][3:5] == ("kifubara", UU) and games[kid][10] == 1 and games[kid][11] == f"honinbo/81/{kid}.sgf", games.get(kid))
-check("…y en su sección por fase de GtE, con fecha del año de la edición", games[kid][0] == "Tournament table" and games[kid][6] == "2026-03-01")
+check("…en la sección del archivo donde está otra de su misma fase de GtE (no se parte el cuadro), con fecha del año de la edición",
+      games[kid][0] == "81st Honinbo" and games[kid][1] == "" and games[kid][6] == "2026-03-01", games[kid])
 gte = [v for v in games.values() if v[3] == "gte"]
 check("4 partidas solo de GtE (título, final, 1.ª ronda, preliminar final)", len(gte) == 4, gte)
 tit = [v for v in gte if v[2] == "titulo"]
@@ -121,7 +122,7 @@ check("campeón de GtE guardado y resuelto a jugador", q("SELECT gte_campeon, gt
 check("ronda de GtE en las nuevas y en la anotada", q("SELECT ronda FROM ar_games WHERE id=?", kid) == [("Semifinals",)] and q("SELECT ronda FROM ar_games WHERE id=?", "k" * 32) == [("1st round",)],
       q("SELECT id, ronda FROM ar_games"))
 check("tipo de sección: nuevas por GtE (titulo, cuadro), la de kifumaster por votos, kifubara",
-      dict(q("SELECT event_name, tipo FROM ar_sections")) == {"81st Honinbo": "cuadro", "Title match": "titulo", "Tournament table": "cuadro", "Last preliminary": "cuadro",
+      dict(q("SELECT event_name, tipo FROM ar_sections")) == {"81st Honinbo": "cuadro", "Title match": "titulo", "Last preliminary": "cuadro",
                                                              "Women League": None, "kifubara": "kifubara"}, q("SELECT event_name, tipo FROM ar_sections"))
 st2 = catalogo.ampliar(con, DATA, LISTS, avisos.append)
 check("segunda pasada: no añade nada", not any(k.startswith("nuevas_") and v for k, v in st2.items()), dict(st2))

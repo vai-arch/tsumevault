@@ -270,13 +270,13 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
     existing = {r[0] for r in con.execute("SELECT id FROM ar_games")}
     vis_slug = {r[0] for r in con.execute("SELECT slug FROM ar_tournaments WHERE kind <> 'otros'")}
 
-    def add_game(gid, slug, e, sec_name, phase, nv, winner, loser, res, d, fuente, kb_uuid, gte_kifu, rnd, tipo=None):
+    def add_game(gid, slug, e, sec_name, phase, nv, winner, loser, res, d, fuente, kb_uuid, gte_kifu, rnd, tipo=None, sid=None):
         if gid in existing:
             return False
         black, white = (winner, loser) if not res or res.upper().startswith("B") else (loser, winner)
         rel = f"{slug}/{e['slug']}/{gid}.sgf"
         has = os.path.exists(os.path.join(lists_dir, *rel.split("/")))
-        sid = section(e["id"], sec_name, tipo)
+        sid = sid or section(e["id"], sec_name, tipo)
         o = con.execute("SELECT COALESCE(MAX(ord), -1) + 1 FROM ar_games WHERE section_id = ?", (sid,)).fetchone()[0]
         now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         con.execute("""INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, result_text, edition_id, section_id,
@@ -362,17 +362,25 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
             if str(ed) == str(st.get("en_curso", "")):
                 cerrada = 1 if str(st.get("edicion_campeon", "")) == str(ed) else 0
                 con.execute("UPDATE ar_tournaments SET en_curso = ?, gte_en_curso = ?, gte_cerrada = ? WHERE slug = ?", (e["id"], e["id"], cerrada, slug))
+            fase_sec = collections.defaultdict(collections.Counter)   # fase de GtE → (sección, fase) de sus partidas ya en el archivo
             for g, d, ar, kbr in resolved:
                 nv = nivel_gte(g["fase"])
                 if ar:
                     con.execute("UPDATE ar_games SET nivel = ?, gte = COALESCE(gte, ?), kifubara = COALESCE(kifubara, ?), ronda = COALESCE(ronda, ?) WHERE id = ?",
                                 (nv, g["kifu"] or None, kbr["uuid"] if kbr else None, g["ronda"] or None, ar))
                     fill_result(ar, g["ganador"], g["resultado"])
-                    sid = con.execute("SELECT section_id FROM ar_games WHERE id = ?", (ar,)).fetchone()[0]
+                    sid, ph, eid_ = con.execute("SELECT section_id, phase, edition_id FROM ar_games WHERE id = ?", (ar,)).fetchone()
                     if sid is not None:
                         tipo_votes[sid][g["tipo"]] += 1
+                        if eid_ == e["id"]:
+                            fase_sec[g["fase"]][(sid, ph)] += 1
                     stats["anotadas"] += 1
+            # las nuevas van a la sección (y fase) del archivo donde están las de su misma fase de GtE; si no hay, a una
+            # sección nueva con el nombre de la fase de GtE (así la serie por el título no se parte en dos)
+            for g, d, ar, kbr in resolved:
+                if ar:
                     continue
+                nv = nivel_gte(g["fase"])
                 if not g["ganador"] or not g["perdedor"] or not d:
                     stats["gte_incompletas"] += 1
                     continue
@@ -382,8 +390,11 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                     gid = hashlib.md5(f"gte|{torneo}|{ed}|{g['kifu'] or (g['ganador'], g['perdedor'], d, g['fase'])}".encode()).hexdigest()
                     fuente = "gte"
                 phase = g["fase"] if nv == "preliminar" else ("Final Preliminary" if nv == "preliminar final" else "")
+                to = fase_sec[g["fase"]].most_common(1)[0][0] if fase_sec[g["fase"]] else None
+                if to:
+                    phase = to[1] if to[1] is not None else phase
                 add_game(gid, slug, e, g["fase"], phase, nv, g["ganador"], g["perdedor"], g["resultado"], d, fuente,
-                         kbr["uuid"] if kbr else None, g["kifu"] or None, g["ronda"], g["tipo"])
+                         kbr["uuid"] if kbr else None, g["kifu"] or None, g["ronda"], g["tipo"], sid=to[0] if to else None)
         # campeón vigente según GtE (solo para comprobar el nuestro: /archive/audit)
         if st.get("campeon"):
             cid = min(ids(st["campeon"])) if ids(st["campeon"]) else None
