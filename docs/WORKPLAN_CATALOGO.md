@@ -123,7 +123,16 @@ Cada fase va en su rama, con tests como hasta ahora (kifubara falso, catálogo p
   van a la tabla principal, 2.027 a «Preliminary», 859 a Preliminary A/B/C, 315 a la sección del título y 142 a «Final
   Preliminary».
 
-## 9. Decisiones que necesito de ti
+## Decisiones (14-dic)
+
+- Alcance: profesionales, masculinos y femeninos.
+- Kifumaster: **congelado** en la última lectura (26-nov-2026). Lo nuevo, de kifubara.
+- Los torneos «otros» que entren en la tabla **se hacen visibles**.
+- Las partidas sin SGF **se muestran**, para que se vea qué falta.
+- Pendiente: elegir los torneos que se siguen de verdad (ver la conversación sobre Go to Everyone) y separar la
+  completitud de las fases principales de la de las preliminares.
+
+## 9. Decisiones que necesitaba (ya contestadas arriba)
 
 1. ~~**Alcance**~~ → profesionales, masculinos y femeninos (14-dic). Antes: ¿solo profesionales (títulos, ligas, mundiales)? ¿También torneos femeninos (recomendado: hoy casi todo
    el Go femenino está en «otros»)? ¿Juveniles (Future Stars, Wu Qingyuan Cup)? ¿Amateurs (Prime Minister's Cup)?
