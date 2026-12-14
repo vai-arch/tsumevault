@@ -98,7 +98,7 @@ TMP = tempfile.mkdtemp(prefix="kifu_test_")
 DATA = os.path.join(TMP, "data")
 REPO = os.path.join(TMP, "repo")
 ENV = dict(os.environ, KIFU_BASE=BASE, KIFU_DATA=DATA, KIFU_REPO=REPO, KIFU_DELAY="0", KIFU_BACKOFF="0.01,0.01,0.01", PYTHONIOENCODING="utf-8",
-           KIFU_DUPS=os.path.join(TMP, "no-hay-duplicados.txt"))
+           KIFU_DUPS=os.path.join(TMP, "no-hay-duplicados.txt"), KIFU_PROMO=os.path.join(TMP, "no-hay-promocionados.txt"))
 
 
 def crawl(*args):
@@ -281,7 +281,25 @@ try:
           db.execute("SELECT kind FROM ar_tournaments WHERE name='Lanke Cup'").fetchall() == [("otros",)]
           and not os.path.exists(os.path.join(DATA, "lists", "lanke-cup", "2", "games.txt")) and os.path.exists(os.path.join(DATA, "lists", "lanke-cup", "2", E(2) + ".sgf"))
           and db.execute("SELECT has_sgf, visible FROM ar_games WHERE id=?", (E(2),)).fetchall() == [(1, 0)])
-    ENV.pop("KIFU_PROMO")
+    # unir y partir: dos torneos en uno; la Lanke Cup partida por fecha y por número de edición
+    with open(promo, "w", encoding="utf-8") as f:
+        f.write("otros-national-league   ligas   Ligas unidas\notros-pro-ama-league ligas\n"
+                "otros-lanke-cup>=2020-01-01[2-4]   lanke-nueva   Lanke Nueva\notros-lanke-cup>2020 mal\n")
+    rc, out = build()
+    db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    q = lambda s, *a: db.execute(s, a).fetchall()
+    check("unir: un torneo con las ediciones de los dos (2017-2018 y 2016) y el nombre de la primera línea",
+          q("SELECT name, kind, game_count FROM ar_tournaments WHERE slug='ligas'") == [("Ligas unidas", "promocionado", 2)]
+          and q("SELECT slug FROM ar_editions WHERE tournament_slug='ligas' ORDER BY ord") == [("2017-2018",), ("2016",)]
+          and not q("SELECT 1 FROM ar_tournaments WHERE slug IN ('otros-national-league','otros-pro-ama-league')"), str(q("SELECT slug, ord FROM ar_editions WHERE tournament_slug='ligas'")))
+    check("partir: a lanke-nueva van las ediciones 2 y 4 (desde 2020); la 1 y la sin número se quedan en otros",
+          q("SELECT slug FROM ar_editions WHERE tournament_slug='lanke-nueva' ORDER BY ord") == [("4",), ("2",)]
+          and q("SELECT slug FROM ar_editions WHERE tournament_slug='otros-lanke-cup' ORDER BY ord") == [("1",), ("unica",)]
+          and q("SELECT visible FROM ar_games WHERE id=?", E(1)) == [(1,)], str(q("SELECT tournament_slug, slug FROM ar_editions WHERE tournament_slug LIKE '%lanke%'")))
+    blog = os.path.join(DATA, "logs", sorted(f for f in os.listdir(os.path.join(DATA, "logs")) if f.startswith("build_"))[-1])
+    check("partir: una condición mal escrita se avisa", "'otros-lanke-cup>2020' no es" in open(blog, encoding="utf-8").read(), out[-400:])
+    db.close()
+    ENV["KIFU_PROMO"] = os.path.join(TMP, "no-hay-promocionados.txt")
     # paises.txt: excepción, nombre desconocido y país no válido
     paises = os.path.join(TMP, "paises.txt")
     with open(paises, "w", encoding="utf-8") as f:

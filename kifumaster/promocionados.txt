@@ -2,3 +2,24 @@
 # Formato: <torneo-actual> [carpeta-nueva] [nombre para mostrar]
 #   otros-lanke-cup
 #   otros-national-league   korean-national-league   Korean National League
+
+# 14-dic-2026, catálogo v2 (docs/WORKPLAN_CATALOGO.md): los 10 torneos seguidos que estaban en «otros». Varias líneas
+# con la misma carpeta unen los trozos en que kifumaster los reparte; «>=fecha» y «[n-m]» (ediciones) parten un torneo:
+# la Lanke Cup mundial (ediciones 1-4 desde 2022) y la nacional china comparten nombre y números en kifumaster.
+otros-senko-cup                              senko-cup-womens-saikyo   Senko Cup Women's Saikyo
+otros-senko-cup-women-s-strongest            senko-cup-womens-saikyo
+otros-sopalcosanol-top-player                supreme-player            Supreme Player (Sopalcosanol)
+otros-sopalcosanol-top-player-league         supreme-player
+otros-sopalcosanol-top-player-title-match    supreme-player
+otros-women-s-kuksu                          womens-kuksu              Women's Kuksu
+otros-women-s-kiseong                        womens-kisung             Women's Kisung
+otros-chinese-qisheng                        chinese-qisheng           Chinese Qisheng
+otros-chinese-qisheng-title-match            chinese-qisheng
+otros-gba-cup-chinese-weiqi-master           gba-cup                   GBA Cup (Chinese Weiqi Master)
+otros-gba-cup-chinese-weiqi-master-title-match gba-cup
+otros-lanke-cup>=2022-01-01[1-4]             lanke-cup-world           Lanke Cup World Open
+otros-shinhan-bank-cup                       world-go-immortal         World Go Immortal (Shinhan Bank)
+otros-world-go-immortal-championship         world-go-immortal
+otros-wu-qingyuan-cup                        wu-qingyuan-cup           Wu Qingyuan Cup
+otros-senko-cup-world-women                  senko-cup-world-women     Senko Cup World Women's
+otros-senko-cup-world-women-s                senko-cup-world-women

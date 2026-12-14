@@ -223,6 +223,20 @@ como partida nueva con fuente kifubara (el SGF lo baja `kifubara_bajar`); si no 
 SGF con fuente GtE (para verla en el cuadro y bajarla cuando haya permiso). Los dos torneos sin GtE (ligas femeninas
 coreana y china) entran por `kifubara_torneos.txt` con la edición deducida por fechas.
 
+### P0 — Los 10 seguidos que estaban en «otros», visibles y unidos (14-dic, hecho)
+
+`promocionados.txt` admite ahora **varias líneas con la misma carpeta** (une los trozos: ediciones por número, una
+sección por trozo, la del título primero) y **condiciones** `>=AAAA-MM-DD`, `<AAAA-MM-DD` y `[n-m]` (números de edición)
+para partir un torneo. Con eso: Senko Cup Women's Saikyo (2 trozos), Supreme Player (3), Women's Kuksu, Women's Kisung,
+Chinese Qisheng (2), GBA Cup (2), Lanke Cup World Open (`otros-lanke-cup>=2022-01-01[1-4]`: la nacional china comparte
+nombre y números; se queda en «otros»), World Go Immortal (2), Wu Qingyuan Cup y Senko Cup World Women's (2). País en
+`paises.txt`; `gte_torneos.txt` y `kifubara_torneos.txt` apuntan ya a las carpetas nuevas.
+Con el catálogo de Victor (reconstruido aquí con su `raw/`): 10 promocionados, 2.805 partidas visibles más, de las que
+**1.952 se pueden copiar ya de GoGoD** con `kifu_gogod` (del 0 % al ~70 %). Los otros ~48 «promover» de la tabla de
+kifubara (archivo, no seguidos) quedan para después: cada uno necesita revisar sus trozos.
+Tests: `test_kifu.py` (unir, partir por fecha y edición, aviso de condición mal escrita); los tests ya no leen los
+`promocionados.txt`/`duplicados.txt` reales.
+
 ## Vistas de seguimiento (idea, fase posterior)
 
 A Victor le gusta cómo presenta los datos Go to Everyone: por torneo, la edición en curso y el campeón vigente

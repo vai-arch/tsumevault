@@ -136,9 +136,12 @@ def read_duplicates(warn):
 
 
 def read_promotions(warn):
-    """promocionados.txt: "<torneo-otros> [carpeta-nueva] [nombre para mostrar]" por línea; # comenta.
-    Sin carpeta nueva, se le quita el "otros-" del principio."""
-    out = {}
+    """promocionados.txt: "<torneo-otros>[>=AAAA-MM-DD|<AAAA-MM-DD][[n-m]] [carpeta-nueva] [nombre]" por línea;
+    # comenta. Sin carpeta nueva, se le quita el "otros-" del principio. Varias líneas con la misma carpeta nueva
+    unen esos torneos en uno (ediciones por número; una sección por trozo). La condición de fecha y la de ediciones
+    ([n-m], números de edición) parten un torneo: solo esas partidas van a la carpeta nueva; el resto se queda donde
+    estaba. Devuelve una lista de reglas (torneo, operador, fecha, ediciones, carpeta, nombre), en el orden del fichero."""
+    out = []
     if not os.path.exists(PROMO):
         return out
     with open(PROMO, encoding="utf-8-sig") as f:
@@ -147,11 +150,15 @@ def read_promotions(warn):
             if not line:
                 continue
             parts = line.split(None, 2)
-            old = parts[0]
+            m = re.match(r"^([\w-]+?)(?:(>=|<)(\d{4}-\d{2}-\d{2}))?(?:\[(\d+)-(\d+)\])?$", parts[0], re.UNICODE)
+            if not m:
+                warn(f"promocionados.txt línea {n}: {parts[0]!r} no es '<torneo>', '<torneo>>=AAAA-MM-DD' ni '<torneo>[n-m]'; se ignora la línea"); continue
+            old, op, date = m.group(1), m.group(2), m.group(3)
+            eds = (int(m.group(4)), int(m.group(5))) if m.group(4) else None
             new = parts[1] if len(parts) > 1 else (old[6:] if old.startswith("otros-") else old)
             if not re.match(r"^[\w-]+$", new, re.UNICODE):
                 warn(f"promocionados.txt línea {n}: carpeta {new!r} no válida (solo letras, números y -); se ignora la línea"); continue
-            out[old] = (new, parts[2].strip() if len(parts) > 2 else None)
+            out.append((old, op, date, eds, new, parts[2].strip() if len(parts) > 2 else None))
     return out
 
 
@@ -350,37 +357,72 @@ def main():
         fam_slug[fam] = slug
     promo = read_promotions(warn)
     by_slug = {v: f for f, v in fam_slug.items()}
-    final = {}                                     # fam -> (slug, nombre, kind)
-    for fam, slug in fam_slug.items():
-        final[fam] = (slug, fam, "otros")
-    for old, (new, name) in promo.items():
-        fam = by_slug.get(old)
-        if fam is None:
+    rules = {}                                     # slug otros → [(op, fecha, ediciones, carpeta, nombre)]
+    for old, op, date, eds_rng, new, name in promo:
+        if old not in by_slug:
             warn(f"promocionados.txt: {old!r} no es ningún torneo de otros eventos; se ignora"); continue
-        if new != old and new in used:
-            warn(f"promocionados.txt: {old!r} → {new!r} choca con un torneo que ya existe; se promociona sin cambiar el nombre de carpeta")
-            new = old
-        used.discard(old); used.add(new)
-        final[fam] = (new, name or fam, "promocionado")
+        rules.setdefault(old, []).append((op, date, eds_rng, new, name))
+    targets = {}                                   # carpeta → (nombre, kind)
+    for old, rs in rules.items():
+        for k_, (op, date, eds_rng, new, name) in enumerate(list(rs)):
+            if new != old and new in used and new not in targets:
+                warn(f"promocionados.txt: {old!r} → {new!r} choca con un torneo que ya existe; se promociona sin cambiar el nombre de carpeta")
+                rs[k_] = (op, date, eds_rng, old, name)
+                new = old
+            if new not in targets or (name and not targets[new][0]):
+                targets[new] = (name, "promocionado")
+    # cada partida de «otros» va a su torneo: el de su regla (la primera que la cumpla) o el suyo
+    groups = {}                                    # carpeta → {"name", "kind", "eds": {edición: {familia: [ids]}}}
     for fam in sorted(otros):
-        slug, tname, kind = final[fam]
-        eds = otros[fam]
-        dates = [games[x].get("date") for e in eds.values() for x in e if games[x].get("date")]
+        slug0 = fam_slug[fam]
+        for ed, ids in otros[fam].items():
+            for gid in ids:
+                d = games[gid].get("date") or ""
+                tgt = None
+                num = games[gid]["_otros"][2]
+                for op, date, eds_rng, new, name in rules.get(slug0, []):
+                    ok_d = op is None or (d and ((op == ">=" and d >= date) or (op == "<" and d < date)))
+                    ok_e = eds_rng is None or (num is not None and eds_rng[0] <= num <= eds_rng[1])
+                    if ok_d and ok_e:
+                        tgt = new
+                        break
+                if tgt is None:
+                    tgt = slug0
+                    grp = groups.setdefault(tgt, {"name": fam, "kind": "otros", "eds": {}})
+                else:
+                    tname = targets[tgt][0]
+                    grp = groups.setdefault(tgt, {"name": tname or fam, "kind": "promocionado", "eds": {}})
+                grp["eds"].setdefault(ed, {}).setdefault(fam, []).append(gid)
+    for tgt in groups:
+        used.add(tgt)
+    for tslug in sorted(groups):
+        grp = groups[tslug]
+        eds = grp["eds"]
+        all_ids = [x for e in eds.values() for ids in e.values() for x in ids]
+        dates = [games[x].get("date") for x in all_ids if games[x].get("date")]
         years = f"{min(dates)[:4]}-{max(dates)[:4]}" if dates else None
         con.execute("INSERT INTO ar_tournaments (slug, name, years, game_count, kind) VALUES (?,?,?,?,?)",
-                    (slug, tname, years, sum(len(v) for v in eds.values()), kind))
+                    (tslug, grp["name"], years, len(all_ids), grp["kind"]))
+
+        def num(ed):
+            any_id = next(iter(next(iter(eds[ed].values()))))
+            return games[any_id]["_otros"][2]
         # ediciones: la más reciente primero (como kifumaster); la edición sin número, al final
-        order = sorted(eds, key=lambda e: (-games[eds[e][0]]["_otros"][2] if games[eds[e][0]]["_otros"][2] is not None else float("inf"), e))
+        order = sorted(eds, key=lambda e: (-num(e) if num(e) is not None else float("inf"), e))
         for o, ed in enumerate(order):
-            ids = sorted(eds[ed], key=lambda x: (games[x].get("date") or "", x), reverse=True)
-            ds = [games[x].get("date") for x in ids if games[x].get("date")]
+            ids_all = [x for ids in eds[ed].values() for x in ids]
+            ds = [games[x].get("date") for x in ids_all if games[x].get("date")]
             cur = con.execute("INSERT INTO ar_editions (tournament_slug, slug, label, game_count, date_from, date_to, ord) VALUES (?,?,?,?,?,?,?)",
-                              (slug, ed or "unica", ed or None, len(ids), min(ds) if ds else None, max(ds) if ds else None, o))
+                              (tslug, ed or "unica", ed or None, len(ids_all), min(ds) if ds else None, max(ds) if ds else None, o))
             e = cur.lastrowid
-            ev = games[ids[0]].get("event_name")
-            sid = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord) VALUES (?,?,0)", (e, ev or "")).lastrowid
-            for k2, x in enumerate(ids):
-                games[x].update(edition_id=e, section_id=sid, phase="", ord=k2)
+            # una sección por trozo: primero la del título (como en las páginas de los títulos), luego por nombre
+            fams = sorted(eds[ed], key=lambda f: (0 if "title match" in f.lower() else 1, f))
+            for so, fam in enumerate(fams):
+                ids = sorted(eds[ed][fam], key=lambda x: (games[x].get("date") or "", x), reverse=True)
+                ev = games[ids[0]].get("event_name")
+                sid = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord) VALUES (?,?,?)", (e, ev or "", so)).lastrowid
+                for k2, x in enumerate(ids):
+                    games[x].update(edition_id=e, section_id=sid, phase="", ord=k2)
 
     # SGF: cada uno en la carpeta de su edición; los que estén en otro sitio se mueven
     # solo los torneos visibles tienen carpeta; los SGF de los ocultos se dejan donde estén
