@@ -525,6 +525,9 @@ def main():
         **{f"catalogo_{k}": v for k, v in sorted(cat.items())},
     )
     write_lists(con)
+    gte_pend = catalogo.write_gte_lists(con, LISTS, DATA)
+    if gte_pend:
+        print(f"gte.txt: {sum(gte_pend.values())} partidas para bajar de GtE (gte_bajar)")
     con.close()
     try:
         os.replace(tmp, DB)

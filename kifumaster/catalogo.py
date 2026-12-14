@@ -450,3 +450,63 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                    date_to = (SELECT MAX(date) FROM ar_games g WHERE g.edition_id = ar_editions.id)
                    WHERE id IN (SELECT DISTINCT edition_id FROM ar_games WHERE fuente IN ('gte', 'kifubara'))""")
     return stats
+
+
+PERMANENT_KB = {"http 400", "http 404", "http 410", "no es SGF"}   # kifubara no la tiene de verdad
+
+
+def kifubara_fallidas(data_dir):
+    """uuids que kifubara_bajar no pudo bajar porque kifubara no las tiene (404, no es SGF…): pasan a GtE."""
+    path = os.path.join(data_dir, "kifubara", "descargas.tsv")
+    last = {}
+    if os.path.exists(path):
+        for line in open(path, encoding="utf-8"):
+            p = line.rstrip("\n").split("\t")
+            if len(p) >= 4 and p[0] != "cuando":
+                last[p[2].lower()] = p[3]
+    return {u for u, st in last.items() if st in PERMANENT_KB}
+
+
+def write_gte_lists(con, lists_dir, data_dir):
+    """gte.txt en cada carpeta de edición: lo que hay que bajar de Go to Everyone (lo lee gte_bajar.py).
+    Entra una partida si tiene kifu en GtE, no tiene SGF y kifubara no la va a dar: sin uuid de kifubara, o con uno
+    que kifubara_bajar ya pidió y kifubara no tiene. Kifubara primero, GtE para lo que falte (decisión de Victor).
+    Línea: <id> <país/kifu de GtE> <fecha> <negras> - <blancas>. Los gte.txt que se quedan vacíos se borran.
+    Devuelve {torneo: partidas}."""
+    if "gte" not in {r[1] for r in con.execute("PRAGMA table_info(ar_games)")}:
+        return {}
+    cc_by_slug = {}
+    if os.path.exists(GTE_TORNEOS):
+        for line in open(GTE_TORNEOS, encoding="utf-8-sig"):
+            line = line.split("#", 1)[0].strip()
+            if "=" in line:
+                a, b = (x.strip() for x in line.split("=", 1))
+                cc_by_slug.setdefault(b, a.split("/", 1)[0])
+    failed = kifubara_fallidas(data_dir)
+    rows = con.execute("""SELECT g.id, g.gte, g.kifubara, g.date, pb.name, pw.name, e.tournament_slug, e.slug, g.sgf_path
+                          FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id
+                          LEFT JOIN ar_players pb ON pb.id = g.black_id LEFT JOIN ar_players pw ON pw.id = g.white_id
+                          WHERE g.visible = 1 AND g.gte IS NOT NULL AND g.gte <> ''
+                          ORDER BY e.tournament_slug, e.slug, g.date, g.id""").fetchall()
+    by_dir = collections.defaultdict(list)
+    count = collections.Counter()
+    for gid, kifu, kbu, d, bn, wn, slug, eslug, rel in rows:
+        rel = rel or f"{slug}/{eslug}/{gid}.sgf"
+        if os.path.exists(os.path.join(lists_dir, *rel.split("/"))):
+            continue
+        if kbu and kbu.lower() not in failed:
+            continue
+        cc = cc_by_slug.get(slug)
+        if not cc:
+            continue
+        by_dir[os.path.join(lists_dir, slug, eslug)].append(f"{gid} {cc}/{kifu} {d or '-'} {bn or '?'} - {wn or '?'}")
+        count[slug] += 1
+    for d, dirs, files in os.walk(lists_dir):
+        if "gte.txt" in files and d not in by_dir:
+            os.remove(os.path.join(d, "gte.txt"))
+    for d, lines in by_dir.items():
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "gte.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("# partidas para bajar de Go to Everyone (gte_bajar.py); lo rehace kifu_build en cada pasada\n")
+            f.write("\n".join(lines) + "\n")
+    return dict(count)

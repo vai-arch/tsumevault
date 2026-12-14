@@ -266,6 +266,21 @@ Tests: `tests/test_catalogo.py` (15).
 kifubara.txt). `kifubara_bajar` ordena lo pendiente: torneos seguidos con nivel importante primero, luego seguidos
 preliminares, luego el resto; dentro, lo más reciente primero. Mismo tope (100/día) y mismas pausas.
 
+### G4 — Qué bajar de GtE y pasada diaria (14-dic, hecho; rama `seguimiento`)
+
+- `kifu_build` (catalogo.write_gte_lists) deja en cada edición un **`gte.txt`** con las partidas que tienen kifu en GtE,
+  no tienen SGF y kifubara no va a dar (sin uuid de kifubara, o kifubara_bajar ya la pidió y dio 400/404/410 o «no es
+  SGF»). Se rehace en cada build: en cuanto aparece el SGF, sale. Réplica: 130 (2 título, 99 principales, 2 preliminar
+  final, 27 preliminares).
+- **`gte_bajar.py`**: lee los gte.txt, mismo orden que kifubara_bajar, registro en data/gte/descargas.tsv, tope diario y
+  pausas provisionales (30/día, 20-40 s), se para ante 403/429/5xx o 3 fallos. Mientras `GTE_SGF_PERMITIDO = False`
+  solo enseña lo pendiente; el único hueco es `descargar_sgf(kifu)` (URL y condiciones, las que diga el autor).
+- **`diario.bat`** (kifumaster/diario.py): gte_leer → kifubara_crawl → kifu_build → kifubara_cruce → kifubara_bajar
+  (abre el Chrome de kifubara si no está) → gte_bajar → kifu_build → kifu_upload. Registro en
+  data/logs/diario_AAAA-MM-DD.log y resumen; un paso que falla no para los demás; si kifu_build falla no se sube.
+  `diario_programar.bat [HH:MM|quitar]`: tarea «TsumeVault diario» (21:07 por defecto; si el PC está apagado, al
+  encenderlo). Tests: `tests/test_gte_bajar.py` (15), `tests/test_catalogo.py` (23).
+
 ## Vistas de seguimiento (14-dic, hecho; rama `seguimiento`)
 
 Modelo: Go to Everyone (por torneo, edición en curso y campeón vigente; por edición, sus fases). Decisiones de Victor:

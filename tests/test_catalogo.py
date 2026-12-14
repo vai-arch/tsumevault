@@ -128,5 +128,26 @@ st2 = catalogo.ampliar(con, DATA, LISTS, avisos.append)
 check("segunda pasada: no añade nada", not any(k.startswith("nuevas_") and v for k, v in st2.items()), dict(st2))
 check("nivel_kifumaster", [catalogo.nivel_kifumaster(p, e) for p, e in (("", "Kisei Title Match"), ("", "Kisei"), ("Final Preliminary", ""), ("Preliminary B", ""))]
       == ["titulo", "principal", "preliminar final", "preliminar"])
+# ── gte.txt: lo que hay que bajar de GtE ──
+open(os.path.join(TMP, "gte_torneos.txt"), "w").write("jp/honinbo = honinbo\n")
+os.makedirs(os.path.join(DATA, "kifubara"), exist_ok=True)
+pend = catalogo.write_gte_lists(con, LISTS, DATA)
+txt = open(os.path.join(LISTS, "honinbo", "81", "gte.txt"), encoding="utf-8").read().splitlines()[1:]
+gte_ids = {l.split()[0] for l in txt}
+solo_gte = {gid for gid, v in games.items() if v[5] and not v[4]}        # con kifu de GtE y sin uuid de kifubara (también la de kifumaster)
+check("gte.txt: las que tienen kifu en GtE y no SGF (también una de kifumaster); no las que tiene kifubara ni las sin kifu",
+      "k" * 32 in gte_ids and len(gte_ids) == 3 and gte_ids == solo_gte and kid not in gte_ids and pend == {"honinbo": len(solo_gte)} and all(l.split()[1].startswith("jp/") for l in txt), (txt, solo_gte))
+os.remove(os.path.join(LISTS, "honinbo", "81", kid + ".sgf"))
+with open(os.path.join(DATA, "kifubara", "descargas.tsv"), "w") as f:
+    f.write("cuando\tid\tuuid\testado\n2026-12-15T10:00:00\t" + kid + "\t" + UU + "\thttp 404\n")
+con.execute("UPDATE ar_games SET gte = 't_sf_1' WHERE id = ?", (kid,))
+catalogo.write_gte_lists(con, LISTS, DATA)
+check("gte.txt: la que kifubara no tiene (404) pasa a GtE", kid in open(os.path.join(LISTS, "honinbo", "81", "gte.txt")).read())
+for gid in solo_gte | {kid}:
+    rel = q("SELECT sgf_path FROM ar_games WHERE id=?", gid)[0][0] or f"honinbo/81/{gid}.sgf"
+    os.makedirs(os.path.dirname(os.path.join(LISTS, rel)), exist_ok=True)
+    open(os.path.join(LISTS, rel), "w").write("(;)")
+check("gte.txt: sin nada pendiente, se borra", catalogo.write_gte_lists(con, LISTS, DATA) == {} and not os.path.exists(os.path.join(LISTS, "honinbo", "81", "gte.txt")))
+
 print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
 sys.exit(1 if F else 0)
