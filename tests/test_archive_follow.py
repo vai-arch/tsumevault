@@ -132,7 +132,7 @@ rep = af.handle_audit({"skip_integrity": ["1"]})
 by = {c["id"]: c for c in rep["checks"]}
 check("auditoría: misma forma que /db/audit", set(rep) >= {"checks", "summary", "ok", "elapsed_ms"} and all({"id", "section", "title", "severity", "count", "examples", "note"} <= set(c) for c in rep["checks"]))
 check("P1: negras = blancas", by["P1"]["severity"] == "ERROR" and by["P1"]["count"] == 1)
-check("P2: misma pareja el mismo día", by["P2"]["count"] == 1 and by["P2"]["severity"] == "WARNING")
+check("P7: misma pareja el mismo día con los colores cambiados (INFO); P2 solo con los mismos colores", by["P7"]["count"] == 1 and by["P7"]["severity"] == "INFO" and by["P2"]["count"] == 0)
 check("C1: nuestro campeón ≠ GtE (copa 2: GtE dice Kono, nosotros empate) → C2/C3, no C1", by["C1"]["count"] == 0 and by["C3"]["count"] == 1 and by["C2"]["count"] == 1, (by["C1"], by["C2"], by["C3"]))
 check("S4: edición más nueva que la en curso (la 54th con 1 partida)", by["S4"]["count"] == 1 and by["S4"]["examples"][0]["edicion"] == "54th", by["S4"])
 check("S3: lo que falta por bajar en la en curso", any(x["torneo"] == "meijin" for x in by["S3"]["examples"]))

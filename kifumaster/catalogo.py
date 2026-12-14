@@ -101,23 +101,26 @@ def ed_number(label):
     return int(m.group(1)) if m else None
 
 
-MIN_EN_CURSO = 5                     # partidas para que una edición más nueva que la de GtE cuente como en curso
+MIN_EN_CURSO = 5                     # partidas para que una edición más nueva que la de GtE cuente como en curso…
+RECENT_EN_CURSO = 60                 # …o, con menos, si alguna es de los últimos 60 días (las primeras preliminares)
 
 
 def _en_curso_por_defecto(con):
     """Edición en curso de los seguidos: la de GtE salvo que haya otra más nueva con al menos MIN_EN_CURSO partidas
-    (GtE pasa a la siguiente cuando acaba el título; las preliminares de la nueva ya se juegan); sin GtE, la más
-    reciente con esas partidas (o la más reciente). Una más nueva con menos suele ser una partida mal fechada: la
-    auditoría lo avisa (S4)."""
+    o con alguna de los últimos RECENT_EN_CURSO días (GtE pasa a la siguiente cuando acaba el título; las
+    preliminares de la nueva ya se juegan); sin GtE, la más reciente que cumpla eso. Una más nueva con pocas partidas
+    y antiguas suele ser una partida con la edición mal puesta: la auditoría lo avisa (S4)."""
     if "en_curso" not in {r[1] for r in con.execute("PRAGMA table_info(ar_tournaments)")}:
         return
+    recent = (datetime.date.today() - datetime.timedelta(days=RECENT_EN_CURSO)).isoformat()
     for slug, cur in con.execute("SELECT slug, en_curso FROM ar_tournaments WHERE seguido = 1").fetchall():
-        eds = con.execute("""SELECT e.id, (SELECT COUNT(*) FROM ar_games g WHERE g.edition_id = e.id AND g.visible = 1)
+        eds = con.execute("""SELECT e.id, (SELECT COUNT(*) FROM ar_games g WHERE g.edition_id = e.id AND g.visible = 1),
+                                    (SELECT MAX(substr(g.date, 1, 10)) FROM ar_games g WHERE g.edition_id = e.id AND g.visible = 1)
                              FROM ar_editions e WHERE e.tournament_slug = ? ORDER BY e.ord""", (slug,)).fetchall()
         if not eds:
             continue
-        big = next((eid for eid, n in eds if n >= MIN_EN_CURSO), eds[0][0])
-        pos = {eid: i for i, (eid, _) in enumerate(eds)}
+        pos = {eid: i for i, (eid, _, _) in enumerate(eds)}
+        big = next((eid for eid, n, last in eds if n >= MIN_EN_CURSO or (n and last and last >= recent)), eds[0][0])
         if cur is None or pos.get(big, 99) < pos.get(cur, 99):
             con.execute("UPDATE ar_tournaments SET en_curso = ? WHERE slug = ?", (big, slug))
 
@@ -510,3 +513,106 @@ def write_gte_lists(con, lists_dir, data_dir):
             f.write("# partidas para bajar de Go to Everyone (gte_bajar.py); lo rehace kifu_build en cada pasada\n")
             f.write("\n".join(lines) + "\n")
     return dict(count)
+
+
+RE_TAG = re.compile(rb"\b(RE|PB|PW)\[((?:\\.|[^\]])*)\]")
+NO_WINNER = re.compile(r"^(void|0|draw|jigo|\?)", re.I)
+
+
+def _sgf_head(path, size=6000):
+    try:
+        with open(path, "rb") as f:
+            head = f.read(size)
+    except OSError:
+        return {}
+    out = {}
+    for k, v in RE_TAG.findall(head):
+        k = k.decode()
+        if k not in out:
+            for enc in ("utf-8", "gb18030", "latin-1"):
+                try:
+                    out[k] = v.decode(enc).strip()
+                    break
+                except UnicodeDecodeError:
+                    continue
+    return out
+
+
+def results_from_sgf(con, lists_dir, data_dir, stats):
+    """Resultado que falta, sacado del propio SGF (RE[]): las partidas de «otros» y las que GtE/kifubara no casaron.
+    El ganador se busca por nombre (PB/PW; si el nombre trae chino delante, también la parte latina) y el color es el
+    nuestro; si no se reconoce a ninguno de los dos, no se toca. «Void», empate («0», «Draw», «Jigo») se guardan tal cual."""
+    rows = con.execute("""SELECT g.id, g.sgf_path, g.black_id, g.white_id FROM ar_games g
+                          WHERE g.visible = 1 AND COALESCE(g.result, '') = '' AND g.sgf_path IS NOT NULL""").fetchall()
+    if not rows:
+        return
+    nx = [os.path.join(data_dir, "gogod", "NamesXML.xml")] + sorted(glob.glob(os.path.join(data_dir, "gogod", "*", "NamesXML.xml")))
+    resolve = kg.player_resolver(con, kg.read_names_xml(next((x for x in nx if os.path.exists(x)), nx[0])), kg.read_alias_file(kg.ALIAS_FILE))
+    cache = {}
+
+    def ids(name):
+        if name not in cache:
+            got = set(resolve(name)) if name else set()
+            latin = re.sub(r"^[^A-Za-z]+", "", name or "")
+            if latin and latin != name:
+                got |= set(resolve(latin))
+            cache[name] = got
+        return cache[name]
+
+    for gid, rel, b, w in rows:
+        path = os.path.join(lists_dir, *rel.split("/"))
+        if not os.path.exists(path):
+            continue
+        h = _sgf_head(path)
+        r = h.get("RE", "")
+        if not r:
+            continue
+        if NO_WINNER.match(r):
+            con.execute("UPDATE ar_games SET result = ? WHERE id = ?", (r, gid))
+            stats["resultados_sgf_sin_ganador"] += 1
+            continue
+        m = re.match(r"^([BW])\+(.*)$", r, re.I)
+        if not m:
+            stats["resultados_sgf_raros"] += 1
+            continue
+        win_sgf = h.get("PB") if m.group(1).upper() == "B" else h.get("PW")
+        lose_sgf = h.get("PW") if m.group(1).upper() == "B" else h.get("PB")
+        wi, li = ids(win_sgf), ids(lose_sgf)
+        if (b in wi and w not in wi) or (w in li and b not in li):
+            side = "B"
+        elif (w in wi and b not in wi) or (b in li and w not in li):
+            side = "W"
+        else:
+            stats["resultados_sgf_sin_casar"] += 1
+            continue
+        con.execute("UPDATE ar_games SET result = ? WHERE id = ?", (side + "+" + m.group(2).strip(), gid))
+        stats["resultados_sgf"] += 1
+
+
+def apply_corrections(con, corr, kifumaster_ids, warn):
+    """La parte de correcciones.txt que va después de ampliar: el nivel (de cualquier partida) y, para las partidas que
+    creó este módulo (GtE, kifubara), ocultar y cambiar jugador. Mover de edición solo vale para las de kifumaster."""
+    def pid(name):
+        row = con.execute("SELECT player_id FROM ar_player_aliases WHERE alias = ?", (name,)).fetchone() or \
+            con.execute("SELECT id FROM ar_players WHERE name = ?", (name,)).fetchone()
+        if row:
+            return row[0]
+        p = con.execute("INSERT INTO ar_players (name) VALUES (?)", (name,)).lastrowid
+        con.execute("INSERT OR IGNORE INTO ar_player_aliases VALUES (?,?,?)", (name, p, "canonical"))
+        return p
+    for gid, ops in corr.items():
+        if not con.execute("SELECT 1 FROM ar_games WHERE id = ?", (gid,)).fetchone():
+            warn(f"correcciones.txt: {gid} no está en el catálogo; se ignora")
+            continue
+        mine = gid not in kifumaster_ids
+        for op, val in ops:
+            if op == "nivel":
+                con.execute("UPDATE ar_games SET nivel = ? WHERE id = ?", (val, gid))
+            elif not mine:
+                continue                                       # ya lo hizo kifu_build
+            elif op == "ocultar":
+                con.execute("UPDATE ar_games SET visible = 0 WHERE id = ?", (gid,))
+            elif op in ("negras", "blancas"):
+                con.execute(f"UPDATE ar_games SET {'black_id' if op == 'negras' else 'white_id'} = ? WHERE id = ?", (pid(val), gid))
+            elif op == "->":
+                warn(f"correcciones.txt: {gid} es del catálogo v2 (GtE/kifubara): no se puede mover de edición")

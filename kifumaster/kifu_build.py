@@ -15,7 +15,7 @@ propios SGF, guardados a mano como <id>.sgf en esa misma carpeta. Si un SGF apar
 partida cambió de edición, o está en el antiguo archive/sgf/<xx>/), kifu_build lo mueve a la suya y avisa. Las partidas de eventos que kifumaster no organiza en torneos (~37 %) se agrupan en "otros eventos"
 (kind='otros', slug otros-…) por la regla de otros_family: el número o año del principio es la edición.
 """
-import csv, datetime, hashlib, io, json, os, re, sqlite3, sys
+import collections, csv, datetime, hashlib, io, json, os, re, sqlite3, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("KIFU_DATA", os.path.join(HERE, "data"))
@@ -109,6 +109,8 @@ def otros_family(event, date):
 PROMO = os.environ.get("KIFU_PROMO", os.path.join(HERE, "promocionados.txt"))
 COUNTRIES_FILE = os.environ.get("KIFU_PAISES", os.path.join(HERE, "paises.txt"))
 DUPS_FILE = os.environ.get("KIFU_DUPS", os.path.join(HERE, "duplicados.txt"))
+CORR_FILE = os.environ.get("KIFU_CORR", os.path.join(HERE, "correcciones.txt"))
+NIVELES = ("titulo", "principal", "preliminar final", "preliminar")
 COUNTRIES = ("japan", "korea", "china", "taiwan", "international", "other")
 LANG_COUNTRY = {"ja": "japan", "ko": "korea", "zh-Hans": "china", "zh-Hant": "taiwan"}
 
@@ -142,6 +144,31 @@ def read_duplicates(warn):
             if not (re.fullmatch(r"[0-9a-z]{32}", a) and re.fullmatch(r"[0-9a-z]{32}", b)) or a == b:
                 warn(f"duplicados.txt línea {n}: se espera '<id> = <id>' (dos ids distintos de 32 hex); se ignora"); continue
             out[a] = b
+    return out
+
+
+def read_corrections(warn):
+    """correcciones.txt: una corrección por línea (# comenta). Ver el propio fichero. Devuelve {id: [(op, valor)]}.
+        <id> ocultar                  no se ve (como un duplicado)
+        <id> -> <torneo>/<edición>    a otra edición (carpetas de lists); sección del mismo evento o la primera
+        <id> negras <nombre>          otro jugador (homónimos, nombres mal escritos)
+        <id> blancas <nombre>
+        <id> nivel <titulo|principal|preliminar final|preliminar>"""
+    out = {}
+    if not os.path.exists(CORR_FILE):
+        return out
+    for n, line in enumerate(open(CORR_FILE, encoding="utf-8-sig"), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.fullmatch(r"([0-9a-z]{32})\s+(ocultar|->|negras|blancas|nivel)\s*(.*)", line, re.I)
+        if not m:
+            warn(f"correcciones.txt línea {n}: no la entiendo; se ignora"); continue
+        gid, op, val = m.group(1).lower(), m.group(2).lower(), m.group(3).strip()
+        if (op == "->" and not re.fullmatch(r"[^/\s]+/[^/\s]+", val)) or (op in ("negras", "blancas") and not val) \
+                or (op == "nivel" and val not in NIVELES) or (op == "ocultar" and val):
+            warn(f"correcciones.txt línea {n}: valor no válido para «{op}»; se ignora"); continue
+        out.setdefault(gid, []).append((op, val))
     return out
 
 
@@ -283,6 +310,7 @@ def main():
 
     # ── torneos y ediciones (seo/t) ──
     ed_id = {}
+    sec_by_ev = {}                                         # (edición, evento) → primera sección con ese nombre
     for slug in sorted(t):
         v = t[slug]
         con.execute("INSERT INTO ar_tournaments (slug, name, name_local, lang, years, game_count, history, kind, country) VALUES (?,?,?,?,?,?,?,'kifumaster',NULL)",
@@ -317,6 +345,7 @@ def main():
             cur = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord, phases) VALUES (?,?,?,?)",
                               (e, sec.get("a") or "", so, json.dumps(phases, ensure_ascii=False) if phases else None))
             sid = cur.lastrowid
+            sec_by_ev.setdefault((e, sec.get("a") or ""), sid)
             # fase de cada posición: bloques al final, en el orden de t; el resto, tabla principal ("")
             labels = [""] * len(rows)
             if phases:
@@ -343,10 +372,24 @@ def main():
                 if not gm.get("event_name"):
                     gm["event_name"] = sec.get("a")
 
-    # partidas del índice que no están en ninguna sección: edición por el mapa evento → edición (seo/te)
+    # partidas del índice que no están en ninguna sección: edición por el mapa evento → edición (seo/te) y, en ella,
+    # la sección del mismo evento (o una nueva con su nombre), al final: una partida visible siempre tiene sección
+    extra_ord = collections.Counter()
     for gid, gm in games.items():
         if gm.get("edition_id") is None and gm.get("event_name") in te:
             gm["edition_id"] = ed_id.get(te[gm["event_name"]])
+            e = gm["edition_id"]
+            if e is None or gm.get("section_id") is not None:
+                continue
+            ev = gm.get("event_name") or ""
+            if (e, ev) not in sec_by_ev:
+                o = con.execute("SELECT COALESCE(MAX(ord), -1) + 1 FROM ar_sections WHERE edition_id = ?", (e,)).fetchone()[0]
+                sec_by_ev[(e, ev)] = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord) VALUES (?,?,?)", (e, ev, o)).lastrowid
+            sid = sec_by_ev[(e, ev)]
+            if sid not in extra_ord:
+                extra_ord[sid] = 1000
+            extra_ord[sid] += 1
+            gm.update(section_id=sid, phase="", ord=extra_ord[sid])
 
     # el resto (eventos que kifumaster no organiza en torneos): "otros eventos", agrupados por nombre
     otros = {}
@@ -434,6 +477,33 @@ def main():
                 for k2, x in enumerate(ids):
                     games[x].update(edition_id=e, section_id=sid, phase="", ord=k2)
 
+    # correcciones.txt (antes de colocar los SGF: una partida movida de edición se lleva su SGF a la nueva carpeta)
+    corr = read_corrections(warn)
+    hidden_corr, emptied = set(), set()
+    for gid, ops in corr.items():
+        gm = games.get(gid)
+        if gm is None:
+            continue                                          # puede ser una partida del catálogo v2: catalogo.py
+        for op, val in ops:
+            if op == "ocultar":
+                hidden_corr.add(gid)
+            elif op in ("negras", "blancas"):
+                gm["b" if op == "negras" else "w"] = val
+            elif op == "->":
+                t_slug, e_slug = val.split("/", 1)
+                row = con.execute("SELECT id FROM ar_editions WHERE tournament_slug = ? AND slug = ?", (t_slug, e_slug)).fetchone()
+                if not row:
+                    warn(f"correcciones.txt: {gid} -> {val}: esa edición no existe; no se mueve"); continue
+                ev = gm.get("event_name") or ""
+                is_tm = "title match" in ev.lower()           # una de la serie por el título va a la sección del título; las demás, no
+                sec = con.execute("""SELECT id FROM ar_sections WHERE edition_id = ?
+                                     ORDER BY (event_name = ?) DESC, ((instr(lower(event_name), 'title match') > 0) = ?) DESC, ord LIMIT 1""",
+                                  (row[0], ev, int(is_tm))).fetchone()
+                if not sec:
+                    warn(f"correcciones.txt: {gid} -> {val}: la edición no tiene secciones; no se mueve"); continue
+                emptied.add(gm.get("edition_id"))
+                gm.update(edition_id=row[0], section_id=sec[0], phase="", ord=9000)
+
     # SGF: cada uno en la carpeta de su edición; los que estén en otro sitio se mueven
     # solo los torneos visibles tienen carpeta; los SGF de los ocultos se dejan donde estén
     ed_dir = {r[0]: edition_dir(r[1], r[2]) for r in con.execute(
@@ -473,9 +543,15 @@ def main():
                     "phase, ord, has_sgf, sgf_path, visible, first_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (gid, gm.get("event_name"), gm.get("date"), pid(gm.get("b")), pid(gm.get("w")), gm.get("result"),
                      gm.get("result_text"), gm.get("edition_id"), gm.get("section_id"), gm.get("phase"), gm.get("ord"),
-                     int(has), rel, int(gm.get("edition_id") not in hidden_ed and gid not in dups), first_seen.get(gid, now)))
+                     int(has), rel, int(gm.get("edition_id") not in hidden_ed and gid not in dups and gid not in hidden_corr), first_seen.get(gid, now)))
     for src, rel in moved:
         print(f"  movido: {src} → lists/{rel}")
+    # ediciones que se quedan sin partidas porque correcciones.txt se las llevó todas (la «38th» de una sola partida
+    # mal puesta): fuera, con sus secciones, para que no salgan vacías en la página ni en la auditoría
+    for e in emptied - {None}:
+        if not con.execute("SELECT 1 FROM ar_games WHERE edition_id = ? LIMIT 1", (e,)).fetchone():
+            con.execute("DELETE FROM ar_sections WHERE edition_id = ?", (e,))
+            con.execute("DELETE FROM ar_editions WHERE id = ?", (e,))
 
     # alias de los jugadores que aparecen en alguna partida
     for r in alias_rows:
@@ -487,6 +563,8 @@ def main():
     # catálogo v2: partidas de Go to Everyone y kifubara en los torneos seguidos (catalogo.py)
     import catalogo
     cat = catalogo.ampliar(con, DATA, LISTS, warn)
+    catalogo.apply_corrections(con, corr, set(games), warn)        # las de correcciones.txt que tocan al catálogo v2 o al nivel
+    catalogo.results_from_sgf(con, LISTS, DATA, cat)             # resultados que faltan, del propio SGF
     extra_ids = {r[0] for r in con.execute("SELECT id FROM ar_games WHERE fuente IN ('gte', 'kifubara')")} if cat else set()
     n_sgf += cat.get("nuevas_con_sgf", 0)
     for gid in found:

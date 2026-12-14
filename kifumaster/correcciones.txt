@@ -1,0 +1,41 @@
+# Correcciones a mano del catálogo del archivo (las aplica kifu_build.py en cada pasada). Una por línea:
+#   <id> ocultar                  no se ve en la página (como un duplicado de duplicados.txt)
+#   <id> -> <torneo>/<edición>    a otra edición (nombres de carpeta de lists); va a la sección del mismo evento o a
+#                                 la primera de esa edición, y su SGF se mueve a la nueva carpeta
+#   <id> negras <nombre>          otro jugador con negras (o blancas): homónimos, nombres mal escritos
+#   <id> blancas <nombre>
+#   <id> nivel <titulo|principal|preliminar final|preliminar>
+# Borrar una línea deshace la corrección en el siguiente kifu_build. Las sugiere la auditoría del archivo (Audit).
+#
+# 15-dic-2026, de la primera auditoría (Following → Audit):
+
+# S4/C5: partidas con la edición mal puesta en kifumaster (una sola partida en una edición «del futuro")
+9b910462cdc15cc533bb9c06f6d4bc8d -> chinese-mingren/34   # 2025-01-04 Shi Yue – Ding Hao: estaba en la 38th
+7b10f9f5e78f8daa94566c2098cc2ea2 -> judan/60             # 2021-01-21 Minematsu – Nakamura Sumire (preliminar): estaba en la 70th
+71456c73c5c1d31b9752f37c8dc0f955 -> kisei/36             # 2011-07-21 Yoda – Akiyama (preliminar): estaba en la 66th
+4c02531adbe63b4100681f22c0cbf9f5 -> nongshim-cup/9       # 2007-08-12 Kim Hyerim – 임다운: estaba en la 32nd
+2b69bb4b3e293d40c9eeb733df89056c -> womens-kisung/8      # 2024-10-29 Kim Miri – Choi Jung: estaba en la «18»
+# (Women's Honinbo 46th: sus 2 partidas de oct.-nov. 2026 parecen las primeras preliminares de verdad; se dejan)
+
+# C3/C4: partidas de la serie por el título del año anterior o siguiente metidas en otra edición
+0e1bc21041551a375752524ec1ef96e5 -> oza/72               # 2024-10-16 Shibano – Iyama: 72.º Oza (Iyama gana 3–1), no 73.º
+d1700ddb768298387dbf738f73661dae -> oza/72               # 2024-10-25
+9c0eda7ae95c7c89488038ad75747ef4 -> oza/72               # 2024-12-06
+cc96840894610041ad5a7d6a7ddad666 -> tengen/50            # 2024-11-09 Shibano – Ichiriki: 50.º Tengen (Ichiriki gana 3–1), no 49.º
+a72062c3dcdb56a2cd2bc863c5769a18 -> tengen/50            # 2024-11-28
+# Partidas del Tianyuan de Taiwán metidas en la serie por el título del Tengen japonés
+2b5dd8297f025f46c13f02c15f249f53 -> taiwan-tianyuan/16   # 2017-07-05 Lin Shixun – Wang Yuanjun
+c0a3a7e503f0dbb3c7d104eda7713b8d -> taiwan-tianyuan/17   # 2018-05-13 Yang Bowei – Wang Yuanjun
+# Nombre mal escrito («kobayashi») en la serie por el título del 23.º Kisei
+c06b1cd9feb04f1d50eafa67abef5cca blancas Kobayashi Koichi   # 1999-01-14 Cho Chikun – Kobayashi Koichi
+
+# P1: partidas entre dos homónimos (el SGF lo dice: «(1)/(2)», «Jr./Sr.»); el catálogo los juntaba en un jugador
+142b81d7ef403f86241267954105f1e1 blancas Wang Shuo (1)      # 2019 China National Individual: PB Wang Shuo (2), PW Wang Shuo (1)
+1decdfda15df45dad670359de6af8bf8 blancas Lǐ Xiǎoxī (2)     # 12th Chinese Women's City League A: PB Li Xiaoxi (1), PW Li Xiaoxi (2)
+78fbbb87632627e4b2beac2271af683b blancas Lǐ Xiǎoxī (2)     # ídem
+c59d80a52271f82e29767f1658fe3c26 blancas Lee Sanghoon Sr.   # 9th Korean Legend Baduk League: PB Yi Sang-hun Jr., PW Yi Sang-hun Sr.
+e5f0a282c27dbab55d240cd424f821a2 blancas Kim Jiseok (2)     # 2017 KBL: el SGF pone el mismo nombre a los dos
+4f72b3e9e9dd942e3c3ad6d37a0797a3 blancas Kwon Hyojin (2)    # 26th GS Caltex Cup: ídem
+b99d85f1ab57b2b929cce3c7032e5023 blancas Wang Shuo (2)      # 20th Changqi Cup: ídem
+472e69bdf4a20a803e365debb154ba8e blancas Lin Lixiang (2)    # Ing Cup, previa de Taiwán (de GtE)
+b366520b9afbfc3a9feeb17d09984ba9 blancas Shin Minjun (2)    # Nongshim Cup, previa de Corea (de GtE)

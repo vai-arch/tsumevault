@@ -149,5 +149,23 @@ for gid in solo_gte | {kid}:
     open(os.path.join(LISTS, rel), "w").write("(;)")
 check("gte.txt: sin nada pendiente, se borra", catalogo.write_gte_lists(con, LISTS, DATA) == {} and not os.path.exists(os.path.join(LISTS, "honinbo", "81", "gte.txt")))
 
+# ── resultado desde el SGF ──
+import collections as _c
+G = lambda gid, bn, wn: con.execute("INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, section_id, phase, ord, has_sgf, sgf_path, visible, first_seen) "
+                                     "VALUES (?,?,?,?,?,NULL,?,?,'',0,1,?,1,'x')", (gid, "e", "2026-04-01", P[bn], P[wn], e81, s1, f"honinbo/81/{gid}.sgf"))
+cases = {"r" * 32: ("Kono Rin", "Otake Yu", "(;PB[Kono Rin]PW[Otake Yu]RE[B+R])"),            # mismos colores
+         "s" * 32: ("Kono Rin", "Otake Yu", "(;PB[Otake Yu]PW[Kono Rin]RE[W+3.5])"),          # colores al revés en el SGF: gana Kono (negras nuestras)
+         "t" * 32: ("Kono Rin", "Otake Yu", "(;PB[\u6cb3\u91ceKono Rin]PW[Nadie]RE[B+R])"),       # nombre con chino delante
+         "u" * 32: ("Kono Rin", "Otake Yu", "(;PB[Fulano]PW[Mengano]RE[B+R])"),               # ninguno reconocido: no se toca
+         "v" * 32: ("Kono Rin", "Otake Yu", "(;PB[Kono Rin]PW[Otake Yu]RE[Void])")}
+for gid, (bn, wn, sgf) in cases.items():
+    G(gid, bn, wn)
+    open(os.path.join(LISTS, "honinbo", "81", gid + ".sgf"), "w", encoding="utf-8").write(sgf.encode().decode("unicode_escape"))
+st3 = _c.Counter()
+catalogo.results_from_sgf(con, LISTS, DATA, st3)
+got = {gid: q("SELECT result FROM ar_games WHERE id=?", gid)[0][0] for gid in cases}
+check("resultado del SGF: con nuestros colores (aunque el SGF los tenga al revés), nombre con chino, sin casar no se toca, Void tal cual",
+      got == {"r" * 32: "B+R", "s" * 32: "B+3.5", "t" * 32: "B+R", "u" * 32: None, "v" * 32: "Void"}, (got, dict(st3)))
+
 print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
 sys.exit(1 if F else 0)

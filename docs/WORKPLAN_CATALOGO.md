@@ -266,6 +266,25 @@ Tests: `tests/test_catalogo.py` (15).
 kifubara.txt). `kifubara_bajar` ordena lo pendiente: torneos seguidos con nivel importante primero, luego seguidos
 preliminares, luego el resto; dentro, lo más reciente primero. Mismo tope (100/día) y mismas pausas.
 
+### Arreglos tras la primera auditoría (15-dic, rama `auditoria-arreglos`)
+
+- **Resultado desde el SGF** (catalogo.results_from_sgf): si una partida visible no tiene resultado y su SGF trae
+  `RE[]`, se usa, con el ganador por nombre y nuestros colores. Con los SGF de hoy solo completa 9: casi todas las 543
+  sin resultado aún no tienen SGF; se irán rellenando al bajar. P3 ya no cuenta Void ni empates.
+- **P5**: las partidas del índice sin sección (pero con edición por seo/te) van a la sección del mismo evento de su
+  edición, o a una nueva. Ya no hay partidas visibles sin sección.
+- **`correcciones.txt`** (lo aplica kifu_build): `<id> ocultar`, `<id> -> <torneo>/<edición>` (con su SGF; la
+  edición que se queda vacía desaparece), `<id> negras|blancas <nombre>`, `<id> nivel <nivel>`. Primeras entradas: 5
+  partidas con la edición mal puesta (S4/C5), 3 del 72.º Oza y 2 del 50.º Tengen metidas en la edición siguiente o
+  anterior, 2 del Tianyuan de Taiwán en el Tengen japonés, «kobayashi» → Kobayashi Koichi y los 9 de P1, que eran
+  homónimos (Wang Shuo (1)/(2), Lee Sanghoon Jr./Sr.…).
+- **duplicados.txt**: +24 parejas de P2 cuyos dos SGF tienen las mismas jugadas.
+- **Auditoría**: P2 solo con los mismos colores; P7 (INFO) con los colores cambiados; S2 según lo que suele tardar
+  cada torneo entre ediciones (la Ing Cup, cada 4 años, ya no avisa). En curso: una edición más nueva cuenta también
+  si tiene alguna partida de los últimos 60 días (Women's Honinbo 46th).
+- Réplica: 0 errores (antes 2); avisos: P2 41, P3 543, S2 1 (Chinese Mingren), C2 1 y C3 4 (Wu Qingyuan 9, a falta de
+  resultados; Gosei 1st, Honinbo 1st, Women's Meijin 17th).
+
 ### G4 — Qué bajar de GtE y pasada diaria (14-dic, hecho; rama `seguimiento`)
 
 - `kifu_build` (catalogo.write_gte_lists) deja en cada edición un **`gte.txt`** con las partidas que tienen kifu en GtE,

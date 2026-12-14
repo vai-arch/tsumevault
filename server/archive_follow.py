@@ -374,17 +374,23 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
     add("P1", "PARTIDAS", "partida con el mismo jugador en negras y blancas",
         q("SELECT id, date, event_name FROM ar_games WHERE visible = 1 AND black_id = white_id"), "ERROR", "", t0)
     t0 = time.perf_counter()
-    add("P2", "PARTIDAS", "misma pareja, mismo día, dos veces (visibles)",
-        q("""SELECT date, MIN(black_id, white_id) AS p1, MAX(black_id, white_id) AS p2, COUNT(*) AS n, GROUP_CONCAT(id) AS ids
-             FROM ar_games WHERE visible = 1 AND date IS NOT NULL AND length(date) >= 10
-             GROUP BY substr(date, 1, 10), MIN(black_id, white_id), MAX(black_id, white_id) HAVING n > 1 ORDER BY date DESC"""),
-        "WARNING", "puede ser un duplicado de verdad (márcalo en duplicados.txt) o un desempate/playoff el mismo día", t0)
+    same_day = q("""SELECT substr(date, 1, 10) AS date, MIN(black_id, white_id) AS p1, MAX(black_id, white_id) AS p2, COUNT(*) AS n,
+                           GROUP_CONCAT(id) AS ids, COUNT(DISTINCT black_id) AS colores
+                    FROM ar_games WHERE visible = 1 AND date IS NOT NULL AND length(date) >= 10
+                    GROUP BY substr(date, 1, 10), MIN(black_id, white_id), MAX(black_id, white_id) HAVING n > 1 ORDER BY date DESC""")
+    add("P2", "PARTIDAS", "misma pareja, mismo día y mismos colores, dos veces (visibles)", [x for x in same_day if x["colores"] == 1],
+        "WARNING", "si los dos SGF tienen las mismas jugadas es un duplicado (duplicados.txt); si no, o es otra partida o un SGF está "
+        "mal puesto", t0)
+    add("P7", "PARTIDAS", "misma pareja, mismo día, con los colores cambiados", [x for x in same_day if x["colores"] > 1], "INFO",
+        "normal en ligas que juegan dos partidas el mismo día y en desempates", t0)
     t0 = time.perf_counter()
-    add("P3", "PARTIDAS", "partida de un seguido sin ganador (resultado que no empieza por B+ o W+)",
+    add("P3", "PARTIDAS", "partida de un seguido sin resultado",
         q("""SELECT g.id, g.date, e.tournament_slug AS torneo, e.label AS edicion, g.result FROM ar_games g
              JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug
              WHERE g.visible = 1 AND t.seguido = 1 AND NOT (UPPER(COALESCE(g.result, '')) LIKE 'B+%' OR UPPER(COALESCE(g.result, '')) LIKE 'W+%')
-             ORDER BY g.date DESC"""), "WARNING", "sin ganador no cuentan para series, finales ni campeones (empates, partidas anuladas, sin resultado)", t0)
+               AND NOT (LOWER(COALESCE(g.result, '')) IN ('0', 'draw', 'jigo') OR LOWER(COALESCE(g.result, '')) LIKE 'void%')
+             ORDER BY g.date DESC"""), "WARNING", "sin resultado no cuentan para series, finales ni campeones; se rellenan solos al bajar su SGF "
+        "(kifu_build lee el RE[]). Las anuladas (Void) y los empates no salen aquí", t0)
     t0 = time.perf_counter()
     add("P4", "PARTIDAS", "partida con fecha futura",
         q("SELECT id, date, event_name FROM ar_games WHERE visible = 1 AND substr(date, 1, 10) > ?", (today.isoformat(),)), "WARNING", "", t0)
@@ -414,8 +420,12 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
             continue
         last = con.execute("""SELECT MAX(substr(g.date, 1, 10)) FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id
                               WHERE e.tournament_slug = ? AND g.visible = 1""", (t["slug"],)).fetchone()[0]
-        if not last or (today - datetime.date.fromisoformat(last)).days > 365:
-            stale.append({"torneo": t["slug"], "ultima": last})
+        starts = sorted(e["date_from"] for e in eds if e["date_from"])
+        gaps = sorted((datetime.date.fromisoformat(b[:10]) - datetime.date.fromisoformat(a[:10])).days
+                      for a, b in zip(starts, starts[1:]) if len(a) >= 10 and len(b) >= 10)
+        cadence = gaps[len(gaps) // 2] if gaps else 365            # cada cuánto se juega (Ing Cup: cada 4 años)
+        if not last or (today - datetime.date.fromisoformat(last)).days > max(365, int(cadence * 1.5)):
+            stale.append({"torneo": t["slug"], "ultima": last, "cada_dias": cadence})
         team = t["team"] = is_team(con, t)                                  # por equipos: no hay campeón individual
         start = next((i for i, e in enumerate(eds) if e["id"] == t["en_curso"]), 0)
         for e in eds[:start]:                                               # no debe haber ediciones más nuevas que la en curso
@@ -448,7 +458,8 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
                 elif mine != t["gte_campeon_id"]:
                     diff.append({"torneo": t["slug"], "edicion": lab, "nuestro": ch["name"], "gte": t["gte_campeon"], "fuente": ch["source"]})
     add("S1", "SEGUIMIENTO", "torneo seguido sin ediciones o sin edición en curso", nofix, "WARNING", "", t0)
-    add("S2", "SEGUIMIENTO", "torneo seguido sin partidas en el último año", stale, "WARNING", "¿la fuente se ha parado o el torneo ha desaparecido?", t0)
+    add("S2", "SEGUIMIENTO", "torneo seguido sin partidas desde hace más de lo normal", stale, "WARNING",
+        "más de un año, o de vez y media lo que suele pasar entre ediciones: ¿la fuente se ha parado o el torneo ha desaparecido?", t0)
     add("S4", "SEGUIMIENTO", "edición más nueva que la en curso (con menos de 5 partidas)", newer, "WARNING",
         "suele ser una partida con la edición mal puesta en kifumaster (número o fecha)", t0)
     add("S3", "SEGUIMIENTO", "partidas sin SGF en la edición en curso", sinsgf, "INFO", "lo que queda por bajar (kifubara_bajar o, con permiso, GtE)", t0)

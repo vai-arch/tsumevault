@@ -98,7 +98,8 @@ TMP = tempfile.mkdtemp(prefix="kifu_test_")
 DATA = os.path.join(TMP, "data")
 REPO = os.path.join(TMP, "repo")
 ENV = dict(os.environ, KIFU_BASE=BASE, KIFU_DATA=DATA, KIFU_REPO=REPO, KIFU_DELAY="0", KIFU_BACKOFF="0.01,0.01,0.01", PYTHONIOENCODING="utf-8",
-           KIFU_DUPS=os.path.join(TMP, "no-hay-duplicados.txt"), KIFU_PROMO=os.path.join(TMP, "no-hay-promocionados.txt"))
+           KIFU_DUPS=os.path.join(TMP, "no-hay-duplicados.txt"), KIFU_PROMO=os.path.join(TMP, "no-hay-promocionados.txt"),
+           KIFU_CORR=os.path.join(TMP, "no-hay-correcciones.txt"))
 
 
 def crawl(*args):
@@ -203,7 +204,10 @@ try:
     check("la del Title Match en su sección y sin fase", q("SELECT s.event_name, g.phase FROM ar_games g JOIN ar_sections s ON s.id=g.section_id WHERE g.id=?", TM) == [("52nd Meijin Title Match", "")])
     check("resultado corto (ts) y largo (g)", q("SELECT result, result_text FROM ar_games WHERE id=?", M[2]) == [("B+3.5", "Black wins by resignation")])
     check("jugadores con el nombre de ts (no el del índice)", q("SELECT p.name FROM ar_games g JOIN ar_players p ON p.id=g.black_id WHERE g.id=?", M[0]) == [("Hane Naoki",)])
-    check("sin sección pero con te: edición 51 asignada", q("SELECT e.slug, g.section_id FROM ar_games g JOIN ar_editions e ON e.id=g.edition_id WHERE g.id=?", LOOSE_TE) == [("51", None)])
+    check("sin sección pero con te: edición 51 asignada y una sección con el nombre de su evento",
+          q("SELECT e.slug, s.event_name FROM ar_games g JOIN ar_editions e ON e.id=g.edition_id JOIN ar_sections s ON s.id=g.section_id WHERE g.id=?", LOOSE_TE)
+          == [("51", q("SELECT event_name FROM ar_games WHERE id=?", LOOSE_TE)[0][0])], q("SELECT edition_id, section_id, event_name FROM ar_games WHERE id=?", LOOSE_TE))
+    check("ninguna partida visible sin sección", q("SELECT COUNT(*) FROM ar_games WHERE visible = 1 AND section_id IS NULL") == [(0,)])
     check("ya no queda ninguna partida sin edición", q("SELECT COUNT(*) FROM ar_games WHERE edition_id IS NULL") == [(0,)])
     oe = lambda gid: q("SELECT t.name, t.kind, e.slug, e.label, s.event_name, g.phase FROM ar_games g JOIN ar_editions e ON e.id=g.edition_id "
                        "JOIN ar_tournaments t ON t.slug=e.tournament_slug JOIN ar_sections s ON s.id=g.section_id WHERE g.id=?", gid)
@@ -332,6 +336,29 @@ try:
     rc, out = build()
     db = sqlite3.connect(os.path.join(DATA, "archive.db"))
     check("duplicados: quitar la línea la devuelve", db.execute("SELECT visible FROM ar_games WHERE id=?", (M[5],)).fetchall() == [(1,)])
+    db.close()
+    # correcciones.txt: mover de edición (con su SGF), ocultar, cambiar jugador, nivel; avisos de líneas malas
+    corr = os.path.join(TMP, "correcciones.txt")
+    with open(corr, "w", encoding="utf-8") as f:
+        f.write(f"# comentario\n{M[0]} -> meijin/51   # edición mal puesta\n{M[1]} ocultar\n{M[2]} blancas Jugador Nuevo\n"
+                f"{M[3]} nivel preliminar\n{M[4]} -> meijin/99\nesto no vale\n{'c' * 32} ocultar\n")
+    ENV["KIFU_CORR"] = corr
+    rc, out = build()
+    db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    log = open(os.path.join(DATA, "logs", sorted(f for f in os.listdir(os.path.join(DATA, "logs")) if f.startswith("build_"))[-1]), encoding="utf-8").read()
+    g = {r[0]: r[1:] for r in db.execute("SELECT g.id, e.slug, g.visible, pw.name, g.nivel, g.sgf_path, g.has_sgf FROM ar_games g JOIN ar_editions e ON e.id=g.edition_id JOIN ar_players pw ON pw.id=g.white_id")}
+    check("correcciones: movida a la 51 con su SGF", rc == 0 and g[M[0]][0] == "51" and g[M[0]][4:] == (f"meijin/51/{M[0]}.sgf", 1)
+          and os.path.exists(os.path.join(DATA, "lists", "meijin", "51", M[0] + ".sgf")), (g[M[0]], out[-300:]))
+    check("correcciones: oculta, jugador cambiado", g[M[1]][1] == 0 and g[M[2]][2] == "Jugador Nuevo")
+    check("correcciones: nivel (después del catálogo v2)", g[M[3]][3] == "preliminar", g[M[3]])
+    check("correcciones: avisos (edición que no existe, línea mala, id desconocido)",
+          "meijin/99: esa edición no existe" in log and "correcciones.txt línea 7" in log and "c" * 32 + " no está en el catálogo" in log, log[-900:])
+    db.close()
+    ENV["KIFU_CORR"] = os.path.join(TMP, "no-hay-correcciones.txt")
+    rc, out = build()
+    db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    check("correcciones: quitarlas lo deja como estaba (y el SGF vuelve a la 52)", db.execute("SELECT e.slug, g.visible FROM ar_games g JOIN ar_editions e ON e.id=g.edition_id WHERE g.id IN (?,?) ORDER BY g.id", (M[0], M[1])).fetchall()
+          == sorted([("52", 1), ("52", 1)]) and os.path.exists(os.path.join(DATA, "lists", "meijin", "52", M[0] + ".sgf")))
     db.close()
 finally:
     srv.shutdown()
