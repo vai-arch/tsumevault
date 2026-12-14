@@ -145,8 +145,8 @@ Cada partida lleva un **nivel** sacado de su fase: **título** (partida por el t
 
 ## Torneos seguidos (14-dic, acordado)
 
-34 torneos, marcados con « ; seguido» en `kifubara_torneos.txt` (algunos tienen dos nombres en kifubara):
-- **Japón (13):** Kisei, Meijin, Honinbo, Tengen, Oza, Judan, Gosei, Ryusei, NHK Cup, Women's Honinbo, Women's Kisei,
+33 torneos, marcados con « ; seguido» en `kifubara_torneos.txt` (algunos tienen dos nombres en kifubara):
+- **Japón (12):** Kisei, Meijin, Honinbo, Tengen, Oza, Judan, Gosei, NHK Cup, Women's Honinbo, Women's Kisei,
   Women's Meijin, Senko Cup Women's Saikyo.
 - **Corea (7):** Korea Baduk League, Myeongin, GS Caltex Cup, Supreme Player (Sopalcosanol), Korean Women's Baduk League,
   Female Kuksu, Female Kisung.
@@ -156,8 +156,8 @@ Cada partida lleva un **nivel** sacado de su fase: **título** (partida por el t
 - Fuera por ahora: Taiwán y los opcionales (Mlily, Globis, Kuksu Mountains, Changqi, CCTV, Guoshou y Qiwang chinos,
   Agon, Shinjin-O, Okan, IBK Women's World Masters). Siguen en el archivo, sin seguimiento activo.
 - Referencia: la lista de torneos de Go to Everyone (gotoeveryone.k2ss.info), consultada el 14-dic.
-- Ojo: kifubara no tiene partidas del **Ryusei** desde octubre de 2024, así que no hay fuente automática para sus
-  partidas nuevas. Y `otros-lanke-cup` de kifumaster mezcla la Lanke Cup nacional y la mundial: al promoverla habrá
+- Regla (14-dic): **sin fuente fiable de partidas, el torneo no se sigue.** Por eso el Ryusei queda fuera: kifubara no
+  tiene partidas suyas desde octubre de 2024. Y `otros-lanke-cup` de kifumaster mezcla la Lanke Cup nacional y la mundial: al promoverla habrá
   que separarlas.
 
 ## Vistas de seguimiento (idea, fase posterior)
