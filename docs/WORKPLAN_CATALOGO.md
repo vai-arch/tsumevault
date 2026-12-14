@@ -132,6 +132,17 @@ Cada fase va en su rama, con tests como hasta ahora (kifubara falso, catálogo p
 - Pendiente: elegir los torneos que se siguen de verdad (ver la conversación sobre Go to Everyone) y separar la
   completitud de las fases principales de la de las preliminares.
 
+## Niveles de ronda (14-dic, acordado)
+
+Cada partida lleva un **nivel** sacado de su fase: **título** (partida por el título o final a varias partidas),
+**principal** (liga, torneo principal, jornada de liga), **preliminar final** (la ronda que da plaza al principal) y
+**preliminar** (las anteriores). Son **importantes** las tres primeras.
+
+- Kifumaster: fase vacía → principal (título si la sección es «… Title Match»); «Final Preliminary» → preliminar final;
+  el resto → preliminar. Kifubara: tercera columna en `kifubara_fases.txt`. Excepciones por torneo en `kifubara_torneos.txt`.
+- Uso: completitud en dos cifras (importantes / preliminares; un torneo está completo si lo importante está al 100 %),
+  interruptor «solo rondas importantes» en la página, prioridad de descarga e informe mensual.
+
 ## 9. Decisiones que necesitaba (ya contestadas arriba)
 
 1. ~~**Alcance**~~ → profesionales, masculinos y femeninos (14-dic). Antes: ¿solo profesionales (títulos, ligas, mundiales)? ¿También torneos femeninos (recomendado: hoy casi todo
