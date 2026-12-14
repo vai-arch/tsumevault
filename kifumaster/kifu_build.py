@@ -23,7 +23,7 @@ RAW = os.path.join(DATA, "raw")
 REPO = os.environ.get("KIFU_REPO", os.path.dirname(HERE))      # raíz del repo: allí estaba el antiguo archive/sgf/
 DB = os.path.join(DATA, "archive.db")
 LISTS = os.path.join(DATA, "lists")
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE ar_meta (key TEXT PRIMARY KEY, value TEXT);
@@ -64,7 +64,11 @@ CREATE TABLE ar_games (
   has_sgf INTEGER NOT NULL DEFAULT 0,
   sgf_path TEXT,                                                    -- <torneo>/<edición>/<id>.sgf (relativo a lists/ y al sgf/ del servidor); NULL si está oculta
   visible INTEGER NOT NULL DEFAULT 1,                               -- 0 = de un torneo 'otros' o duplicada (duplicados.txt): no se muestra
-  first_seen TEXT NOT NULL                                          -- se conserva entre reconstrucciones
+  first_seen TEXT NOT NULL,                                         -- se conserva entre reconstrucciones
+  nivel TEXT,                                                       -- titulo | principal | preliminar final | preliminar (catalogo.py)
+  fuente TEXT,                                                      -- de dónde sale la partida: kifumaster | gte | kifubara
+  kifubara TEXT,                                                    -- uuid de kifubara, si la tiene
+  gte TEXT                                                          -- id del kifu en Go to Everyone, si lo tiene
 );
 CREATE INDEX ix_g_edition ON ar_games(edition_id, section_id, ord);
 CREATE INDEX ix_g_black ON ar_games(black_id, date);
@@ -459,13 +463,11 @@ def main():
         elif gm.get("edition_id") in hidden_ed and found.get(gid):
             has = True                                 # oculta: el SGF cuenta, pero no se mueve
         n_sgf += has
-        con.execute("INSERT INTO ar_games VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        con.execute("INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, result_text, edition_id, section_id, "
+                    "phase, ord, has_sgf, sgf_path, visible, first_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (gid, gm.get("event_name"), gm.get("date"), pid(gm.get("b")), pid(gm.get("w")), gm.get("result"),
                      gm.get("result_text"), gm.get("edition_id"), gm.get("section_id"), gm.get("phase"), gm.get("ord"),
                      int(has), rel, int(gm.get("edition_id") not in hidden_ed and gid not in dups), first_seen.get(gid, now)))
-    for gid in found:
-        if gid not in games:
-            warn(f"SGF de una partida que no está en el catálogo: {found[gid][0]} (no lo toco)")
     for src, rel in moved:
         print(f"  movido: {src} → lists/{rel}")
 
@@ -475,6 +477,15 @@ def main():
             con.execute("INSERT OR IGNORE INTO ar_player_aliases VALUES (?,?,?)", (r[1], players[r[0]], r[2] if len(r) > 2 else None))
     for name, p in players.items():
         con.execute("INSERT OR IGNORE INTO ar_player_aliases VALUES (?,?,?)", (name, p, "canonical"))
+
+    # catálogo v2: partidas de Go to Everyone y kifubara en los torneos seguidos (catalogo.py)
+    import catalogo
+    cat = catalogo.ampliar(con, DATA, LISTS, warn)
+    extra_ids = {r[0] for r in con.execute("SELECT id FROM ar_games WHERE fuente IN ('gte', 'kifubara')")} if cat else set()
+    n_sgf += cat.get("nuevas_con_sgf", 0)
+    for gid in found:
+        if gid not in games and gid not in extra_ids:
+            warn(f"SGF de una partida que no está en el catálogo: {found[gid][0]} (no lo toco)")
 
     # país de cada torneo visible: excepción de paises.txt o, si no, el idioma de su nombre original
     overrides = read_countries(warn)
@@ -505,6 +516,7 @@ def main():
         con_sgf=n_sgf,
         sgf_movidos=len(moved),
         nuevas=sum(1 for gid in games if gid not in first_seen) if first_seen else 0,
+        **{f"catalogo_{k}": v for k, v in sorted(cat.items())},
     )
     write_lists(con)
     con.close()
@@ -532,7 +544,7 @@ def write_lists(con):
     página). NO se borra nada: en estas carpetas viven también los SGF. Las listas de carpetas que ya no
     son ediciones (torneo renombrado…) se quitan para que no confundan; sus SGF ya los movió main()."""
     current = set()
-    q = """SELECT e.tournament_slug, e.slug, g.id, g.has_sgf FROM ar_games g
+    q = """SELECT e.tournament_slug, e.slug, g.id, g.has_sgf OR COALESCE(g.fuente, 'kifumaster') <> 'kifumaster' FROM ar_games g
            JOIN ar_editions e ON e.id = g.edition_id
            LEFT JOIN ar_sections s ON s.id = g.section_id
            WHERE g.visible = 1

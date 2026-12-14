@@ -237,6 +237,35 @@ kifubara (archivo, no seguidos) quedan para después: cada uno necesita revisar 
 Tests: `test_kifu.py` (unir, partir por fecha y edición, aviso de condición mal escrita); los tests ya no leen los
 `promocionados.txt`/`duplicados.txt` reales.
 
+### C2 — Catálogo ampliado con GtE y kifubara (14-dic, hecho)
+
+`kifumaster/catalogo.py`, llamado por `kifu_build.py` al final de cada reconstrucción (no descarga nada; usa
+`data/gte/` de `gte_leer` y `data/kifubara/games.tsv` de `kifubara_leer`). Esquema 6: `ar_games` gana `nivel`
+(titulo | principal | preliminar final | preliminar), `fuente` (kifumaster | gte | kifubara), `kifubara` (uuid) y `gte`
+(id del kifu). El INSERT de kifu_build va ya por nombre de columna.
+- Todas las partidas de kifumaster reciben nivel (sección «… Title Match» → título; sin fase → principal; Final
+  Preliminary → preliminar final; otra fase → preliminar).
+- Cada partida de GtE de un torneo seguido se busca en el archivo (pareja y fecha ±1; o un jugador reconocido, ese día,
+  ese torneo). Si está, se le anota nivel, kifu de GtE y uuid de kifubara. Si no, entra nueva en su edición (la de sus
+  partidas ya conocidas, o la del mismo número, o se crea; en la KBL por temporada «2026-2027») y en una sección por
+  fase de GtE. Id = uuid de kifubara sin guiones si kifubara la tiene (fuente kifubara), si no md5 de la identidad GtE
+  (fuente gte). Colores por el resultado (B+ → el ganador llevaba negras). Fechas «MM-DD» de GtE: el año en que casan
+  con algo; si no, el último año que no quede después de la última fecha completa de la página.
+- Ligas femeninas coreana y china (seguidos sin GtE): partidas de kifubara que no estén, en la edición cuyo intervalo
+  las contiene (o la última si son posteriores, hasta 200 días), sección «kifubara», fase por `kifubara_fases.txt`.
+- `games_pendientes.txt` sigue siendo solo para las de kifumaster.
+
+Con los datos de Victor (réplica): 3.150 anotadas, **1.007 nuevas solo de GtE**, **494 nuevas de kifubara**, 2 ediciones
+nuevas (KBL 2026-2027 incluida), 45 de GtE sin ganador o sin fecha se saltan; 0 parejas repetidas el mismo día.
+Niveles de las visibles: título 2.504, principal 98.117, preliminar final 623, preliminar 16.792.
+Tests: `tests/test_catalogo.py` (15).
+
+### C3 — Bajada desde el catálogo (14-dic, hecho)
+
+`kifubara_cruce` incluye siempre las partidas del catálogo que ya traen uuid de kifubara (réplica: 1.923 → 3.306 en los
+kifubara.txt). `kifubara_bajar` ordena lo pendiente: torneos seguidos con nivel importante primero, luego seguidos
+preliminares, luego el resto; dentro, lo más reciente primero. Mismo tope (100/día) y mismas pausas.
+
 ## Vistas de seguimiento (idea, fase posterior)
 
 A Victor le gusta cómo presenta los datos Go to Everyone: por torneo, la edición en curso y el campeón vigente

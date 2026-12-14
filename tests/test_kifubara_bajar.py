@@ -145,6 +145,21 @@ reset(); write_lists({"t/e": [7]})
 f = Fake({7: (200, b"(\r\n;GM[1])")}); n, out, _ = go(f)
 check("acepta '(' + salto de línea + ';'", n == 1, out)
 
+# ── orden de prioridad desde el catálogo ──
+import sqlite3
+dbp, tp = os.path.join(TMP, "prio.db"), os.path.join(TMP, "prio_torneos.txt")
+open(tp, "w", encoding="utf-8").write("Honinbo = honinbo ; seguido\nX = otro\nY = promover: otros-z ; seguido\n")
+c = sqlite3.connect(dbp)
+c.executescript("CREATE TABLE ar_editions (id INTEGER, tournament_slug TEXT); CREATE TABLE ar_games (id TEXT, edition_id INTEGER, date TEXT, nivel TEXT);"
+                "INSERT INTO ar_editions VALUES (1,'honinbo'),(2,'otro'),(3,'otros-z');"
+                "INSERT INTO ar_games VALUES ('a',2,'2026-12-01','titulo'),('b',1,'2025-01-01','preliminar'),('c',1,'2025-01-01','principal'),"
+                "('d',1,'2026-06-01','titulo'),('e',3,'2020-01-01','principal');")
+c.commit(); c.close()
+pr = kb.priorities(dbp, tp)
+check("prioridad: seguidos importantes (más reciente primero), seguidos preliminares, luego el resto",
+      sorted("abcde", key=lambda x: pr[x]) == ["d", "c", "e", "b", "a"], sorted("abcde", key=lambda x: pr[x]))
+check("sin archive.db, sin prioridades", kb.priorities(os.path.join(TMP, "no.db"), tp) == {})
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{N - F}/{N} PASS" if not F else f"\n{F} FAIL de {N}")
 sys.exit(1 if F else 0)

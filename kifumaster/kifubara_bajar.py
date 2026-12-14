@@ -18,7 +18,7 @@ Cuidados:
     3 fallos seguidos.
   - Nunca sobrescribe un SGF que ya esté en la carpeta, y lo que ya se bajó o falló no se vuelve a pedir.
 """
-import argparse, datetime, os, random, re, sys, time
+import argparse, sqlite3, datetime, os, random, re, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("KIFU_DATA", os.path.join(HERE, "data"))
@@ -57,6 +57,34 @@ def pending(lists=LISTS):
     return out
 
 
+def priorities(db=None, torneos=None):
+    """id → clave de orden: primero los torneos seguidos (kifubara_torneos.txt, «; seguido») y, dentro, título,
+    principal y preliminar final antes que las preliminares; luego lo más reciente. Sin archive.db, {}."""
+    db = db or os.path.join(DATA, "archive.db")
+    torneos = torneos or os.path.join(HERE, "kifubara_torneos.txt")
+    if not os.path.exists(db):
+        return {}
+    seguidos = set()
+    if os.path.exists(torneos):
+        for line in open(torneos, encoding="utf-8-sig"):
+            line = line.split("#", 1)[0].rstrip()
+            if " = " in line and line.endswith("; seguido"):
+                seguidos.add(line.split(" = ", 1)[1].replace("; seguido", "").replace("promover:", "").strip())
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        has_nivel = any(r[1] == "nivel" for r in con.execute("PRAGMA table_info(ar_games)"))
+        q = "SELECT g.id, e.tournament_slug, g.date, " + ("g.nivel" if has_nivel else "NULL") + \
+            " FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id"
+        out = {}
+        for gid, slug, date, nivel in con.execute(q):
+            imp = nivel in ("titulo", "principal", "preliminar final") if nivel else True
+            inv = "".join(chr(0x7e - ord(c) + 0x20) if " " <= c <= "~" else c for c in (date or ""))   # más reciente primero
+            out[gid.lower()] = ((0 if slug in seguidos else 2) + (0 if imp else 1), inv)
+        return out
+    finally:
+        con.close()
+
+
 def read_ledger(path=LEDGER):
     """Filas del registro: (fecha y hora, id, uuid, estado)."""
     rows = []
@@ -88,6 +116,8 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
     todo = [p for p in pending(lists)
             if not os.path.exists(os.path.join(p[0], p[1] + ".sgf")) and p[1] not in done
             and (retry or p[1] not in failed)]
+    rank = priorities()
+    todo.sort(key=lambda p: rank.get(p[1], (9, "")))            # sort estable: sin catálogo, el orden de carpetas
     budget = max(0, min(max_now, DAILY_MAX - used))
     log(f"Pendientes en kifubara.txt: {len(todo)}. Hoy ya se han pedido {used} de {DAILY_MAX}; "
         f"en esta pasada, como mucho {budget}.")

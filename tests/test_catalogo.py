@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Tests de kifumaster/catalogo.py (catálogo v2, C2) con un archivo pequeño, una página de GtE escrita a mano
+y un índice de kifubara de mentira.   python tests/test_catalogo.py"""
+import importlib.util, json, os, sqlite3, sys, tempfile
+
+N = F = 0
+def check(name, cond, extra=""):
+    global N, F
+    N += 1
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond or not extra else "  " + str(extra)[:900]))
+    F += 0 if cond else 1
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp()
+DATA, LISTS = os.path.join(TMP, "data"), os.path.join(TMP, "data", "lists")
+for k, v in (("KIFU_DATA", DATA), ("KIFU_GOGOD_ALIAS", os.path.join(TMP, "no.txt"))):
+    os.environ[k] = v
+open(os.path.join(TMP, "gte_torneos.txt"), "w").write("jp/honinbo = honinbo\n")
+open(os.path.join(TMP, "kb_torneos.txt"), "w").write("Honinbo = honinbo ; seguido\nWomen's League = wl ; seguido\nOtra cosa = ignorar\n")
+open(os.path.join(TMP, "kb_fases.txt"), "w").write("Final Preliminary => Final Preliminary\nPrelim => Preliminary\n")
+os.environ.update(GTE_TORNEOS=os.path.join(TMP, "gte_torneos.txt"), KIFUBARA_TORNEOS=os.path.join(TMP, "kb_torneos.txt"),
+                  KIFUBARA_FASES=os.path.join(TMP, "kb_fases.txt"))
+sys.path.insert(0, os.path.join(ROOT, "kifumaster"))
+spec = importlib.util.spec_from_file_location("kb_build", os.path.join(ROOT, "kifumaster", "kifu_build.py"))
+kb = importlib.util.module_from_spec(spec); spec.loader.exec_module(kb)
+import catalogo
+
+R = lambda w, kifu, res, date: (f'<span class="tournament-result"><span class="tournament-result-item">{w}</span>'
+                                + (f'<span class="tournament-result-item"><a href="/kifu/jp/{kifu}" type="application/x-go-sgf">{res}</a></span>'
+                                   if kifu else f'<span class="tournament-result-item">{res}</span>')
+                                + f'<span class="tournament-result-item">{date}</span></span>')
+PAGE = f'''<html><main><article class="news-body"><h2>81st Honinbo</h2>
+<section><h3>Title match</h3><div class="scrollable-content"><TABLE class="title-medium">
+ <TR class="center"><TH>Players</TH>
+  <TH><span class="tournament-result"><span class="tournament-result-item">1st round</span><span class="tournament-result-item">2026-05-13</span></span></TH></TR>
+ <TR><TD class="back15">Ichiriki Ryo (Honinbo)</TD><TD class="center back0"></TD></TR>
+ <TR><TD class="back6 bold">Otake Yu (9 dan)</TD><TD class="center back6"><a href="/kifu/jp/81_honinbo_tm_1" type="application/x-go-sgf">W+R</a></TD></TR>
+</TABLE></div></section>
+<section><h3>Tournament table</h3><div class="scrollable-content"><TABLE class="tournament-medium">
+ <TR class="center"><TH>Players</TH><TH>1st round</TH><TH>Semifinals</TH><TH>Final</TH></TR>
+ <TR><TD class="back0">Shibano Toramaru(K)</TD><TD rowspan="2" class="center">{R("Kono Rin","t_1_1","W+R","02-12")}</TD>
+     <TD rowspan="3" class="center">{R("Kono Rin","t_sf_1","B+R","03-01")}</TD><TD rowspan="5" class="center">{R("Otake Yu","t_c","B+2.5","03-30")}</TD></TR>
+ <TR><TD class="back1">Kono Rin(9d)</TD></TR>
+ <TR><TD class="back0">Iyama Yuta(G)</TD></TR>
+ <TR><TD class="back0">Otake Yu(9d)</TD><TD rowspan="2" class="center">{R("Otake Yu","","W+3.5","01-29")}</TD><TD rowspan="2" class="center"></TD></TR>
+ <TR><TD class="back0">Wu Boyi(6d)</TD></TR>
+</TABLE></div></section>
+<section><h3>Last preliminary</h3><div class="table-wrap"><ul class="table-list"><li class="table-list_item"><div>
+ <table class="inner-table"><thead class="inner-table_header"><tr><th>Players</th><th>Final</th></tr></thead><tbody>
+ <tr><td>Hane Naoki(9d)</td><td rowspan="2">{R("Hane Naoki","","B+R","12-04")}</td></tr>
+ <tr><td>Nyu Eiko(3d)</td></tr>
+ </tbody></table></div></li></ul></div></section>
+</article></main></html>'''
+
+os.makedirs(os.path.join(DATA, "gte", "jp", "honinbo"))
+open(os.path.join(DATA, "gte", "jp", "honinbo", "81.html"), "w", encoding="utf-8").write(PAGE)
+json.dump({"jp/honinbo": {"ediciones": {"81": {"modificada": "2026-06-01T00:00:00", "leida": "2026-06-02T00:00:00"}}}},
+          open(os.path.join(DATA, "gte", "estado.json"), "w"))
+UU = "aaaaaaaa-bbbb-cccc-dddd-000000000001"
+os.makedirs(os.path.join(DATA, "kifubara"))
+rows = [("uuid", "negras", "blancas", "fecha", "torneo", "ronda", "resultado", "leida"),
+        (UU, "Kono Rin", "Iyama Yuta", "2026-03-01", "Honinbo", "Semifinal", "B+R", ""),
+        ("aaaaaaaa-bbbb-cccc-dddd-000000000002", "Ueno Asami", "Fujisawa Rina", "2026-11-05", "Women's League", "Round 3", "W+R", ""),
+        ("aaaaaaaa-bbbb-cccc-dddd-000000000003", "Ueno Asami", "Nyu Eiko", "2026-10-05", "Women's League", "Prelim B", "B+R", ""),
+        ("aaaaaaaa-bbbb-cccc-dddd-000000000004", "Ueno Asami", "Kato Chie", "2026-10-07", "Women's League", "Round 1", "B+R", ""),
+        ("aaaaaaaa-bbbb-cccc-dddd-000000000005", "X", "Y", "2026-10-07", "Otra cosa", "", "B+R", "")]
+open(os.path.join(DATA, "kifubara", "games.tsv"), "w", encoding="utf-8").write("".join("\t".join(r) + "\n" for r in rows))
+# el SGF de la partida de kifubara ya está en su sitio
+os.makedirs(os.path.join(LISTS, "honinbo", "81"))
+open(os.path.join(LISTS, "honinbo", "81", UU.replace("-", "") + ".sgf"), "w").write("(;GM[1])")
+
+con = sqlite3.connect(":memory:")
+con.executescript(kb.SCHEMA)
+P = {}
+for n in ("Kono Rin", "Shibano Toramaru", "Otake Yu", "Ichiriki Ryo", "Ueno Asami", "Fujisawa Rina", "Kato Chie"):
+    P[n] = con.execute("INSERT INTO ar_players (name) VALUES (?)", (n,)).lastrowid
+    con.execute("INSERT INTO ar_player_aliases VALUES (?,?,?)", (n, P[n], "canonical"))
+con.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('honinbo', 'Honinbo', 'kifumaster')")
+con.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('wl', 'Women League', 'promocionado')")
+e81 = con.execute("INSERT INTO ar_editions (tournament_slug, slug, label, date_from, date_to, ord) VALUES ('honinbo','81','81st','2026-01-01','2026-06-30',0)").lastrowid
+ewl = con.execute("INSERT INTO ar_editions (tournament_slug, slug, label, date_from, date_to, ord) VALUES ('wl','2026','2026','2026-10-01','2026-10-31',0)").lastrowid
+s1 = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord) VALUES (?, '81st Honinbo', 0)", (e81,)).lastrowid
+s2 = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord) VALUES (?, 'Women League', 0)", (ewl,)).lastrowid
+ins = lambda gid, d, b, w, res, eid, sid, ph="": con.execute(
+    "INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, section_id, phase, ord, has_sgf, visible, first_seen) "
+    "VALUES (?,?,?,?,?,?,?,?,?,0,0,1,'x')", (gid, "e", d, b, w, res, eid, sid, ph))
+ins("k" * 32, "2026-02-12", P["Shibano Toramaru"], P["Kono Rin"], "W+R", e81, s1)
+ins("m" * 32, "2026-10-07", P["Ueno Asami"], P["Kato Chie"], "B+R", ewl, s2)        # la de kifubara 4 ya está
+
+avisos = []
+st = catalogo.ampliar(con, DATA, LISTS, avisos.append)
+q = lambda sql, *a: con.execute(sql, a).fetchall()
+nm = lambda i: q("SELECT name FROM ar_players WHERE id=?", i)[0][0]
+games = {r[0]: r[1:] for r in q("SELECT g.id, s.event_name, g.phase, g.nivel, g.fuente, g.kifubara, g.gte, g.date, g.black_id, g.white_id, g.result, g.has_sgf, g.sgf_path FROM ar_games g JOIN ar_sections s ON s.id=g.section_id")}
+check("sin avisos", avisos == [], avisos)
+check("la que ya estaba: se anota nivel principal, kifu de GtE, fuente kifumaster", games["k" * 32][2:6] == ("principal", "kifumaster", None, "t_1_1"), games["k" * 32])
+kid = UU.replace("-", "")
+check("la que tiene kifubara: id = uuid sin guiones, fuente kifubara, con su SGF ya en su sitio",
+      kid in games and games[kid][3:5] == ("kifubara", UU) and games[kid][10] == 1 and games[kid][11] == f"honinbo/81/{kid}.sgf", games.get(kid))
+check("…y en su sección por fase de GtE, con fecha del año de la edición", games[kid][0] == "Tournament table" and games[kid][6] == "2026-03-01")
+gte = [v for v in games.values() if v[3] == "gte"]
+check("4 partidas solo de GtE (título, final, 1.ª ronda, preliminar final)", len(gte) == 4, gte)
+tit = [v for v in gte if v[2] == "titulo"]
+check("título: nivel titulo, W+R → el ganador (Otake) lleva blancas", len(tit) == 1 and nm(tit[0][8]) == "Otake Yu" and tit[0][6] == "2026-05-13", tit)
+fin = [v for v in gte if v[5] == "t_c"]
+check("final B+2.5 → ganador con negras", len(fin) == 1 and nm(fin[0][7]) == "Otake Yu" and nm(fin[0][8]) == "Kono Rin")
+lp = [v for v in gte if v[0] == "Last preliminary"]
+check("preliminar final: fase Final Preliminary, fecha 12-04 del año anterior (es posterior a la edición)",
+      len(lp) == 1 and lp[0][1:3] == ("Final Preliminary", "preliminar final") and lp[0][6] == "2025-12-04", lp)
+check("jugador desconocido (Wu Boyi) creado", q("SELECT COUNT(*) FROM ar_players WHERE name='Wu Boyi'") == [(1,)])
+wl = {v[4]: v for v in games.values() if v[4] and v[4].endswith(("02", "03"))}
+check("liga sin GtE: entra la de kifubara en la edición por fecha (aunque sea posterior), sección kifubara",
+      len(wl) == 2 and all(v[0] == "kifubara" and v[3] == "kifubara" for v in wl.values()), wl)
+check("…con la fase de kifubara_fases", wl[UU[:-1] + "3"][1:3] == ("Preliminary", "preliminar") and wl[UU[:-1] + "2"][1:3] == ("", "principal"))
+check("la de kifubara que ya estaba no se repite; ignorar no entra", st["kifubara_ya_en_archivo"] == 1 and not any(v[4] and v[4].endswith("05") for v in games.values()), dict(st))
+check("recuentos de la edición actualizados", q("SELECT game_count FROM ar_editions WHERE id=?", e81) == [(6,)], q("SELECT game_count FROM ar_editions"))
+st2 = catalogo.ampliar(con, DATA, LISTS, avisos.append)
+check("segunda pasada: no añade nada", not any(k.startswith("nuevas_") and v for k, v in st2.items()), dict(st2))
+check("nivel_kifumaster", [catalogo.nivel_kifumaster(p, e) for p, e in (("", "Kisei Title Match"), ("", "Kisei"), ("Final Preliminary", ""), ("Preliminary B", ""))]
+      == ["titulo", "principal", "preliminar final", "preliminar"])
+print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
+sys.exit(1 if F else 0)

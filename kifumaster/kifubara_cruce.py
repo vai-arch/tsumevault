@@ -8,6 +8,7 @@
 Casa igual que kifu_gogod.py: fecha (exacta, ±1, ±2 días) + pareja de jugadores (alias de kifumaster, diccionario de
 GoGoD si está en data/gogod/, kifumaster/gogod_alias.txt) y que no discrepe el ganador. Escribe:
   - data/kifubara_faltan.csv (Excel en español): torneo, edición, año, sección, fase, fecha, negras, blancas, id, enlace
+Las partidas que el catálogo v2 (catalogo.py) sacó de kifubara ya traen su uuid y entran siempre.
   - en cada carpeta de edición con alguna, kifubara.txt: «<id> <enlace>  negras – blancas, fecha» por línea, para
     bajarlas a mano desde la web y guardarlas como <id>.sgf en esa carpeta (los kifubara.txt viejos se rehacen).
 No baja nada de kifubara.
@@ -53,21 +54,22 @@ def main(argv=None):
     for d, _, files in os.walk(LISTS):
         rel = os.path.relpath(d, LISTS).replace("\\", "/")
         on_disk.update(f"{rel}/{n[:-4].lower()}.sgf" for n in files if n.lower().endswith(".sgf"))
-    q = """SELECT g.id, g.date, g.phase, g.sgf_path, t.slug, t.name, e.slug, e.label, e.date_from, e.date_to, s.event_name,
+    has_kb = any(r[1] == "kifubara" for r in con.execute("PRAGMA table_info(ar_games)"))
+    q = """SELECT g.id, g.date, g.phase, g.sgf_path, """ + ("g.kifubara" if has_kb else "NULL") + """, t.slug, t.name, e.slug, e.label, e.date_from, e.date_to, s.event_name,
                   pb.name, pw.name
            FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug
            LEFT JOIN ar_sections s ON s.id = g.section_id
            LEFT JOIN ar_players pb ON pb.id = g.black_id LEFT JOIN ar_players pw ON pw.id = g.white_id
            WHERE g.visible = 1 AND t.kind <> 'otros' AND g.sgf_path IS NOT NULL"""
     missing = collections.Counter(); found = collections.Counter(); rows = []
-    for gid, date, phase, path, ts, tn, es, el, df, dt, sec, nb, nw in con.execute(q):
+    for gid, date, phase, path, kbu, ts, tn, es, el, df, dt, sec, nb, nw in con.execute(q):
         if path.lower() in on_disk:
             continue
         fase = "Main" if phase == "" else (phase or "(sin fase)")
         if fase != "Main" and not args.todas:
             continue
         missing[tn] += 1
-        g = matched.get(gid)
+        g = matched.get(gid) or ({"fn": kbu} if kbu else None)    # las del catálogo v2 ya traen su uuid
         if g:
             found[tn] += 1
             rows.append((tn, el or es, (dt or df or "")[:4], sec or "", fase, (date or "")[:10], nb or "", nw or "", gid,
