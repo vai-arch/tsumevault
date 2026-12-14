@@ -143,6 +143,31 @@ Cada partida lleva un **nivel** sacado de su fase: **título** (partida por el t
 - Uso: completitud en dos cifras (importantes / preliminares; un torneo está completo si lo importante está al 100 %),
   interruptor «solo rondas importantes» en la página, prioridad de descarga e informe mensual.
 
+## Torneos seguidos (14-dic, acordado)
+
+34 torneos, marcados con « ; seguido» en `kifubara_torneos.txt` (algunos tienen dos nombres en kifubara):
+- **Japón (13):** Kisei, Meijin, Honinbo, Tengen, Oza, Judan, Gosei, Ryusei, NHK Cup, Women's Honinbo, Women's Kisei,
+  Women's Meijin, Senko Cup Women's Saikyo.
+- **Corea (7):** Korea Baduk League, Myeongin, GS Caltex Cup, Supreme Player (Sopalcosanol), Korean Women's Baduk League,
+  Female Kuksu, Female Kisung.
+- **China (6):** Chinese A League, Chinese Women's League A, Tianyuan, Mingren, Qisheng, GBA Cup (Wanqu Cup / Grand Champion).
+- **Mundiales (8):** Samsung, LG, Chunlan, Ing, Nongshim, Lanke Cup World Open, World Go Immortal (Shinhan Bank),
+  Wu Qingyuan Cup, Senko Cup World Women's.
+- Fuera por ahora: Taiwán y los opcionales (Mlily, Globis, Kuksu Mountains, Changqi, CCTV, Guoshou y Qiwang chinos,
+  Agon, Shinjin-O, Okan, IBK Women's World Masters). Siguen en el archivo, sin seguimiento activo.
+- Referencia: la lista de torneos de Go to Everyone (gotoeveryone.k2ss.info), consultada el 14-dic.
+- Ojo: kifubara no tiene partidas del **Ryusei** desde octubre de 2024, así que no hay fuente automática para sus
+  partidas nuevas. Y `otros-lanke-cup` de kifumaster mezcla la Lanke Cup nacional y la mundial: al promoverla habrá
+  que separarlas.
+
+## Vistas de seguimiento (idea, fase posterior)
+
+A Victor le gusta cómo presenta los datos Go to Everyone: por torneo, la edición en curso y el campeón vigente
+(«Holding: 51, Winner: Shibano Toramaru»); por edición, cada fase con sus cuadros (preliminar final como pares,
+preliminares por bloques), resultado, ganador, fecha y enlace al kifu; resultados recientes; balance de los campeones.
+Lo tomamos como modelo de las vistas de seguimiento (§ fases), calculadas con nuestros datos. No usamos Go to Everyone
+como fuente sin permiso del autor.
+
 ## 9. Decisiones que necesitaba (ya contestadas arriba)
 
 1. ~~**Alcance**~~ → profesionales, masculinos y femeninos (14-dic). Antes: ¿solo profesionales (títulos, ligas, mundiales)? ¿También torneos femeninos (recomendado: hoy casi todo
