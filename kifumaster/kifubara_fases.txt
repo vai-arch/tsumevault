@@ -1,0 +1,17 @@
+# Rondas de kifubara → fase del archivo (C0, borrador 14-dic-2026). Ver docs/WORKPLAN_CATALOGO.md §5.
+# Una regla por línea:  <expresión regular, sin distinguir mayúsculas> => <fase>
+# Se aplica la primera que case. «(principal)» = tabla principal (fase vacía, como en kifumaster); «(título)» = la
+# partida va a la sección del título o la final a varias partidas («51st Kisei Title Match»).
+# Las rondas que no casen con nada van a «(principal)» y salen en el informe.
+\b(title match|challenge|challenger match)\b                    => (título)
+^(game \d+|game \d+/\d+|final,? game \d+.*|title,? game \d+)$     => (título)
+\bfinal preliminary\b|\bpreliminary final\b                       => Final Preliminary
+\bA preliminary\b|\bpreliminary A\b                               => Preliminary A
+\bB preliminary\b|\bpreliminary B\b                               => Preliminary B
+\bC preliminary\b|\bpreliminary C\b                               => Preliminary C
+\b(1st|first) preliminary\b                                       => 1st Preliminary
+\b(2nd|second) preliminary\b                                      => 2nd Preliminary
+\b(3rd|third) preliminary\b                                       => 3rd Preliminary
+\bfinal tournament preliminary\b                                  => Preliminary
+\bpreliminar(y|ies)\b|\bqualifier\b|\bqualification\b             => Preliminary
+.*                                                                => (principal)

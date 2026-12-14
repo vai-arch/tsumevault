@@ -113,9 +113,19 @@ descargas no, porque necesitan tu sesión.
 
 Cada fase va en su rama, con tests como hasta ahora (kifubara falso, catálogo pequeño).
 
+## C0, borrador (14-dic)
+
+- Alcance decidido: **profesionales, masculinos y femeninos**.
+- `kifumaster/kifubara_torneos.txt`: los torneos de kifubara con partidas desde 2025. 50 van a torneos que ya existen,
+  58 profesionales que hoy están en «otros» se promoverían (18 marcados DUDOSO), 10 serían nuevos y el resto se ignora
+  (amateurs, juveniles, veteranos, exhibiciones, entrenamientos, online, nombres sueltos). Pendiente de revisión.
+- `kifumaster/kifubara_fases.txt`: reglas de ronda → fase. Con las partidas de 2025-2026 de los torneos elegidos, 7.388
+  van a la tabla principal, 2.027 a «Preliminary», 859 a Preliminary A/B/C, 315 a la sección del título y 142 a «Final
+  Preliminary».
+
 ## 9. Decisiones que necesito de ti
 
-1. **Alcance:** ¿solo profesionales (títulos, ligas, mundiales)? ¿También torneos femeninos (recomendado: hoy casi todo
+1. ~~**Alcance**~~ → profesionales, masculinos y femeninos (14-dic). Antes: ¿solo profesionales (títulos, ligas, mundiales)? ¿También torneos femeninos (recomendado: hoy casi todo
    el Go femenino está en «otros»)? ¿Juveniles (Future Stars, Wu Qingyuan Cup)? ¿Amateurs (Prime Minister's Cup)?
    ¿Partidas de entrenamiento (Japanese National Squad Training, Fox Weiqi Research Society)?
 2. **Kifumaster a partir de ahora:** (a) congelar su catálogo en la última lectura (26-nov-2026) y que lo nuevo venga
