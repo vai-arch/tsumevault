@@ -1,0 +1,451 @@
+"""archive_follow.py — vistas de seguimiento del archivo (docs/WORKPLAN_CATALOGO.md, «Vistas de seguimiento»).
+
+Solo lectura de archive.db, como archive_api.py (que registra estas rutas):
+    /archive/follow                   torneos seguidos: edición en curso, estado, campeón vigente, SGF; y resultados recientes
+    /archive/edition?id=<n>           una edición por fases: serie por el título, ligas, rondas; con su campeón
+    /archive/champions?tournament=s   campeón de cada edición y títulos por jugador
+    /archive/audit[?summary=1][&check=ID,…][&verbose=1][&skip_integrity=1]
+                                      comprobaciones de coherencia, con la misma forma que /db/audit de la app
+
+El campeón es SIEMPRE el nuestro, calculado con nuestras partidas (decisión de Victor, 14-dic-2026):
+  1. la serie por el título (nivel «titulo»): quien gana más partidas;
+  2. si no hay, la final (ronda con «final», sin semi/cuarto): quien gana más partidas de la final;
+  3. si tampoco, la última partida principal de la edición, si tiene al menos 3 (fuente «última partida»: la auditoría lo avisa).
+Una edición en curso no tiene campeón todavía (se da quién va por delante). El campeón de GtE solo se usa en la
+auditoría, para detectar diferencias.
+"""
+import collections
+import datetime
+import re
+import time
+
+import archive_api as aa
+
+RECENT_DAYS = 14
+OPEN_DAYS = 60                       # sin datos de GtE, una edición en curso «está en juego» si jugó hace menos de esto
+FINAL_RE = re.compile(r"\bfinal", re.I)
+NOT_FINAL_RE = re.compile(r"semi|quarter|preliminary|1/\d|cuart", re.I)
+
+
+def _cols(con, table):
+    return {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+
+
+def _ready(con):
+    return "seguido" in _cols(con, "ar_tournaments") and "nivel" in _cols(con, "ar_games")
+
+
+def _today():
+    return datetime.date.today()
+
+
+def winner_side(result):
+    r = (result or "").strip().upper()
+    return "b" if r.startswith("B+") else "w" if r.startswith("W+") else None
+
+
+_EG_SQL = """SELECT g.id, g.date, g.result, g.black_id, pb.name AS black, g.white_id, pw.name AS white, g.nivel, g.ronda,
+                    g.phase, g.section_id, g.fuente, s.event_name AS section, s.tipo AS tipo, s.ord AS sord
+             FROM ar_games g JOIN ar_sections s ON s.id = g.section_id
+             LEFT JOIN ar_players pb ON pb.id = g.black_id LEFT JOIN ar_players pw ON pw.id = g.white_id
+             WHERE g.edition_id = ? AND g.visible = 1"""
+
+
+def edition_games(con, eid):
+    out = []
+    for r in con.execute(_EG_SQL + " ORDER BY s.ord, g.date, g.ord", (eid,)):
+        d = dict(r)
+        side = winner_side(d["result"])
+        d["winner_id"] = d["black_id"] if side == "b" else d["white_id"] if side == "w" else None
+        d["winner"] = d["black"] if side == "b" else d["white"] if side == "w" else None
+        out.append(d)
+    return out
+
+
+def series(games):
+    """Marcador de una serie: [(jugador_id, nombre, victorias)] de más a menos, sin partidas sin ganador."""
+    wins, names = collections.Counter(), {}
+    for g in games:
+        for pid, nm in ((g["black_id"], g["black"]), (g["white_id"], g["white"])):
+            wins[pid] += 0
+            names[pid] = nm
+        if g["winner_id"] is not None:
+            wins[g["winner_id"]] += 1
+    return sorted(((p, names[p], n) for p, n in wins.items()), key=lambda x: (-x[2], x[1] or ""))
+
+
+def is_open(con, t, eid, games, today=None):
+    """¿La edición sigue en juego? La en curso según GtE, si GtE aún no le da campeón; la en curso nuestra (la de GtE o una
+    más nueva cuyas preliminares ya se juegan), si ha jugado hace menos de OPEN_DAYS días. Las demás, terminadas."""
+    if t["gte_en_curso"] == eid and t["gte_cerrada"] is not None:
+        return not t["gte_cerrada"]
+    if t["en_curso"] != eid:
+        return False
+    last = max((g["date"] or "" for g in games), default="")
+    try:
+        return (today or _today()) - datetime.date.fromisoformat(last[:10]) <= datetime.timedelta(days=OPEN_DAYS)
+    except ValueError:
+        return False
+
+
+def champion(games, open_):
+    """{'id','name','score','source','open','leader'} o None si no hay manera de saberlo.
+    source: 'titulo' | 'final' | 'ultima'. Con la edición abierta no hay campeón: 'leader' es quien va delante."""
+    played = [g for g in games if g["winner_id"] is not None]
+    tit = [g for g in played if g["nivel"] == "titulo"]
+    fin = [g for g in played if g["nivel"] == "principal" and g["ronda"] and FINAL_RE.search(g["ronda"]) and not NOT_FINAL_RE.search(g["ronda"])]
+    for src, gs in (("titulo", tit), ("final", fin)):
+        if gs:
+            sc = series(gs)
+            score = "–".join(str(x[2]) for x in sc[:2])
+            lead = sc[0] if len(sc) == 1 or sc[0][2] > sc[1][2] else None
+            res = {"source": src, "score": score, "open": open_, "players": len(sc),
+                   "leader": {"id": lead[0], "name": lead[1]} if lead else None}
+            if not open_ and lead:
+                res.update(id=lead[0], name=lead[1])
+            return res
+    main = [g for g in played if g["nivel"] == "principal" and (g["tipo"] in (None, "cuadro", "eliminatoria"))]
+    if len(main) >= 3 and not open_:                    # con una o dos partidas sueltas no se adivina nada
+        last = max(main, key=lambda g: (g["date"] or "", g["sord"]))
+        return {"source": "ultima", "score": "", "open": False, "players": 2, "id": last["winner_id"], "name": last["winner"], "leader": None,
+                "game": last["id"]}
+    return {"source": None, "open": open_, "leader": None} if open_ else None
+
+
+def is_team(con, t):
+    """Torneo por equipos (el campeón es un equipo, no un jugador): GtE da un campeón que no es jugador, alguna sección
+    es de equipos, o es una «League» sin partidas de título (las ligas femeninas coreana y china)."""
+    if t.get("gte_campeon") and t.get("gte_campeon_id") is None:
+        return True
+    q = """SELECT 1 FROM ar_sections s JOIN ar_editions e ON e.id = s.edition_id WHERE e.tournament_slug = ? AND s.tipo IN ('equipos', 'eliminatoria') LIMIT 1"""
+    if con.execute(q, (t["slug"],)).fetchone():
+        return True
+    if "league" in (t["name"] or "").lower():
+        return not con.execute("""SELECT 1 FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id
+                                  WHERE e.tournament_slug = ? AND g.nivel = 'titulo' LIMIT 1""", (t["slug"],)).fetchone()
+    return False
+
+
+def _tournaments(con, seguidos_only=True):
+    w = "WHERE seguido = 1" if seguidos_only else "WHERE kind <> 'otros'"
+    return [dict(r) for r in con.execute(f"""SELECT slug, name, name_local, country, kind, seguido, en_curso, gte_en_curso, gte_cerrada,
+                                               gte_campeon, gte_campeon_id, gte_edicion_campeon FROM ar_tournaments {w}""")]
+
+
+def _editions(con, slug):
+    return [dict(r) for r in con.execute("SELECT id, slug, label, date_from, date_to, ord FROM ar_editions WHERE tournament_slug = ? ORDER BY ord", (slug,))]
+
+
+def edition_champion(con, t, e, today=None):
+    games = edition_games(con, e["id"])
+    op = is_open(con, t, e["id"], games, today)
+    if t.get("team") is None:
+        t["team"] = is_team(con, t)
+    return (None if t["team"] else champion(games, op)), op, games
+
+
+def current_champion(con, t, eds, today=None):
+    """Campeón vigente: el de la edición más reciente que ya tiene campeón (la en curso, si ya terminó)."""
+    start = next((i for i, e in enumerate(eds) if e["id"] == t["en_curso"]), 0)
+    for e in eds[start:start + 4]:
+        ch, op, _ = edition_champion(con, t, e, today)
+        if ch and ch.get("id") is not None:
+            return dict(ch, edition=e["label"] or e["slug"], edition_id=e["id"])
+    return None
+
+
+# ── /archive/follow ──
+def handle_follow(qs):
+    con = aa._connect()
+    try:
+        if not _ready(con):
+            return {"ready": False, "tournaments": [], "recent": []}
+        have = aa.sgf_ids()
+        out = []
+        today = _today()
+        for t in _tournaments(con):
+            eds = _editions(con, t["slug"])
+            cur = next((e for e in eds if e["id"] == t["en_curso"]), eds[0] if eds else None)
+            t["team"] = is_team(con, t)
+            row = {"slug": t["slug"], "name": t["name"], "local": t["name_local"], "country": t["country"] or "other", "team": t["team"],
+                   "team_champion": t["gte_campeon"] if t["team"] else None,
+                   "current": None, "champion": current_champion(con, t, eds, today)}
+            if cur:
+                ch, op, games = edition_champion(con, t, cur, today)
+                row["current"] = {"id": cur["id"], "label": cur["label"] or cur["slug"], "from": cur["date_from"], "to": cur["date_to"],
+                                  "open": op, "games": len(games), "sgf": sum(1 for g in games if g["id"] in have),
+                                  "last": max((g["date"] or "" for g in games), default="") or None,
+                                  "leader": (ch or {}).get("leader"), "score": (ch or {}).get("score") if op else None}
+            g2 = next((e for e in eds if e["id"] == t["gte_en_curso"]), None) if t["gte_en_curso"] != t["en_curso"] else None
+            if g2:                                       # la del título sigue en juego mientras empiezan las preliminares de la nueva
+                ch, op, games = edition_champion(con, t, g2, today)
+                if op:
+                    row["also"] = {"id": g2["id"], "label": g2["label"] or g2["slug"], "games": len(games),
+                                   "sgf": sum(1 for g in games if g["id"] in have), "leader": (ch or {}).get("leader"), "score": (ch or {}).get("score")}
+            out.append(row)
+        order = {c: i for i, c in enumerate(aa.COUNTRY_ORDER)}
+        out.sort(key=lambda r: (order.get(r["country"], len(order)), r["name"].lower()))
+        since = (today - datetime.timedelta(days=RECENT_DAYS)).isoformat()
+        rec = []
+        for r in con.execute(f"""SELECT {aa._GAME_COLS}, g.nivel, g.ronda {aa._GAME_FROM}
+                                 WHERE g.visible = 1 AND t.seguido = 1 AND g.date >= ? ORDER BY g.date DESC, g.id DESC LIMIT 300""", (since,)):
+            d = dict(r)
+            d["has_sgf"] = d["id"] in have
+            rec.append(d)
+        return {"ready": True, "today": today.isoformat(), "recent_days": RECENT_DAYS, "tournaments": out, "recent": rec}
+    finally:
+        con.close()
+
+
+def _layout(games):
+    """Agrupa las partidas de una edición en bloques para pintar: [{section, tipo, nivel, rounds: [[ronda, [games]]]}].
+    El tipo: el de la sección (catalogo.py) o, para las de kifumaster, por el nombre (Title Match → titulo; League → liga)."""
+    blocks = collections.OrderedDict()
+    for g in games:
+        tipo = g["tipo"]
+        if tipo is None:
+            ev = (g["section"] or "").lower()
+            tipo = "titulo" if g["nivel"] == "titulo" or "title match" in ev else "liga" if "league" in ev else "cuadro"
+        if tipo == "kifubara":
+            tipo = "cuadro"
+        key = (g["section_id"], g["phase"] or "")
+        b = blocks.setdefault(key, {"section_id": g["section_id"], "section": g["section"], "phase": g["phase"] or "", "tipo": tipo,
+                                    "nivel": g["nivel"], "rounds": collections.OrderedDict()})
+        b["rounds"].setdefault(g["ronda"] or "", []).append(g)
+    nivel_ord = {"titulo": 0, "principal": 1, "preliminar final": 2, "preliminar": 3}
+    out = []
+    for b in blocks.values():
+        b["rounds"] = [[k, v] for k, v in b["rounds"].items()]
+        out.append(b)
+    out.sort(key=lambda b: (nivel_ord.get(b["nivel"], 9), ))   # sort estable: dentro de cada nivel, el orden de las secciones
+    return out
+
+
+# ── /archive/edition ──
+def handle_edition(qs):
+    eid = aa._int(qs, "id")
+    if eid is None:
+        raise ValueError("falta id")
+    con = aa._connect()
+    try:
+        if not _ready(con):
+            return {"ready": False}
+        e = con.execute("SELECT id, tournament_slug, slug, label, date_from, date_to, ord FROM ar_editions WHERE id = ?", (eid,)).fetchone()
+        if e is None:
+            return {"error": "not found"}, 404
+        e = dict(e)
+        t = next((x for x in _tournaments(con, False) if x["slug"] == e["tournament_slug"]), None)
+        if t is None:
+            return {"error": "not found"}, 404
+        t["team"] = is_team(con, t)
+        ch, op, games = edition_champion(con, t, e)
+        have = aa.sgf_ids()
+        keep = ("id", "date", "result", "black_id", "black", "white_id", "white", "winner_id", "nivel", "ronda", "fuente")
+        blocks = _layout(games)
+        for b in blocks:
+            b["rounds"] = [[r, [dict({k: g[k] for k in keep}, has_sgf=g["id"] in have) for g in gs]] for r, gs in b["rounds"]]
+        eds = _editions(con, t["slug"])
+        i = next(k for k, x in enumerate(eds) if x["id"] == eid)
+        return {"ready": True, "tournament": {"slug": t["slug"], "name": t["name"], "local": t["name_local"], "seguido": bool(t["seguido"]), "team": t["team"]},
+                "edition": {"id": eid, "label": e["label"] or e["slug"], "from": e["date_from"], "to": e["date_to"], "current": t["en_curso"] == eid,
+                            "open": op, "games": len(games), "sgf": sum(1 for g in games if g["id"] in have)},
+                "newer": eds[i - 1]["id"] if i > 0 else None, "older": eds[i + 1]["id"] if i + 1 < len(eds) else None,
+                "champion": ch, "blocks": blocks}
+    finally:
+        con.close()
+
+
+# ── /archive/champions ──
+def tournament_champions(con, t, today=None):
+    rows = []
+    for e in _editions(con, t["slug"]):
+        ch, op, games = edition_champion(con, t, e, today)
+        rows.append({"edition_id": e["id"], "edition": e["label"] or e["slug"], "from": e["date_from"], "to": e["date_to"],
+                     "open": op, "games": len(games), "champion": ch})
+    return rows
+
+
+def handle_champions(qs):
+    slug = aa._one(qs, "tournament")
+    if not slug:
+        raise ValueError("falta tournament")
+    con = aa._connect()
+    try:
+        if not _ready(con):
+            return {"ready": False}
+        t = next((x for x in _tournaments(con, False) if x["slug"] == slug), None)
+        if t is None:
+            return {"error": "not found"}, 404
+        t["team"] = is_team(con, t)
+        rows = tournament_champions(con, t)
+        tally = collections.Counter()
+        names = {}
+        for r in rows:
+            c = r["champion"]
+            if c and c.get("id") is not None:
+                tally[c["id"]] += 1
+                names[c["id"]] = c["name"]
+        return {"ready": True, "tournament": {"slug": t["slug"], "name": t["name"], "team": t["team"]}, "editions": rows,
+                "titles": [{"id": p, "name": names[p], "n": n} for p, n in sorted(tally.items(), key=lambda x: (-x[1], names[x[0]] or ""))]}
+    finally:
+        con.close()
+
+
+# ── /archive/audit ──
+def _num(label):
+    m = re.match(r"^(\d+)", label or "")
+    return int(m.group(1)) if m else None
+
+
+def run_audit(con, limit=20, skip_integrity=False, today=None):
+    """Comprobaciones del archivo. Misma forma que run_audit de la app (/db/audit): checks con id, section, title,
+    severity (ERROR / WARNING / INFO / PASS / SKIP), count, examples y note."""
+    t_all = time.perf_counter()
+    today = today or _today()
+    checks = []
+
+    def add(cid, section, title, findings, severity, note="", t0=None, skipped=False):
+        checks.append({"id": cid, "section": section, "title": title,
+                       "severity": "SKIP" if skipped else (severity if findings else "PASS"),
+                       "count": len(findings), "examples": findings if limit is None else findings[:limit], "note": note,
+                       "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1) if t0 else 0.0})
+
+    def q(sql, params=()):
+        return [dict(r) for r in con.execute(sql, params).fetchall()]
+
+    t0 = time.perf_counter()
+    if skip_integrity:
+        add("A1", "DB", "PRAGMA integrity_check", [], "ERROR", "omitido (skip_integrity=1)", t0, skipped=True)
+    else:
+        rows = [r[0] for r in con.execute("PRAGMA integrity_check").fetchall()]
+        add("A1", "DB", "PRAGMA integrity_check", [] if rows == ["ok"] else [{"detail": r} for r in rows], "ERROR",
+            "corrupción física del fichero", t0)
+    t0 = time.perf_counter()
+    add("A2", "DB", "PRAGMA foreign_key_check", q("PRAGMA foreign_key_check"), "ERROR", "referencias rotas entre tablas", t0)
+    ready = _ready(con)
+    add("A3", "DB", "catálogo sin columnas de seguimiento (esquema < 7)", [] if ready else [{"detail": "vuelve a lanzar kifu_build y _subir_archivo"}],
+        "ERROR", "sin ellas no hay seguimiento ni campeones", time.perf_counter())
+    if not ready:
+        return checks
+
+    # ── [PARTIDAS] ──
+    t0 = time.perf_counter()
+    add("P1", "PARTIDAS", "partida con el mismo jugador en negras y blancas",
+        q("SELECT id, date, event_name FROM ar_games WHERE visible = 1 AND black_id = white_id"), "ERROR", "", t0)
+    t0 = time.perf_counter()
+    add("P2", "PARTIDAS", "misma pareja, mismo día, dos veces (visibles)",
+        q("""SELECT date, MIN(black_id, white_id) AS p1, MAX(black_id, white_id) AS p2, COUNT(*) AS n, GROUP_CONCAT(id) AS ids
+             FROM ar_games WHERE visible = 1 AND date IS NOT NULL AND length(date) >= 10
+             GROUP BY substr(date, 1, 10), MIN(black_id, white_id), MAX(black_id, white_id) HAVING n > 1 ORDER BY date DESC"""),
+        "WARNING", "puede ser un duplicado de verdad (márcalo en duplicados.txt) o un desempate/playoff el mismo día", t0)
+    t0 = time.perf_counter()
+    add("P3", "PARTIDAS", "partida de un seguido sin ganador (resultado que no empieza por B+ o W+)",
+        q("""SELECT g.id, g.date, e.tournament_slug AS torneo, e.label AS edicion, g.result FROM ar_games g
+             JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug
+             WHERE g.visible = 1 AND t.seguido = 1 AND NOT (UPPER(COALESCE(g.result, '')) LIKE 'B+%' OR UPPER(COALESCE(g.result, '')) LIKE 'W+%')
+             ORDER BY g.date DESC"""), "WARNING", "sin ganador no cuentan para series, finales ni campeones (empates, partidas anuladas, sin resultado)", t0)
+    t0 = time.perf_counter()
+    add("P4", "PARTIDAS", "partida con fecha futura",
+        q("SELECT id, date, event_name FROM ar_games WHERE visible = 1 AND substr(date, 1, 10) > ?", (today.isoformat(),)), "WARNING", "", t0)
+    t0 = time.perf_counter()
+    add("P5", "PARTIDAS", "partida visible sin sección o sin ruta de SGF",
+        q("SELECT id, date, event_name FROM ar_games WHERE visible = 1 AND (section_id IS NULL OR sgf_path IS NULL)"), "ERROR", "", t0)
+    t0 = time.perf_counter()
+    add("P6", "PARTIDAS", "partida de un seguido sin nivel",
+        q("""SELECT g.id, g.date, e.tournament_slug AS torneo FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id
+             JOIN ar_tournaments t ON t.slug = e.tournament_slug WHERE g.visible = 1 AND t.seguido = 1 AND g.nivel IS NULL"""), "INFO", "", t0)
+
+    # ── [SGF] ──
+    t0 = time.perf_counter()
+    have = set(aa.sgf_ids())
+    known = {r[0] for r in con.execute("SELECT id FROM ar_games")}
+    add("F1", "SGF", "SGF en el servidor sin partida en el catálogo", [{"id": x} for x in sorted(have - known)], "WARNING",
+        "sobran o el catálogo subido es viejo", t0)
+
+    # ── [SEGUIMIENTO] y [CAMPEONES] ──
+    nofix, stale, sinsgf, newer = [], [], [], []
+    diff, nogte, tied, many, missing_recent, missing_old, guessed = [], [], [], [], [], [], []
+    t0 = time.perf_counter()
+    for t in _tournaments(con):
+        eds = _editions(con, t["slug"])
+        if not eds or t["en_curso"] is None:
+            nofix.append({"torneo": t["slug"]})
+            continue
+        last = con.execute("""SELECT MAX(substr(g.date, 1, 10)) FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id
+                              WHERE e.tournament_slug = ? AND g.visible = 1""", (t["slug"],)).fetchone()[0]
+        if not last or (today - datetime.date.fromisoformat(last)).days > 365:
+            stale.append({"torneo": t["slug"], "ultima": last})
+        team = t["team"] = is_team(con, t)                                  # por equipos: no hay campeón individual
+        start = next((i for i, e in enumerate(eds) if e["id"] == t["en_curso"]), 0)
+        for e in eds[:start]:                                               # no debe haber ediciones más nuevas que la en curso
+            n = con.execute("SELECT COUNT(*) FROM ar_games WHERE edition_id = ? AND visible = 1", (e["id"],)).fetchone()[0]
+            newer.append({"torneo": t["slug"], "edicion": e["label"] or e["slug"], "partidas": n,
+                          "en_curso": eds[start]["label"] or eds[start]["slug"]})
+        for k, e in enumerate(eds):
+            ch, op, games = edition_champion(con, t, e, today)
+            lab = e["label"] or e["slug"]
+            if e["id"] == t["en_curso"]:
+                n = sum(1 for g in games if g["id"] not in have)
+                if n:
+                    sinsgf.append({"torneo": t["slug"], "edicion": lab, "sin_sgf": n, "partidas": len(games)})
+            if ch and ch.get("players", 0) > 2 and ch["source"] == "titulo":
+                many.append({"torneo": t["slug"], "edicion": lab, "jugadores": ch["players"], "marcador": ch["score"]})
+            if op or team:
+                continue
+            if ch and ch["source"] in ("titulo", "final") and ch.get("id") is None:
+                tied.append({"torneo": t["slug"], "edicion": lab, "fuente": ch["source"], "marcador": ch["score"]})
+            elif ch and ch["source"] == "ultima":
+                guessed.append({"torneo": t["slug"], "edicion": lab, "campeon": ch["name"], "partida": ch.get("game")})
+            elif not ch:
+                (missing_recent if k < start + 3 else missing_old).append({"torneo": t["slug"], "edicion": lab, "partidas": len(games)})
+            if t["gte_campeon_id"] is not None and t["gte_edicion_campeon"] and _num(lab) == _num(t["gte_edicion_campeon"]):
+                mine = ch.get("id") if ch else None
+                if mine is None:
+                    nogte.append({"torneo": t["slug"], "edicion": lab, "gte": t["gte_campeon"]})
+                elif mine != t["gte_campeon_id"]:
+                    diff.append({"torneo": t["slug"], "edicion": lab, "nuestro": ch["name"], "gte": t["gte_campeon"], "fuente": ch["source"]})
+    add("S1", "SEGUIMIENTO", "torneo seguido sin ediciones o sin edición en curso", nofix, "WARNING", "", t0)
+    add("S2", "SEGUIMIENTO", "torneo seguido sin partidas en el último año", stale, "WARNING", "¿la fuente se ha parado o el torneo ha desaparecido?", t0)
+    add("S4", "SEGUIMIENTO", "edición más nueva que la en curso (con menos de 5 partidas)", newer, "WARNING",
+        "suele ser una partida con la edición mal puesta en kifumaster (número o fecha)", t0)
+    add("S3", "SEGUIMIENTO", "partidas sin SGF en la edición en curso", sinsgf, "INFO", "lo que queda por bajar (kifubara_bajar o, con permiso, GtE)", t0)
+    add("C1", "CAMPEONES", "nuestro campeón no coincide con el de Go to Everyone", diff, "ERROR",
+        "falta o sobra alguna partida de la serie, o un resultado está mal", t0)
+    add("C2", "CAMPEONES", "GtE da campeón y nosotros no sabemos sacarlo", nogte, "WARNING", "", t0)
+    add("C3", "CAMPEONES", "serie por el título o final terminada en empate", tied, "WARNING", "faltan partidas o hay alguna sin resultado", t0)
+    add("C4", "CAMPEONES", "serie por el título con más de dos jugadores", many, "WARNING", "partidas mal marcadas como de título", t0)
+    add("C5", "CAMPEONES", "edición reciente terminada sin campeón (las 3 últimas)", missing_recent, "WARNING", "", t0)
+    add("C6", "CAMPEONES", "campeón deducido por la última partida (sin título ni final)", guessed, "INFO",
+        "comprobar a mano: la última partida principal no siempre es la final", t0)
+    add("C7", "CAMPEONES", "ediciones antiguas sin campeón", missing_old, "INFO", "suele ser que faltan las partidas de la final", t0)
+    checks.append({"id": "T", "section": "_", "title": "_", "severity": "_", "elapsed_ms": round((time.perf_counter() - t_all) * 1000.0, 1)})
+    return checks
+
+
+def handle_audit(qs):
+    verbose = aa._one(qs, "verbose") == "1"
+    con = aa._connect()
+    try:
+        checks = run_audit(con, limit=None if verbose else 20, skip_integrity=aa._one(qs, "skip_integrity") == "1")
+    finally:
+        con.close()
+    total = checks.pop()["elapsed_ms"] if checks and checks[-1]["id"] == "T" else 0
+    n = collections.Counter(c["severity"] for c in checks)
+    rep = {"checks": checks, "elapsed_ms": total, "ok": n["ERROR"] == 0,
+           "summary": {"errors": n["ERROR"], "warnings": n["WARNING"], "info": n["INFO"], "pass": n["PASS"], "checks_total": len(checks)}}
+    wanted = {c.strip() for c in (aa._one(qs, "check") or "").split(",") if c.strip()}
+    if wanted:
+        rep["checks"] = [c for c in rep["checks"] if str(c["id"]) in wanted]
+    if aa._one(qs, "summary") == "1":
+        for c in rep["checks"]:
+            c["examples"] = []
+    return rep
+
+
+ROUTES = {
+    "/archive/follow": handle_follow,
+    "/archive/edition": handle_edition,
+    "/archive/champions": handle_champions,
+    "/archive/audit": handle_audit,
+}
+aa.GET_ROUTES.update({k: aa.guarded(v) for k, v in ROUTES.items()})

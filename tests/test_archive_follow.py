@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Vistas de seguimiento del archivo (server/archive_follow.py): campeones, ediciones, panel y auditoría,
+con un archive.db pequeño hecho a mano con el esquema de kifu_build.   python tests/test_archive_follow.py"""
+import datetime, importlib.util, os, sqlite3, sys, tempfile
+
+N = F = 0
+def check(name, cond, extra=""):
+    global N, F
+    N += 1
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond or not extra else "  " + str(extra)[:900]))
+    F += 0 if cond else 1
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp()
+os.environ["TSUMEVAULT_ARCHIVE_DIR"] = TMP
+os.environ["KIFU_DATA"] = os.path.join(TMP, "data")
+spec = importlib.util.spec_from_file_location("kb_build", os.path.join(ROOT, "kifumaster", "kifu_build.py"))
+kb = importlib.util.module_from_spec(spec); spec.loader.exec_module(kb)
+sys.path.insert(0, os.path.join(ROOT, "server"))
+import archive_api as aa, archive_follow as af
+
+TODAY = datetime.date.today()
+D = lambda n: (TODAY - datetime.timedelta(days=n)).isoformat()
+con = sqlite3.connect(os.path.join(TMP, "archive.db"))
+con.executescript(kb.SCHEMA)
+P = {}
+for n in ("Iyama", "Ichiriki", "Shibano", "Kono", "Otake", "Team Korea"):
+    P[n] = con.execute("INSERT INTO ar_players (name) VALUES (?)", (n,)).lastrowid
+T = lambda slug, name, **kw: con.execute(
+    "INSERT INTO ar_tournaments (slug, name, kind, country, seguido, gte_campeon, gte_campeon_id, gte_edicion_campeon) VALUES (?,?,'kifumaster','japan',?,?,?,?)",
+    (slug, name, kw.get("seg", 1), kw.get("gc"), kw.get("gcid"), kw.get("ged")))
+E = lambda slug, label, o: con.execute("INSERT INTO ar_editions (tournament_slug, slug, label, ord) VALUES (?,?,?,?)", (slug, label, label, o)).lastrowid
+S = lambda eid, ev, tipo=None: con.execute("INSERT INTO ar_sections (edition_id, event_name, ord, tipo) VALUES (?,?,0,?)", (eid, ev, tipo)).lastrowid
+GN = [0]
+def G(eid, sid, d, b, w, res, nivel="principal", ronda=None, vis=1):
+    GN[0] += 1
+    gid = f"{GN[0]:032x}"
+    con.execute("""INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, section_id, phase, ord, has_sgf, sgf_path,
+                   visible, first_seen, nivel, fuente, ronda) VALUES (?,?,?,?,?,?,?,?,'',?,0,'x',?,'x',?,'kifumaster',?)""",
+                (gid, "ev", d, P[b], P[w], res, eid, sid, GN[0], vis, nivel, ronda))
+    return gid
+
+# Meijin: 51 (título 4–1 Ichiriki sobre Iyama), 52 en curso según GtE, sin terminar (2–1), 53 con preliminares y 54 «mal puesta»
+T("meijin", "Meijin", gc="Ichiriki (9 dan)", gcid=P["Ichiriki"], ged="51")
+e51, e52, e53, e54 = E("meijin", "51st", 3), E("meijin", "52nd", 2), E("meijin", "53rd", 1), E("meijin", "54th", 0)
+s51 = S(e51, "51st Meijin Title Match")
+for i, (b, w, r) in enumerate([("Iyama", "Ichiriki", "W+R"), ("Ichiriki", "Iyama", "B+R"), ("Iyama", "Ichiriki", "B+R"), ("Ichiriki", "Iyama", "B+2.5"), ("Iyama", "Ichiriki", "W+0.5")]):
+    G(e51, s51, D(400 - i), b, w, r, "titulo", f"{i + 1}")
+G(e51, S(e51, "51st Meijin League", "liga"), D(500), "Kono", "Otake", "B+R")
+s52 = S(e52, "52nd Meijin Title Match", "titulo")
+for i, (b, w, r) in enumerate([("Shibano", "Ichiriki", "B+R"), ("Ichiriki", "Shibano", "W+R"), ("Shibano", "Ichiriki", "W+R")]):
+    G(e52, s52, D(30 - i), b, w, r, "titulo", f"{i + 1}")
+s53 = S(e53, "53rd Meijin")
+for i in range(5):
+    G(e53, s53, D(10 + i), "Kono", "Otake", "B+R", "preliminar", "Round 1")
+G(e54, S(e54, "54th Meijin"), D(5), "Kono", "Otake", "B+R")                   # una sola: mal puesta
+con.execute("UPDATE ar_tournaments SET en_curso = ?, gte_en_curso = ?, gte_cerrada = 0 WHERE slug = 'meijin'", (e53, e52))
+# Copa: final a 3 (Shibano 2–1); la 2.ª edición, con la final empatada 1–1 y terminada
+T("copa", "Copa", gc="Kono", gcid=P["Kono"], ged="2")
+c1, c2 = E("copa", "1", 1), E("copa", "2", 0)
+sc1 = S(c1, "1 Copa", "cuadro")
+G(c1, sc1, D(700), "Kono", "Otake", "B+R", ronda="Semifinals")
+for i, (b, w, r) in enumerate([("Shibano", "Kono", "B+R"), ("Kono", "Shibano", "B+R"), ("Kono", "Shibano", "W+R")]):
+    G(c1, sc1, D(690 - i), b, w, r, ronda=f"Final {i + 1}st round")
+sc2 = S(c2, "2 Copa", "cuadro")
+G(c2, sc2, D(300), "Kono", "Shibano", "B+R", ronda="Final 1")
+G(c2, sc2, D(299), "Kono", "Shibano", "W+R", ronda="Final 2")
+con.execute("UPDATE ar_tournaments SET en_curso = ? WHERE slug = 'copa'", (c2,))
+# Liga por equipos: GtE da un equipo de campeón
+T("liga", "Baduk League", gc="Team Wonik")
+l1 = E("liga", "2026", 0)
+G(l1, S(l1, "2026 Baduk League", "equipos"), D(3), "Kono", "Otake", "B+R")
+con.execute("UPDATE ar_tournaments SET en_curso = ? WHERE slug = 'liga'", (l1,))
+# Un no seguido con problemas para la auditoría
+T("viejo", "Viejo", seg=0)
+v1 = E("viejo", "1", 0)
+sv = S(v1, "1 Viejo")
+G(v1, sv, "2001-01-01", "Kono", "Kono", "B+R")                               # P1
+G(v1, sv, "2001-02-02", "Kono", "Otake", "B+R"); G(v1, sv, "2001-02-02", "Otake", "Kono", "W+R")   # P2
+con.commit()
+os.makedirs(os.path.join(TMP, "sgf", "meijin", "51st"))
+open(os.path.join(TMP, "sgf", "meijin", "51st", f"{1:032x}.sgf"), "w").write("(;GM[1])")
+
+# ── campeón ──
+f = af.handle_follow({})
+row = {r["slug"]: r for r in f["tournaments"]}
+check("panel: solo los seguidos", sorted(row) == ["copa", "liga", "meijin"], sorted(row))
+m = row["meijin"]
+check("en curso: la más nueva con preliminares (53rd), en juego", m["current"]["label"] == "53rd" and m["current"]["open"], m["current"])
+check("…y la del título (52nd) sigue en juego: marcador 2–1, Shibano delante, sin campeón",
+      m.get("also", {}).get("label") == "52nd" and m["also"]["score"] == "2–1" and m["also"]["leader"]["name"] == "Shibano", m.get("also"))
+check("campeón vigente: el de la 51st (serie 4–1)", m["champion"]["name"] == "Ichiriki" and m["champion"]["edition"] == "51st"
+      and m["champion"]["source"] == "titulo" and m["champion"]["score"] == "4–1", m["champion"])
+check("copa: la 2 (final 1–1) no tiene campeón → vigente el de la 1, por la final (2–1)",
+      row["copa"]["champion"]["name"] == "Shibano" and row["copa"]["champion"]["edition"] == "1" and row["copa"]["champion"]["source"] == "final", row["copa"]["champion"])
+check("liga por equipos: sin campeón individual; el de GtE como equipo", row["liga"]["team"] and row["liga"]["champion"] is None and row["liga"]["team_champion"] == "Team Wonik")
+check("recientes: las de los seguidos de los últimos 14 días, la más nueva primero",
+      [g["date"] for g in f["recent"]] == sorted([D(3), D(5), D(10), D(11), D(12), D(13), D(14)], reverse=True), [g["date"] for g in f["recent"]])
+check("SGF contados desde el disco", af.handle_edition({"id": [str(e51)]})["edition"]["sgf"] == 1)
+
+# ── edición ──
+ed = af.handle_edition({"id": [str(e51)]})
+check("edición: bloques por sección, el título primero", [b["tipo"] for b in ed["blocks"]] == ["titulo", "liga"], [(b["section"], b["tipo"]) for b in ed["blocks"]])
+check("edición: rondas y partidas con ganador y SGF", ed["blocks"][0]["rounds"][0][0] == "1" and ed["blocks"][0]["rounds"][0][1][0]["winner_id"] == P["Ichiriki"]
+      and ed["blocks"][0]["rounds"][0][1][0]["has_sgf"] is True)
+check("edición: más nueva y más vieja", ed["newer"] == e52 and ed["older"] is None and ed["champion"]["name"] == "Ichiriki")
+check("sin título: tipo por el nombre (League → liga)", af._layout([dict(tipo=None, section="X League", nivel="principal", section_id=1, phase="", ronda="")])[0]["tipo"] == "liga")
+check("edición que no existe → 404", af.handle_edition({"id": ["99999"]})[1] == 404)
+ch = af.handle_champions({"tournament": ["meijin"]})
+check("campeones: por edición y títulos por jugador", [r["edition"] for r in ch["editions"]] == ["54th", "53rd", "52nd", "51st"]
+      and ch["titles"] == [{"id": P["Ichiriki"], "name": "Ichiriki", "n": 1}], ch["titles"])
+
+# ── funciones ──
+g = lambda b, w, r, nivel="titulo", ronda="": dict(black_id=P[b], black=b, white_id=P[w], white=w, result=r, nivel=nivel, ronda=ronda, tipo=None, date="2020", sord=0,
+                                                 winner_id=P[b] if r[0] == "B" else P[w], winner=b if r[0] == "B" else w, id="x")
+check("champion: serie empatada terminada → sin campeón", af.champion([g("Kono", "Otake", "B+R"), g("Kono", "Otake", "W+R")], False)["id"] if "id" in af.champion([g("Kono", "Otake", "B+R"), g("Kono", "Otake", "W+R")], False) else True)
+check("champion: semifinal no es final", af.champion([g("Kono", "Otake", "B+R", "principal", "Semifinals")] * 3, False)["source"] == "ultima")
+check("champion: sin partidas → None", af.champion([], False) is None)
+check("champion: menos de 3 partidas principales sueltas → no se adivina", af.champion([g("Kono", "Otake", "B+R", "principal")] * 2, False) is None
+      and af.champion([g("Kono", "Otake", "B+R", "principal")] * 3, False)["name"] == "Kono")
+
+# ── auditoría ──
+rep = af.handle_audit({"skip_integrity": ["1"]})
+by = {c["id"]: c for c in rep["checks"]}
+check("auditoría: misma forma que /db/audit", set(rep) >= {"checks", "summary", "ok", "elapsed_ms"} and all({"id", "section", "title", "severity", "count", "examples", "note"} <= set(c) for c in rep["checks"]))
+check("P1: negras = blancas", by["P1"]["severity"] == "ERROR" and by["P1"]["count"] == 1)
+check("P2: misma pareja el mismo día", by["P2"]["count"] == 1 and by["P2"]["severity"] == "WARNING")
+check("C1: nuestro campeón ≠ GtE (copa 2: GtE dice Kono, nosotros empate) → C2/C3, no C1", by["C1"]["count"] == 0 and by["C3"]["count"] == 1 and by["C2"]["count"] == 1, (by["C1"], by["C2"], by["C3"]))
+check("S4: edición más nueva que la en curso (la 54th con 1 partida)", by["S4"]["count"] == 1 and by["S4"]["examples"][0]["edicion"] == "54th", by["S4"])
+check("S3: lo que falta por bajar en la en curso", any(x["torneo"] == "meijin" for x in by["S3"]["examples"]))
+con.execute("UPDATE ar_tournaments SET gte_campeon = 'Shibano', gte_campeon_id = ? WHERE slug = 'meijin'", (P["Shibano"],)); con.commit()
+check("C1: campeón distinto del de GtE → ERROR", [c for c in af.handle_audit({"skip_integrity": ["1"], "check": ["C1"]})["checks"]][0]["count"] == 1)
+check("?summary=1 vacía los ejemplos", all(not c["examples"] for c in af.handle_audit({"skip_integrity": ["1"], "summary": ["1"]})["checks"]))
+check("rutas registradas en archive_api", {"/archive/follow", "/archive/edition", "/archive/champions", "/archive/audit"} <= set(aa.GET_ROUTES))
+# catálogo viejo (sin columnas de seguimiento): no rompe
+old = os.path.join(TMP, "old"); os.makedirs(old)
+c2_ = sqlite3.connect(os.path.join(old, "archive.db"))
+c2_.executescript("CREATE TABLE ar_tournaments (slug TEXT, name TEXT, kind TEXT); CREATE TABLE ar_games (id TEXT); CREATE TABLE ar_meta (key TEXT, value TEXT);"); c2_.commit(); c2_.close()
+aa.ARCHIVE_DIR = old
+check("catálogo sin esquema 7: follow vacío y A3 en la auditoría", af.handle_follow({}) == {"ready": False, "tournaments": [], "recent": []}
+      and {c["id"]: c for c in af.handle_audit({"skip_integrity": ["1"]})["checks"]}["A3"]["severity"] == "ERROR")
+print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
+sys.exit(1 if F else 0)

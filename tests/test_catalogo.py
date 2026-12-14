@@ -54,7 +54,7 @@ PAGE = f'''<html><main><article class="news-body"><h2>81st Honinbo</h2>
 
 os.makedirs(os.path.join(DATA, "gte", "jp", "honinbo"))
 open(os.path.join(DATA, "gte", "jp", "honinbo", "81.html"), "w", encoding="utf-8").write(PAGE)
-json.dump({"jp/honinbo": {"ediciones": {"81": {"modificada": "2026-06-01T00:00:00", "leida": "2026-06-02T00:00:00"}}}},
+json.dump({"jp/honinbo": {"en_curso": 81, "campeon": "Ichiriki Ryo", "edicion_campeon": 80, "ediciones": {"81": {"modificada": "2026-06-01T00:00:00", "leida": "2026-06-02T00:00:00"}}}},
           open(os.path.join(DATA, "gte", "estado.json"), "w"))
 UU = "aaaaaaaa-bbbb-cccc-dddd-000000000001"
 os.makedirs(os.path.join(DATA, "kifubara"))
@@ -114,6 +114,15 @@ check("liga sin GtE: entra la de kifubara en la edición por fecha (aunque sea p
 check("…con la fase de kifubara_fases", wl[UU[:-1] + "3"][1:3] == ("Preliminary", "preliminar") and wl[UU[:-1] + "2"][1:3] == ("", "principal"))
 check("la de kifubara que ya estaba no se repite; ignorar no entra", st["kifubara_ya_en_archivo"] == 1 and not any(v[4] and v[4].endswith("05") for v in games.values()), dict(st))
 check("recuentos de la edición actualizados", q("SELECT game_count FROM ar_editions WHERE id=?", e81) == [(6,)], q("SELECT game_count FROM ar_editions"))
+check("seguidos marcados (los de «; seguido»)", q("SELECT slug FROM ar_tournaments WHERE seguido = 1 ORDER BY slug") == [("honinbo",), ("wl",)])
+check("edición en curso: la de GtE (sin terminar: el campeón es de la 80); sin GtE, la más reciente",
+      q("SELECT slug, en_curso, gte_en_curso, gte_cerrada FROM ar_tournaments ORDER BY slug") == [("honinbo", e81, e81, 0), ("wl", ewl, None, None)], q("SELECT slug, en_curso, gte_en_curso, gte_cerrada FROM ar_tournaments"))
+check("campeón de GtE guardado y resuelto a jugador", q("SELECT gte_campeon, gte_campeon_id, gte_edicion_campeon FROM ar_tournaments WHERE slug='honinbo'") == [("Ichiriki Ryo", P["Ichiriki Ryo"], "80")])
+check("ronda de GtE en las nuevas y en la anotada", q("SELECT ronda FROM ar_games WHERE id=?", kid) == [("Semifinals",)] and q("SELECT ronda FROM ar_games WHERE id=?", "k" * 32) == [("1st round",)],
+      q("SELECT id, ronda FROM ar_games"))
+check("tipo de sección: nuevas por GtE (titulo, cuadro), la de kifumaster por votos, kifubara",
+      dict(q("SELECT event_name, tipo FROM ar_sections")) == {"81st Honinbo": "cuadro", "Title match": "titulo", "Tournament table": "cuadro", "Last preliminary": "cuadro",
+                                                             "Women League": None, "kifubara": "kifubara"}, q("SELECT event_name, tipo FROM ar_sections"))
 st2 = catalogo.ampliar(con, DATA, LISTS, avisos.append)
 check("segunda pasada: no añade nada", not any(k.startswith("nuevas_") and v for k, v in st2.items()), dict(st2))
 check("nivel_kifumaster", [catalogo.nivel_kifumaster(p, e) for p, e in (("", "Kisei Title Match"), ("", "Kisei"), ("Final Preliminary", ""), ("Preliminary B", ""))]

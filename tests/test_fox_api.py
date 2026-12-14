@@ -131,7 +131,7 @@ FAKE = f"http://127.0.0.1:{fake.server_address[1]}"
 TMP = tempfile.mkdtemp(prefix="fx1_")
 SRV = os.path.join(TMP, "srv")
 os.makedirs(SRV)
-for f in ("tsumevault_server.py", "ai_engines.py", "archive_api.py", "fox_api.py"):
+for f in ("tsumevault_server.py", "ai_engines.py", "archive_api.py", "archive_follow.py", "fox_api.py"):
     shutil.copy(os.path.join(SERVER, f), SRV)
 con = sqlite3.connect(os.path.join(SRV, "tsumeVault.db"))
 con.executescript(open(os.path.join(SERVER, "db_schema.sql"), encoding="utf-8", errors="replace").read().replace("CREATE TABLE sqlite_sequence(name,seq);", ""))

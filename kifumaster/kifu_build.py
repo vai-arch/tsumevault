@@ -23,7 +23,7 @@ RAW = os.path.join(DATA, "raw")
 REPO = os.environ.get("KIFU_REPO", os.path.dirname(HERE))      # raíz del repo: allí estaba el antiguo archive/sgf/
 DB = os.path.join(DATA, "archive.db")
 LISTS = os.path.join(DATA, "lists")
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE ar_meta (key TEXT PRIMARY KEY, value TEXT);
@@ -31,7 +31,11 @@ CREATE TABLE ar_tournaments (
   slug TEXT PRIMARY KEY, name TEXT NOT NULL, name_local TEXT, lang TEXT, years TEXT,
   game_count INTEGER NOT NULL DEFAULT 0, history TEXT,             -- JSON: lista de párrafos
   kind TEXT NOT NULL DEFAULT 'kifumaster',                         -- 'kifumaster' | 'otros' (ocultos) | 'promocionado' (de otros, ver promocionados.txt)
-  country TEXT                                                      -- japan | korea | china | taiwan | international | other (idioma + paises.txt)
+  country TEXT,                                                     -- japan | korea | china | taiwan | international | other (idioma + paises.txt)
+  seguido INTEGER NOT NULL DEFAULT 0,                               -- 1 = torneo seguido (kifubara_torneos.txt, «; seguido»)
+  en_curso INTEGER,                                                 -- id de la edición en curso (la de GtE o una más nueva que ya se juega)
+  gte_en_curso INTEGER, gte_cerrada INTEGER,                        -- la edición en curso según GtE y si ya tiene campeón (1) o no (0)
+  gte_campeon TEXT, gte_campeon_id INTEGER, gte_edicion_campeon TEXT  -- campeón vigente según GtE (solo para comprobar)
 );
 CREATE TABLE ar_editions (
   id INTEGER PRIMARY KEY, tournament_slug TEXT NOT NULL REFERENCES ar_tournaments(slug),
@@ -42,7 +46,8 @@ CREATE TABLE ar_editions (
 CREATE TABLE ar_sections (
   id INTEGER PRIMARY KEY, edition_id INTEGER NOT NULL REFERENCES ar_editions(id),
   event_name TEXT NOT NULL, ord INTEGER NOT NULL,
-  phases TEXT                                                       -- JSON tal cual: [["Preliminary B",16],…] o NULL
+  phases TEXT,                                                      -- JSON tal cual: [["Preliminary B",16],…] o NULL
+  tipo TEXT                                                         -- titulo | cuadro | liga | equipos | eliminatoria | kifubara (catalogo.py); NULL = de kifumaster
 );
 CREATE TABLE ar_players (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, nationality TEXT);
 CREATE TABLE ar_player_aliases (
@@ -68,7 +73,8 @@ CREATE TABLE ar_games (
   nivel TEXT,                                                       -- titulo | principal | preliminar final | preliminar (catalogo.py)
   fuente TEXT,                                                      -- de dónde sale la partida: kifumaster | gte | kifubara
   kifubara TEXT,                                                    -- uuid de kifubara, si la tiene
-  gte TEXT                                                          -- id del kifu en Go to Everyone, si lo tiene
+  gte TEXT,                                                         -- id del kifu en Go to Everyone, si lo tiene
+  ronda TEXT                                                        -- ronda según GtE o kifubara («Semifinals», «3rd round»…)
 );
 CREATE INDEX ix_g_edition ON ar_games(edition_id, section_id, ord);
 CREATE INDEX ix_g_black ON ar_games(black_id, date);
@@ -279,7 +285,7 @@ def main():
     ed_id = {}
     for slug in sorted(t):
         v = t[slug]
-        con.execute("INSERT INTO ar_tournaments VALUES (?,?,?,?,?,?,?,'kifumaster',NULL)",
+        con.execute("INSERT INTO ar_tournaments (slug, name, name_local, lang, years, game_count, history, kind, country) VALUES (?,?,?,?,?,?,?,'kifumaster',NULL)",
                     (slug, v.get("n") or slug, v.get("l"), v.get("ll"), v.get("y"), v.get("g") or 0,
                      json.dumps(v.get("t") or [], ensure_ascii=False)))
         for o, s in enumerate(v.get("s") or []):

@@ -101,19 +101,48 @@ def ed_number(label):
     return int(m.group(1)) if m else None
 
 
+MIN_EN_CURSO = 5                     # partidas para que una edición más nueva que la de GtE cuente como en curso
+
+
+def _en_curso_por_defecto(con):
+    """Edición en curso de los seguidos: la de GtE salvo que haya otra más nueva con al menos MIN_EN_CURSO partidas
+    (GtE pasa a la siguiente cuando acaba el título; las preliminares de la nueva ya se juegan); sin GtE, la más
+    reciente con esas partidas (o la más reciente). Una más nueva con menos suele ser una partida mal fechada: la
+    auditoría lo avisa (S4)."""
+    if "en_curso" not in {r[1] for r in con.execute("PRAGMA table_info(ar_tournaments)")}:
+        return
+    for slug, cur in con.execute("SELECT slug, en_curso FROM ar_tournaments WHERE seguido = 1").fetchall():
+        eds = con.execute("""SELECT e.id, (SELECT COUNT(*) FROM ar_games g WHERE g.edition_id = e.id AND g.visible = 1)
+                             FROM ar_editions e WHERE e.tournament_slug = ? ORDER BY e.ord""", (slug,)).fetchall()
+        if not eds:
+            continue
+        big = next((eid for eid, n in eds if n >= MIN_EN_CURSO), eds[0][0])
+        pos = {eid: i for i, (eid, _) in enumerate(eds)}
+        if cur is None or pos.get(big, 99) < pos.get(cur, 99):
+            con.execute("UPDATE ar_tournaments SET en_curso = ? WHERE slug = ?", (big, slug))
+
+
 def ampliar(con, data_dir, lists_dir, warn, today=None):
     """Amplía el catálogo (la base abierta en con). Devuelve un diccionario de recuentos."""
     stats = collections.Counter()
     gte_dir = os.path.join(data_dir, "gte")
     kb_path = os.path.join(data_dir, "kifubara", "games.tsv")
     estado_p = os.path.join(gte_dir, "estado.json")
+    kbt = read_kb_torneos()
+    tcols = {r[1] for r in con.execute("PRAGMA table_info(ar_tournaments)")}
+    if "seguido" in tcols:                                    # torneos seguidos (kifubara_torneos.txt, «; seguido»)
+        for slug in {v[0] for v in kbt.values() if v[1]}:
+            stats["seguidos"] += con.execute("UPDATE ar_tournaments SET seguido = 1 WHERE slug = ? AND kind <> 'otros'", (slug,)).rowcount
     if not os.path.exists(estado_p) and not os.path.exists(kb_path):
+        _en_curso_por_defecto(con)
         return stats
     cur = con.execute("PRAGMA table_info(ar_games)")
     cols = {r[1] for r in cur}
-    for c, t in (("nivel", "TEXT"), ("fuente", "TEXT"), ("kifubara", "TEXT"), ("gte", "TEXT")):
+    for c, t in (("nivel", "TEXT"), ("fuente", "TEXT"), ("kifubara", "TEXT"), ("gte", "TEXT"), ("ronda", "TEXT")):
         if c not in cols:
             con.execute(f"ALTER TABLE ar_games ADD COLUMN {c} {t}")
+    if "tipo" not in {r[1] for r in con.execute("PRAGMA table_info(ar_sections)")}:
+        con.execute("ALTER TABLE ar_sections ADD COLUMN tipo TEXT")
 
     # nivel de todas las partidas de kifumaster
     for gid, ph, ev in con.execute("SELECT g.id, g.phase, s.event_name FROM ar_games g LEFT JOIN ar_sections s ON s.id = g.section_id").fetchall():
@@ -197,7 +226,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
     tname = dict(con.execute("SELECT slug, name FROM ar_tournaments"))
     sec_cache = {}
 
-    def section(eid, name):
+    def section(eid, name, tipo=None):
         k = (eid, name)
         if k not in sec_cache:
             row = con.execute("SELECT id FROM ar_sections WHERE edition_id = ? AND event_name = ?", (eid, name)).fetchone()
@@ -205,8 +234,9 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                 sec_cache[k] = row[0]
             else:
                 o = con.execute("SELECT COALESCE(MAX(ord), -1) + 1 FROM ar_sections WHERE edition_id = ?", (eid,)).fetchone()[0]
-                sec_cache[k] = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord) VALUES (?,?,?)", (eid, name, o)).lastrowid
+                sec_cache[k] = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord, tipo) VALUES (?,?,?,?)", (eid, name, o, tipo)).lastrowid
         return sec_cache[k]
+    tipo_votes = collections.defaultdict(collections.Counter)   # sección de kifumaster → tipos de GtE de sus partidas
 
     def new_edition(slug, number, d):
         eslug = str(number)
@@ -221,23 +251,39 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
         stats["ediciones_nuevas"] += 1
         return e
 
+    def fill_result(gid, winner_name, res):
+        """Resultado que falta (los de «otros» no lo traen): ganador por nombre, color el nuestro, el resto («R», «3.5») de la fuente."""
+        r = (res or "").strip()
+        if not re.match(r"^[BW]\+", r, re.I):
+            return
+        row = con.execute("SELECT black_id, white_id, result FROM ar_games WHERE id = ?", (gid,)).fetchone()
+        if not row or (row[2] or "").strip():
+            return
+        w = ids(winner_name)
+        side = "B" if row[0] in w and row[1] not in w else "W" if row[1] in w and row[0] not in w else None
+        if side is None:
+            stats["resultado_sin_casar_ganador"] += 1
+            return
+        con.execute("UPDATE ar_games SET result = ? WHERE id = ?", (side + "+" + r[2:], gid))
+        stats["resultados_completados"] += 1
+
     existing = {r[0] for r in con.execute("SELECT id FROM ar_games")}
     vis_slug = {r[0] for r in con.execute("SELECT slug FROM ar_tournaments WHERE kind <> 'otros'")}
 
-    def add_game(gid, slug, e, sec_name, phase, nv, winner, loser, res, d, fuente, kb_uuid, gte_kifu, rnd):
+    def add_game(gid, slug, e, sec_name, phase, nv, winner, loser, res, d, fuente, kb_uuid, gte_kifu, rnd, tipo=None):
         if gid in existing:
             return False
         black, white = (winner, loser) if not res or res.upper().startswith("B") else (loser, winner)
         rel = f"{slug}/{e['slug']}/{gid}.sgf"
         has = os.path.exists(os.path.join(lists_dir, *rel.split("/")))
-        sid = section(e["id"], sec_name)
+        sid = section(e["id"], sec_name, tipo)
         o = con.execute("SELECT COALESCE(MAX(ord), -1) + 1 FROM ar_games WHERE section_id = ?", (sid,)).fetchone()[0]
         now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         con.execute("""INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, result_text, edition_id, section_id,
-                       phase, ord, has_sgf, sgf_path, visible, first_seen, nivel, fuente, kifubara, gte)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       phase, ord, has_sgf, sgf_path, visible, first_seen, nivel, fuente, kifubara, gte, ronda)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (gid, f"{tname.get(slug, slug)} — {sec_name}" + (f" — {rnd}" if rnd else ""), d, player_id(black), player_id(white),
-                     res or None, None, e["id"], sid, phase, o, int(has), rel, 1, now, nv, fuente, kb_uuid, gte_kifu))
+                     res or None, None, e["id"], sid, phase, o, int(has), rel, 1, now, nv, fuente, kb_uuid, gte_kifu, rnd or None))
         existing.add(gid)
         stats["nuevas_" + fuente] += 1
         stats["nuevas_con_sgf"] += has
@@ -313,11 +359,18 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
             if e is None:
                 warn(f"GtE {torneo} {ed}: no sé a qué edición del archivo corresponde; se salta")
                 continue
+            if str(ed) == str(st.get("en_curso", "")):
+                cerrada = 1 if str(st.get("edicion_campeon", "")) == str(ed) else 0
+                con.execute("UPDATE ar_tournaments SET en_curso = ?, gte_en_curso = ?, gte_cerrada = ? WHERE slug = ?", (e["id"], e["id"], cerrada, slug))
             for g, d, ar, kbr in resolved:
                 nv = nivel_gte(g["fase"])
                 if ar:
-                    con.execute("UPDATE ar_games SET nivel = ?, gte = COALESCE(gte, ?), kifubara = COALESCE(kifubara, ?) WHERE id = ?",
-                                (nv, g["kifu"] or None, kbr["uuid"] if kbr else None, ar))
+                    con.execute("UPDATE ar_games SET nivel = ?, gte = COALESCE(gte, ?), kifubara = COALESCE(kifubara, ?), ronda = COALESCE(ronda, ?) WHERE id = ?",
+                                (nv, g["kifu"] or None, kbr["uuid"] if kbr else None, g["ronda"] or None, ar))
+                    fill_result(ar, g["ganador"], g["resultado"])
+                    sid = con.execute("SELECT section_id FROM ar_games WHERE id = ?", (ar,)).fetchone()[0]
+                    if sid is not None:
+                        tipo_votes[sid][g["tipo"]] += 1
                     stats["anotadas"] += 1
                     continue
                 if not g["ganador"] or not g["perdedor"] or not d:
@@ -330,10 +383,14 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                     fuente = "gte"
                 phase = g["fase"] if nv == "preliminar" else ("Final Preliminary" if nv == "preliminar final" else "")
                 add_game(gid, slug, e, g["fase"], phase, nv, g["ganador"], g["perdedor"], g["resultado"], d, fuente,
-                         kbr["uuid"] if kbr else None, g["kifu"] or None, g["ronda"])
+                         kbr["uuid"] if kbr else None, g["kifu"] or None, g["ronda"], g["tipo"])
+        # campeón vigente según GtE (solo para comprobar el nuestro: /archive/audit)
+        if st.get("campeon"):
+            cid = min(ids(st["campeon"])) if ids(st["campeon"]) else None
+            con.execute("UPDATE ar_tournaments SET gte_campeon = ?, gte_campeon_id = ?, gte_edicion_campeon = ? WHERE slug = ?",
+                        (st["campeon"], cid, str(st.get("edicion_campeon") or ""), slug))
 
     # ── 2) kifubara, en los seguidos sin GtE ──
-    kbt = read_kb_torneos()
     with_gte = set(gte_map.values())
     rules = read_kb_fases()
     for r in kb:
@@ -359,7 +416,22 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
         phase, nv = kb_phase(rules, r.get("ronda", ""))
         res = r.get("resultado", "")
         w, l = (r["negras"], r["blancas"]) if res.upper().startswith("B") or not res else (r["blancas"], r["negras"])
-        add_game(r["uuid"].replace("-", "").lower(), slug, e, "kifubara", phase, nv, w, l, res, d, "kifubara", r["uuid"], None, r.get("ronda", ""))
+        add_game(r["uuid"].replace("-", "").lower(), slug, e, "kifubara", phase, nv, w, l, res, d, "kifubara", r["uuid"], None,
+                 r.get("ronda", ""), "kifubara")
+
+    # resultados que faltan en los seguidos (los de «otros» no traen resultado): de kifubara
+    for gid, d, bn, wn in con.execute("""SELECT g.id, g.date, pb.name, pw.name FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id
+            JOIN ar_tournaments t ON t.slug = e.tournament_slug JOIN ar_players pb ON pb.id = g.black_id JOIN ar_players pw ON pw.id = g.white_id
+            WHERE t.seguido = 1 AND g.visible = 1 AND COALESCE(g.result, '') = '' AND g.date IS NOT NULL""").fetchall():
+        kbr = find_kb(bn, wn, d[:10])
+        if kbr:
+            res = (kbr.get("resultado") or "").strip()
+            fill_result(gid, kbr["negras"] if res.upper().startswith("B") else kbr["blancas"], res)
+
+    # tipo de las secciones de kifumaster: el que más dan las partidas de GtE que casan con ellas
+    for sid, votes in tipo_votes.items():
+        con.execute("UPDATE ar_sections SET tipo = ? WHERE id = ? AND tipo IS NULL", (votes.most_common(1)[0][0], sid))
+    _en_curso_por_defecto(con)
 
     # recuentos de las ediciones y torneos tocados
     con.execute("""UPDATE ar_editions SET game_count = (SELECT COUNT(*) FROM ar_games g WHERE g.edition_id = ar_editions.id),

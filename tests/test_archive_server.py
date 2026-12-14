@@ -76,7 +76,7 @@ check("kifu_build del fixture", b.returncode == 0, b.stdout + b.stderr)
 # servidor: tsumeVault.db mínima + archive/ con archive.db y un SGF
 SRV = os.path.join(TMP, "srv")
 os.makedirs(SRV)
-for f in ("tsumevault_server.py", "ai_engines.py", "archive_api.py"):
+for f in ("tsumevault_server.py", "ai_engines.py", "archive_api.py", "archive_follow.py"):
     shutil.copy(os.path.join(SERVER, f), SRV)
 con = sqlite3.connect(os.path.join(SRV, "tsumeVault.db"))
 con.executescript(open(os.path.join(SERVER, "db_schema.sql"), encoding="utf-8", errors="replace").read().replace("CREATE TABLE sqlite_sequence(name,seq);", ""))
@@ -132,6 +132,15 @@ try:
     m52 = ts["meijin"]["editions"][0]
     check("tree: edición 52 con 6 partidas, 1 con SGF y 2 secciones", m52["games"] == 6 and m52["sgf"] == 1 and len(m52["sections"]) == 2, json.dumps(m52)[:300])
     check("tree: la historia del torneo viaja con el árbol (ficha)", ts["meijin"]["history"] == ["x"] and all(isinstance(t["history"], list) for t in ts.values()))
+    check("tree: cada torneo dice si es seguido", all(isinstance(t.get("seguido"), bool) for t in tree["tournaments"]))
+    st, fol, _ = req("/archive/follow")
+    check("follow: 200 y listo (esquema 7)", st == 200 and fol.get("ready") is True and isinstance(fol.get("tournaments"), list), f"{st} {str(fol)[:200]}")
+    st, aud, _ = req("/archive/audit?summary=1&skip_integrity=1")
+    check("audit: 200 con resumen", st == 200 and "summary" in aud and all(c["examples"] == [] for c in aud["checks"]), f"{st}")
+    st, _, _ = req("/archive/edition?id=abc")
+    check("edition con id no numérico: 400", st == 400)
+    st, _, _ = req("/archive/follow", token=None)
+    check("follow sin token: 401", st == 401)
     check("tree: fases de la sección principal", m52["sections"][1]["phases"] == [["Preliminary B", 2], ["Preliminary C", 1]])
     check("tree: los otros eventos no aparecen (ocultos)", list(ts) == ["zzz", "honinbo", "meijin"], str(list(ts)))
 

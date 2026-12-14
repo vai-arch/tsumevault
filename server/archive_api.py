@@ -11,6 +11,7 @@ Se despacha SIN DB_LOCK (no toca tsumeVault.db). Rutas, todas GET y con el mismo
     /archive/players?q=texto          autocompletado por nombre o alias (también en japonés, coreano…)
     /archive/game?id=<32 hex>         ficha de una partida
     /archive/sgf?id=<32 hex>          {id, sgf}: el SGF, solo con token (no se publican en abierto)
+    /archive/follow, /archive/edition, /archive/champions, /archive/audit   seguimiento (archive_follow.py)
 """
 import json
 import os
@@ -132,10 +133,12 @@ def handle_tree(qs):
                 "games": sum(s["games"] for s in secs), "sgf": sum(s["sgf"] for s in secs), "sections": secs})
         tournaments = []
         # los torneos 'otros' están ocultos (solo se ven los de kifumaster y los promocionados)
-        for r in con.execute("SELECT slug, name, name_local, kind, years, country, history FROM ar_tournaments WHERE kind <> 'otros'"):
+        has_seg = any(c[1] == "seguido" for c in con.execute("PRAGMA table_info(ar_tournaments)"))
+        for r in con.execute("SELECT slug, name, name_local, kind, years, country, history, " + ("seguido" if has_seg else "0 AS seguido")
+                             + " FROM ar_tournaments WHERE kind <> 'otros'"):
             eds = editions.get(r["slug"], [])
             tournaments.append({"slug": r["slug"], "name": r["name"], "local": r["name_local"], "kind": r["kind"], "years": r["years"],
-                                "country": r["country"] or "other",
+                                "country": r["country"] or "other", "seguido": bool(r["seguido"]),
                                 "history": json.loads(r["history"]) if r["history"] else [],   # párrafos de kifumaster (ficha del torneo)
                                 "games": sum(e["games"] for e in eds), "sgf": sum(e["sgf"] for e in eds), "editions": eds})
         # por país (Japón, Corea, China, Taiwán, internacionales, otros) y dentro, alfabético (Victor, 26-nov)
@@ -296,3 +299,9 @@ GET_ROUTES = {
     "/archive/game": guarded(handle_game),
     "/archive/sgf": guarded(handle_sgf),
 }
+
+# vistas de seguimiento (archive_follow.py): /archive/follow, /archive/edition, /archive/champions, /archive/audit
+try:
+    import archive_follow                            # se registra él mismo al final (también si se importa primero)
+except ImportError:                                  # servidor sin el fichero: el resto del archivo funciona igual
+    pass
