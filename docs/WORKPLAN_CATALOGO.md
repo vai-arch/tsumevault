@@ -170,6 +170,17 @@ Cada partida lleva un **nivel** sacado de su fase: **título** (partida por el t
 - **De dónde sale cada SGF**: kifubara primero (ya tenemos permiso y tope de 100/día); GtE solo para lo que kifubara no
   tenga (por ejemplo, el Ryusei), para cargar lo mínimo una web personal. Si una partida está en las dos, se casa y es una.
 
+### G1 — Lector de GtE (14-dic, hecho)
+
+`kifumaster/gte_leer.py` + `gte_leer.bat` + `kifumaster/gte_torneos.txt` (31 de los 33 seguidos; GtE no tiene la Korean
+Women's Baduk League ni la Chinese Women's League). Lee `/api/titles/` (edición en curso, campeón y fecha de última
+modificación: lo usa la propia portada de GtE) y `/news/<país>/<código>/<edición>/`, que es HTML servido tal cual: cada
+fase es un `<h3>` con tablas (`title-medium` para el título, `tournament-medium` para el cuadro, `inner-table` para las
+preliminares) y cada partida trae ganador, resultado, fecha (mes-día) y enlace `/kifu/<país>/<id>`, cuyo id lleva la
+edición, el torneo y la fase (`81_honinbo_t_sf_1`). Siguiente: G2, interpretar ese HTML (con páginas reales como pruebas).
+Tests: `tests/test_gte.py` 24/24 (robots con comodines, primera pasada, sin cambios, modificado, edición nueva con
+última lectura de la anterior, --solo/--atras, 404, 429, nunca kifus).
+
 ## Vistas de seguimiento (idea, fase posterior)
 
 A Victor le gusta cómo presenta los datos Go to Everyone: por torneo, la edición en curso y el campeón vigente

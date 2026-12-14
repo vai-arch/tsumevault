@@ -1,0 +1,45 @@
+# Torneos seguidos que tiene Go to Everyone (gotoeveryone.k2ss.info) → torneo del archivo.
+# Ver docs/WORKPLAN_CATALOGO.md («Fuente Go to Everyone»). Una línea por torneo:
+#   <país>/<código de GtE> = <slug del archivo>
+# El código es el de sus URL: /news/<país>/<código>/<edición>/. Los que no tiene GtE (Korean Women's Baduk League,
+# Chinese Women's League) solo tendrán estructura de kifubara.
+
+# Japón
+jp/kisei     = kisei
+jp/meijin    = meijin
+jp/honinbo   = honinbo
+jp/tengen    = tengen
+jp/oza       = oza
+jp/judan     = judan
+jp/gosei     = gosei
+jp/nhk       = nhk-cup
+jp/fhoninbo  = womens-honinbo
+jp/fkisei    = womens-kisei
+jp/fmeijin   = womens-meijin
+jp/fsaikyo   = otros-senko-cup-women-s-strongest
+
+# Corea
+kr/kl        = korean-baduk-league
+kr/mi        = korean-myeongin
+kr/gs        = gs-caltex-cup
+kr/sp        = otros-sopalcosanol-top-player-league
+kr/fk        = otros-women-s-kuksu
+kr/fks       = otros-women-s-kiseong
+
+# China
+cn/al        = chinese-city-league-a
+cn/tn        = chinese-tianyuan
+cn/mr        = chinese-mingren
+cn/qs        = otros-chinese-qisheng
+cn/gba       = otros-gba-cup-chinese-weiqi-master
+
+# Mundiales
+wr/sc                = samsung-cup
+wr/lg                = lg-cup
+wr/cl                = chunlan-cup
+wr/ig                = ing-cup
+wr/nc                = nongshim-cup
+wr/quzhou-lanke      = otros-lanke-cup
+wr/world-go-immortal = otros-shinhan-bank-cup
+wr/wc                = otros-wu-qingyuan-cup
+wr/senko             = otros-senko-cup-world-women-s
