@@ -197,12 +197,11 @@ def shift(d, k):
         return None
 
 
-def match(con, gd_games, cands, aliases):
-    """Devuelve (casadas {id_kifumaster: partida GoGoD}, informe)."""
+def player_resolver(con, cands, aliases):
+    """Función nombre → ids de jugador del archivo, con los alias de kifumaster, el diccionario de GoGoD (cands) y
+    gogod_alias.txt. La usan match() y otros cruces (kifubara, Go to Everyone)."""
     km = collections.defaultdict(set)
-    pname = {}
     for pid, name in con.execute("SELECT id, name FROM ar_players"):
-        pname[pid] = name
         km[norm(name)].add(pid)
         parts = name.split()
         if len(parts) == 2:
@@ -223,6 +222,13 @@ def match(con, gd_games, cands, aliases):
             if len(p) == 2:
                 out |= km.get(norm(p[1] + p[0]), set())
         return out
+    return players
+
+
+def match(con, gd_games, cands, aliases):
+    """Devuelve (casadas {id_kifumaster: partida GoGoD}, informe)."""
+    players = player_resolver(con, cands, aliases)
+    pname = dict(con.execute("SELECT id, name FROM ar_players"))
 
     kg = collections.defaultdict(list)
     kinfo = {}

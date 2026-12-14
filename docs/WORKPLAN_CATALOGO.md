@@ -181,6 +181,48 @@ edición, el torneo y la fase (`81_honinbo_t_sf_1`). Siguiente: G2, interpretar 
 Tests: `tests/test_gte.py` 24/24 (robots con comodines, primera pasada, sin cambios, modificado, edición nueva con
 última lectura de la anterior, --solo/--atras, 404, 429, nunca kifus).
 
+### G2 — Interpretar las páginas (14-dic, hecho)
+
+`kifumaster/gte_parse.py`: HTML de una edición → partidas (fase, ronda, ganador, perdedor, resultado, fecha, kifu).
+Conoce los formatos de GtE: título (`title-*`), cuadros (`tournament-*`, `table_*` e `inner-table`, con pases directos,
+finales a varias partidas en una casilla y el formato antiguo con `<br>`), ligas cruzadas (`league-*`, con la columna
+como rival o con el rival escrito en la casilla), ligas por equipos (`al_winloss`, `kl_winloss`) y la eliminatoria por
+equipos del Nongshim. Con las 64 páginas reales: **4.626 partidas, ningún kifu perdido**, todas con ganador (una sin
+perdedor). Tests: `tests/test_gte_parse.py` 18/18 con páginas escritas a mano (las de GtE no se suben al repositorio;
+si hay páginas reales en `data/gte`, el test comprueba también que no se pierde ningún kifu).
+
+### G3 — Cruce con kifubara y el archivo (14-dic, hecho)
+
+`kifumaster/gte_cruce.py` + `gte_cruce.bat` (solo informe). Casa cada partida de GtE con kifubara y con el archivo
+(pareja por los nombres del archivo, sus alias y el diccionario de GoGoD; fecha ±1 día). Las fechas sin año se resuelven
+con el año que case. Resultado con el índice de kifubara del 12-dic y el archivo del 14-dic:
+
+| | partidas importantes de GtE | en kifubara | en el archivo | con SGF | solo en GtE | (con kifu en GtE) |
+|---|---|---|---|---|---|---|
+| 31 torneos | 3.233 | 2.588 (80 %) | 2.429 | 1.991 | 525 | 166 |
+
+- Los «solo en GtE» son sobre todo tableros de la Korea Baduk League sin kifu público (180), ligas del Kisei (71) y
+  preliminares finales del Meijin y el Myeongin. 166 tienen kifu en GtE: se podrán bajar si el autor da permiso.
+- **Las ediciones de GtE coinciden con las del archivo** (Honinbo 81 = «81st», Women's Kuksu 30 = «30»…), salvo la
+  Korea Baduk League, que el archivo nombra por temporada (GtE 23 = «2025-2026»). Basta una regla por torneo.
+- **Los torneos «otros» que se promueven están partidos en varios trozos** en kifumaster, y al hacerlos visibles hay
+  que unirlos en uno: Qisheng (+ «title-match»), Senko Cup Women's Saikyo (`otros-senko-cup` +
+  `otros-senko-cup-women-s-strongest`), Supreme Player (`otros-sopalcosanol-top-player`, `-league`, `-title-match`),
+  Senko Cup World Women's (`…-world-women` + `…-world-women-s`), World Go Immortal (`otros-shinhan-bank-cup` +
+  `otros-world-go-immortal-championship`). Esto va en C2.
+- `kifu_gogod.player_resolver()` sale de `match()` para que lo usen todos los cruces (sin cambio de comportamiento:
+  gogod 37/37, kifubara 26/26, kifu TODO OK).
+
+Tests: `tests/test_gte_cruce.py` 6/6 (casa con kifubara y archivo, alias, año de la fecha, nivel, resumen).
+
+### Siguiente: C2 con GtE
+
+Con G1-G3, el catálogo nuevo de los seguidos puede hacerse así: para cada partida de GtE, su torneo, edición, fase y
+nivel salen de GtE; si casa con una partida del archivo, solo se le añade la estructura; si casa con kifubara, entra
+como partida nueva con fuente kifubara (el SGF lo baja `kifubara_bajar`); si no casa con nada, entra como partida sin
+SGF con fuente GtE (para verla en el cuadro y bajarla cuando haya permiso). Los dos torneos sin GtE (ligas femeninas
+coreana y china) entran por `kifubara_torneos.txt` con la edición deducida por fechas.
+
 ## Vistas de seguimiento (idea, fase posterior)
 
 A Victor le gusta cómo presenta los datos Go to Everyone: por torneo, la edición en curso y el campeón vigente

@@ -115,8 +115,8 @@ def parse_html(text):
 # ── utilidades ──
 
 def clean_name(s):
-    s = re.sub(r"^\s*\((jp|kr|cn|tw|us|eu|na|th|vn|my|sg|nz|au|ru|de|fr|es|uk|other)\)\s*", "", s.strip(), flags=re.I)  # «(jp)Fujisawa Rina»
-    s = re.sub(r"\s*\([^)]*\)\s*$", "", s.strip())       # «Ida Atsushi(9d)», «Ichiriki Ryo (Honinbo)»
+    s = re.sub(r"^\s*\([a-z]{2,3}\)\s*", "", s.strip(), flags=re.I)     # prefijo de país: «(jp)Fujisawa Rina»
+    s = re.sub(r"\s*\([^)]*\)?\s*$", "", s.strip())                    # rango: «Ida Atsushi(9d)», «(Honinbo)», «(9d» sin cerrar
     return re.sub(r"\s+", " ", s).strip()
 
 

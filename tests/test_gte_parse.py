@@ -151,8 +151,8 @@ check("eliminatoria Nongshim: ganador por color, prefijo de país fuera, fecha c
                                                   ("Knockout competition tournament", "", "Byun Sangil", "Yang Dingxin", "W+R", "2026-09-12", "28_nc_04", "eliminatoria")], g)
 
 # ── 5) nombres ──
-check("clean_name", [gp.clean_name(x) for x in ("Shibano Toramaru(K)", "Ichiriki Ryo (Honinbo)", "(jp)Fujisawa Rina(7d)", "  Lee  Sedol ")]
-      == ["Shibano Toramaru", "Ichiriki Ryo", "Fujisawa Rina", "Lee Sedol"])
+check("clean_name", [gp.clean_name(x) for x in ("Shibano Toramaru(K)", "Ichiriki Ryo (Honinbo)", "(jp)Fujisawa Rina(7d)", "  Lee  Sedol ", "(sa)Stephanie Lu", "Kim Seongjae(9d")]
+      == ["Shibano Toramaru", "Ichiriki Ryo", "Fujisawa Rina", "Lee Sedol", "Stephanie Lu", "Kim Seongjae"])
 
 # ── 6) páginas reales, si las hay (no están en el repositorio) ──
 real = sorted(glob.glob(os.path.join(os.environ.get("KIFU_DATA", os.path.join(ROOT, "kifumaster", "data")), "gte", "*", "*", "*.html")))
