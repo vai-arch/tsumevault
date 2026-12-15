@@ -96,6 +96,9 @@ plan_pc = [("bajar", lambda log: (_ for _ in ()).throw(RuntimeError("sin red")),
 res = diario.run(plan_pc, lambda m: (logs.append(m), print(m, file=sys.__stdout__)), runner=fake("nada"))   # como el log de verdad
 check("diario PC: si bajar falla no se hace kifubara, pero sí se sube; los print de un paso van al registro",
       dict((n, c) for n, c, _ in res) == {"bajar": -1, "kifubara_cruce": None, "kifubara_bajar": None, "subir": 0} and "hola desde subir" in logs, (res, logs))
+res = diario.run([("bajar", lambda log: {"archive_db": True, "estado": 72}, True, False)] + [st for st in diario.steps_pc()[1:2]],
+                 lambda m: None, runner=fake("nada"))
+check("diario PC: bajar devuelve un resumen (dict) → ok, y kifubara se hace", dict((n, c) for n, c, _ in res) == {"bajar": 0, "kifubara_cruce": 0}, res)
 # publicar: copia atómica
 pub_src, pub_dst = os.path.join(TMP, "pubsrc"), os.path.join(TMP, "pubdst")
 os.makedirs(pub_src); open(os.path.join(pub_src, "archive.db"), "w").write("db1")

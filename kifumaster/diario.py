@@ -145,7 +145,10 @@ def run(plan, log, runner=None, before=None):
         try:
             if callable(cmd):
                 with contextlib.redirect_stdout(_LogWriter(log)):
-                    code = cmd(log) or 0
+                    code = cmd(log)
+                # una función puede devolver un resumen (bajar: {'archive_db': True, ...}): eso no es un fallo;
+                # los fallos son un código distinto de 0 o una excepción
+                code = code if isinstance(code, int) and not isinstance(code, bool) else 0
             else:
                 code = runner(cmd, log)
         except SystemExit as e:
