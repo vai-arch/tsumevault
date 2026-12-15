@@ -136,10 +136,12 @@ def pfetch(key):
     asked.append(key)
     return (200, b"(;GM[1]FF[4];B[pd])") if key != "zz" else (404, b"")
 logs = []
-r = pb.run(fetch=pfetch, sleep=lambda s: None, log=logs.append, prio={})
+r = pb.run(fetch=pfetch, sleep=lambda s: None, log=logs.append, prio={}, permitted=False)
 check("bajar sin permiso: no pide nada y dice cuántas", asked == [] and r["pendientes"] == 2 and not r["permitido"]
       and "sin permiso" in logs[0], logs)
+pb.PLAYGO_SGF_PERMITIDO = False
 check("bajar sin permiso: kifubara no se las salta", pb.covered_ids() == set())
+pb.PLAYGO_SGF_PERMITIDO = True
 r = pb.run(fetch=pfetch, sleep=lambda s: None, log=logs.append, prio={}, permitted=True)
 check("bajar con permiso: guarda cada una en su carpeta", r["bajadas"] == 2
       and os.path.exists(os.path.join(DATA, "lists", "cup", "2026", "2" * 32 + ".sgf"))

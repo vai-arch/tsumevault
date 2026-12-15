@@ -278,7 +278,9 @@ casi todo lo coreano y mundial que nos da kifubara (KBL 130/132, Samsung 63/64, 
 459 de 2.314 partidas sin SGF (386 de torneos seguidos; Korean Women's Baduk League 136/149). Victor: llenar también
 los huecos de torneos no seguidos que ya están en el archivo; ningún torneo nuevo.
 
-**Pasada diaria (rama `playgo-diario`, hecho a falta de permiso):** en el servidor, playgo_leer (lista hasta 2025 y
+**Permiso (15-dic):** el dueño de PlayGo autoriza ≤100 SGF/día a este ritmo → `PLAYGO_SGF_PERMITIDO = True`.
+
+**Pasada diaria (rama `playgo-diario`):** en el servidor, playgo_leer (lista hasta 2025 y
 solo los torneos que cambian) → … kifu_build → playgo_cruce --pendientes → gte_bajar → playgo_bajar → kifu_build.
 PlayGo solo aporta SGF a partidas que ya están en el catálogo (no crea partidas ni torneos). Hasta el permiso,
 `PLAYGO_SGF_PERMITIDO = False` y la app enseña «PlayGo: N pendientes (sin permiso aún)». Con permiso, kifubara_bajar
