@@ -180,9 +180,11 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
 
     # índices del archivo y de kifubara
     ar_pair, ar_one = collections.defaultdict(list), collections.defaultdict(list)
-    for gid, d, b, w, slug in con.execute("""SELECT g.id, g.date, g.black_id, g.white_id, e.tournament_slug FROM ar_games g
+    ar_ed = {}                                                # id → (torneo, número de edición) para elegir el año de «MM-DD»
+    for gid, d, b, w, slug, lab in con.execute("""SELECT g.id, g.date, g.black_id, g.white_id, e.tournament_slug, e.label FROM ar_games g
                                              JOIN ar_editions e ON e.id = g.edition_id WHERE g.date IS NOT NULL"""):
         if b and w and d and len(d) >= 10:
+            ar_ed[gid] = (slug, ed_number(lab))
             ar_pair[(frozenset((b, w)), d[:10])].append(gid)
             ar_one[(slug, b, d[:10])].append(gid); ar_one[(slug, w, d[:10])].append(gid)
     kb = []
@@ -196,29 +198,33 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
         for pk in pairs(r["negras"], r["blancas"]):
             kb_pair[(pk, r["fecha"][:10])].append(r)
 
-    def near(d):
+    def near(d, ks=(0, -1, 1)):
         dd = day(d)
-        return [(dd + datetime.timedelta(days=k)).isoformat() for k in (0, -1, 1)] if dd else []
+        return [(dd + datetime.timedelta(days=k)).isoformat() for k in ks] if dd else []
 
-    def find_ar(slug, a, b, d):
-        for ds in near(d):
+    claimed_ar, claimed_kb = set(), set()                     # una partida del archivo o de kifubara casa con UNA de GtE
+
+    def find_ar(slug, a, b, d, ks=(0, -1, 1)):
+        for ds in near(d, ks):
             for pk in pairs(a, b):
-                if ar_pair.get((pk, ds)):
-                    return ar_pair[(pk, ds)][0]
+                for gid in ar_pair.get((pk, ds), ()):
+                    if gid not in claimed_ar:
+                        return gid
         known = [x for x in (a, b) if ids(x)]
         if len(known) == 1:                                   # un nombre sin reconocer: el otro, ese día, en ese torneo
-            for ds in near(d):
+            for ds in near(d, ks):
                 for p in ids(known[0]):
-                    hit = ar_one.get((slug, p, ds))
-                    if hit and len(hit) == 1:
+                    hit = [x for x in ar_one.get((slug, p, ds), ()) if x not in claimed_ar]
+                    if len(hit) == 1:
                         return hit[0]
         return None
 
-    def find_kb(a, b, d):
-        for ds in near(d):
+    def find_kb(a, b, d, ks=(0, -1, 1)):
+        for ds in near(d, ks):
             for pk in pairs(a, b):
-                if kb_pair.get((pk, ds)):
-                    return kb_pair[(pk, ds)][0]
+                for r in kb_pair.get((pk, ds), ()):
+                    if r["uuid"] not in claimed_kb:
+                        return r
         return None
 
     # ediciones del archivo por torneo
@@ -319,7 +325,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
             for g in games:
                 d, ar, kbr = g["fecha"], None, None
                 if FULL.match(d):
-                    ar, kbr = find_ar(slug, g["ganador"], g["perdedor"], d), find_kb(g["ganador"], g["perdedor"], d)
+                    pass
                 elif re.match(r"^\d{2}-\d{2}$", d):
                     opts = []
                     for y in (ref.year, ref.year - 1):
@@ -330,14 +336,31 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                         if x <= ref + datetime.timedelta(days=1):
                             opts.append(x.isoformat())
                     d = opts[0] if opts else ""
-                    for x in opts:
-                        a_, k_ = find_ar(slug, g["ganador"], g["perdedor"], x), find_kb(g["ganador"], g["perdedor"], x)
-                        if a_ or k_:
-                            d, ar, kbr = x, a_, k_
-                            break
+                    # el año: el de una partida de la pareja ese día (±1) en la edición del archivo con el mismo número;
+                    # si no, el primero en el que la jugaron (una liga se repite cada año con los mismos jugadores)
+                    hits = [x for x in opts if find_ar(slug, g["ganador"], g["perdedor"], x) or find_kb(g["ganador"], g["perdedor"], x)]
+                    same = [x for x in hits if ar_ed.get(find_ar(slug, g["ganador"], g["perdedor"], x)) == (slug, int(ed))]
+                    if same or hits:
+                        d = (same or hits)[0]
                 else:
                     d = ""
-                resolved.append((g, d, ar, kbr))
+                resolved.append([g, d, None, None])
+            # casar: primero las de la misma fecha exacta y luego ±1 día, sin repetir partida (en una final a tres
+            # partidas en días seguidos, la del día 10 no puede quedarse con la del 9)
+            for ks in ((0,), (-1, 1)):
+                for item in resolved:
+                    g, d = item[0], item[1]
+                    if not d:
+                        continue
+                    if item[2] is None:
+                        item[2] = find_ar(slug, g["ganador"], g["perdedor"], d, ks)
+                        if item[2]:
+                            claimed_ar.add(item[2])
+                    if item[3] is None:
+                        item[3] = find_kb(g["ganador"], g["perdedor"], d, ks)
+                        if item[3]:
+                            claimed_kb.add(item[3]["uuid"])
+            resolved = [tuple(x) for x in resolved]
             # edición del archivo para esta edición de GtE: la de sus partidas ya conocidas; si no, la del mismo número
             votes = collections.Counter()
             for g, d, ar, kbr in resolved:
@@ -403,6 +426,8 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
             cid = min(ids(st["campeon"])) if ids(st["campeon"]) else None
             con.execute("UPDATE ar_tournaments SET gte_campeon = ?, gte_campeon_id = ?, gte_edicion_campeon = ? WHERE slug = ?",
                         (st["campeon"], cid, str(st.get("edicion_campeon") or ""), slug))
+
+    claimed_ar.clear(); claimed_kb.clear()                   # lo de «una con una» es solo para casar GtE
 
     # ── 2) kifubara, en los seguidos sin GtE ──
     with_gte = set(gte_map.values())

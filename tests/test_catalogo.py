@@ -167,5 +167,31 @@ got = {gid: q("SELECT result FROM ar_games WHERE id=?", gid)[0][0] for gid in ca
 check("resultado del SGF: con nuestros colores (aunque el SGF los tenga al revés), nombre con chino, sin casar no se toca, Void tal cual",
       got == {"r" * 32: "B+R", "s" * 32: "B+3.5", "t" * 32: "B+R", "u" * 32: None, "v" * 32: "Void"}, (got, dict(st3)))
 
+# ── final a tres partidas en días seguidos: cada partida de GtE casa con UNA del archivo ──
+open(os.path.join(TMP, "gte_torneos.txt"), "w").write("jp/honinbo = honinbo\njp/kisei = kisei\n")
+con.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('kisei', 'Kisei', 'kifumaster')")
+ek = con.execute("INSERT INTO ar_editions (tournament_slug, slug, label, date_from, date_to, ord) VALUES ('kisei','50','50th','2026-12-01','2026-12-31',0)").lastrowid
+sk = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord) VALUES (?, '50th Kisei', 0)", (ek,)).lastrowid
+for i, (d, b, w, r) in enumerate([("2026-12-08", "Kono Rin", "Otake Yu", "B+5.5"), ("2026-12-09", "Otake Yu", "Kono Rin", "B+R")]):
+    con.execute("INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, section_id, phase, ord, has_sgf, visible, first_seen) "
+                "VALUES (?,?,?,?,?,?,?,?,'',?,0,1,'x')", (f"f{i}" * 16, "e", d, P[b], P[w], r, ek, sk, i))
+M3 = lambda rnd, w, k, res, d: (f'<span class="tournament-result match"><span class="tournament-result-item">{rnd}</span><span class="tournament-result-item">{w}</span>'
+                               f'<span class="tournament-result-item"><a href="/kifu/jp/{k}" type="application/x-go-sgf">{res}</a></span><span class="tournament-result-item">{d}</span></span>')
+PAGE2 = f'''<html><main><article class="news-body"><h2>50th Kisei</h2><section><h3>Tournament table</h3><div class="scrollable-content"><TABLE class="tournament-medium">
+ <TR class="center"><TH>Players</TH><TH>Final</TH></TR>
+ <TR><TD class="back0">Kono Rin(9d)</TD><TD rowspan="2" class="center">{M3("1st round", "Kono Rin", "50_k_f_1", "B+5.5", "2026-12-08")}{M3("2nd round", "Otake Yu", "50_k_f_2", "B+R", "2026-12-09")}{M3("3rd round", "Otake Yu", "50_k_f_3", "W+R", "2026-12-10")}</TD></TR>
+ <TR><TD class="back0">Otake Yu(9d)</TD></TR>
+</TABLE></div></section></article></main></html>'''
+os.makedirs(os.path.join(DATA, "gte", "jp", "kisei"), exist_ok=True)
+open(os.path.join(DATA, "gte", "jp", "kisei", "50.html"), "w", encoding="utf-8").write(PAGE2)
+est = json.load(open(os.path.join(DATA, "gte", "estado.json")))
+est["jp/kisei"] = {"en_curso": 50, "ediciones": {"50": {"modificada": "2026-12-11"}}}
+json.dump(est, open(os.path.join(DATA, "gte", "estado.json"), "w"))
+open(os.path.join(DATA, "kifubara", "games.tsv"), "w").write("uuid\tnegras\tblancas\tfecha\ttorneo\tronda\tresultado\tleida\n")
+st4 = catalogo.ampliar(con, DATA, LISTS, avisos.append)
+fin = q("SELECT date, ronda, gte, fuente FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id WHERE e.tournament_slug = 'kisei' ORDER BY date")
+check("final a tres en días seguidos: la 1.ª y la 2.ª casan con las suyas y la 3.ª entra nueva (no se queda con la del día anterior)",
+      fin == [("2026-12-08", "Final 1st round", "50_k_f_1", "kifumaster"), ("2026-12-09", "Final 2nd round", "50_k_f_2", "kifumaster"), ("2026-12-10", "Final 3rd round", "50_k_f_3", "gte")], fin)
+
 print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
 sys.exit(1 if F else 0)
