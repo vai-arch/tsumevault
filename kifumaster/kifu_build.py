@@ -223,10 +223,12 @@ def edition_dir(tslug, eslug):
 
 def find_sgf():
     """id → [rutas] de todos los SGF que hay: en lists/<torneo>/<edición>/ y en el antiguo archive/sgf/<xx>/."""
-    found = {}
+    found, seen = {}, set()
     for root in (LISTS, os.path.join(REPO, "archive", "sgf")):
-        if not os.path.isdir(root):
+        # en el servidor lists ES archive/sgf (enlace): la misma carpeta no se recorre dos veces
+        if not os.path.isdir(root) or os.path.realpath(root) in seen:
             continue
+        seen.add(os.path.realpath(root))
         for d, _, files in os.walk(root):
             for n in files:
                 if n.lower().endswith(".sgf") and _IDRE.match(n[:-4].lower()):

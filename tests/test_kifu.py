@@ -360,6 +360,14 @@ try:
     check("correcciones: quitarlas lo deja como estaba (y el SGF vuelve a la 52)", db.execute("SELECT e.slug, g.visible FROM ar_games g JOIN ar_editions e ON e.id=g.edition_id WHERE g.id IN (?,?) ORDER BY g.id", (M[0], M[1])).fetchall()
           == sorted([("52", 1), ("52", 1)]) and os.path.exists(os.path.join(DATA, "lists", "meijin", "52", M[0] + ".sgf")))
     db.close()
+    # en el servidor, lists es un enlace a <repo>/archive/sgf (el antiguo sitio): no hay que verlos dos veces
+    if hasattr(os, "symlink"):
+        shutil.rmtree(os.path.join(REPO, "archive", "sgf"), ignore_errors=True)
+        os.makedirs(os.path.join(REPO, "archive"), exist_ok=True)
+        shutil.move(os.path.join(DATA, "lists"), os.path.join(REPO, "archive", "sgf"))
+        os.symlink(os.path.join(REPO, "archive", "sgf"), os.path.join(DATA, "lists"))
+        rc, out = build()
+        check("servidor: lists enlazado a archive/sgf → ni un «SGF repetido» y nada movido", rc == 0 and "SGF repetido" not in out and "sgf_movidos: 0" in out, out[-600:])
 finally:
     srv.shutdown()
     shutil.rmtree(TMP, ignore_errors=True)
