@@ -11,8 +11,11 @@ resultados, fechas y enlaces a los kifus. Guarda el HTML tal cual en data/gte/<p
 otro script lo interpreta. Una edición ya leída no se vuelve a pedir salvo que GtE diga que ha cambiado (solo pasa
 con la edición en curso).
 
-Lo que NO hace: no pide SGF ni kifus (/kifu/, /sgf/, *.sgf). El robots.txt de GtE los cierra y el autor aún no ha
-dado permiso; cuando lo dé, se activará la descarga en otro script (GTE_SGF_PERMITIDO). Cortesía: respeta robots.txt
+También lee el calendario de GtE (/json/schedules/AAAA/MM.json): el mes anterior, el actual y los tres siguientes,
+en data/gte/agenda/AAAA-MM.json (kifu_build lo pasa al catálogo: próximas partidas de los torneos seguidos).
+
+Lo que NO hace: no pide SGF ni kifus (/kifu/, /sgf/, *.sgf); eso es cosa de gte_bajar.py, con el permiso del autor
+y su tope diario. Cortesía: respeta robots.txt
 (con sus comodines), una petición cada 6-8 s, de una en una, User-Agent identificable. Ante 429 o 5xx espera 1, 5 y
 30 min; si sigue, se para. Es una web personal: unas 40 páginas la primera vez y pocas después.
 """
@@ -138,6 +141,40 @@ def page_path(cc, code, ed):
     return os.path.join(DIR, cc, code, f"{ed}.html")
 
 
+AGENDA_ATRAS, AGENDA_DELANTE = 1, 3                       # meses del calendario que se leen en cada pasada
+
+
+def agenda_months(today, back=AGENDA_ATRAS, ahead=AGENDA_DELANTE):
+    """[(año, mes)] del mes `back` anterior al `ahead` siguiente."""
+    out = []
+    for k in range(-back, ahead + 1):
+        m = today.year * 12 + today.month - 1 + k
+        out.append((m // 12, m % 12 + 1))
+    return out
+
+
+def read_agenda(fetch, log, today=None):
+    """Lee el calendario de GtE de los meses de agenda_months y lo guarda tal cual (si es JSON válido)."""
+    today = today or datetime.date.today()
+    os.makedirs(os.path.join(DIR, "agenda"), exist_ok=True)
+    n = 0
+    for y, m in agenda_months(today):
+        body = fetch(f"/json/schedules/{y}/{m:02d}.json")
+        if body is None:
+            continue
+        try:
+            days = json.loads(body.decode("utf-8"))
+            assert isinstance(days, list)
+        except (ValueError, AssertionError):
+            log(f"calendario {y}-{m:02d}: no es el JSON esperado; se deja el anterior")
+            continue
+        with open(os.path.join(DIR, "agenda", f"{y}-{m:02d}.json"), "wb") as f:
+            f.write(body)
+        n += sum(len(d.get("items") or []) for d in days)
+    log(f"Calendario: {n} partidas anunciadas entre {agenda_months(today)[0][0]}-{agenda_months(today)[0][1]:02d} y "
+        f"{agenda_months(today)[-1][0]}-{agenda_months(today)[-1][1]:02d}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--atras", type=int, default=1, help="la primera vez, cuántas ediciones anteriores leer (por defecto 1)")
@@ -193,6 +230,8 @@ def main(argv=None):
             log(f"{key} ({slug}) edición {ed}: {len(body) // 1024} KB")
             save_state(st)
     save_state(st)
+    if not args.solo:
+        read_agenda(fetch, log)
     log(f"Hecho: {leidas} páginas leídas ({nuevas} ediciones nuevas), {fetch.count} peticiones en total.")
     return 0
 

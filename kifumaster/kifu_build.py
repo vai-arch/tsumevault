@@ -23,10 +23,20 @@ RAW = os.path.join(DATA, "raw")
 REPO = os.environ.get("KIFU_REPO", os.path.dirname(HERE))      # raíz del repo: allí estaba el antiguo archive/sgf/
 DB = os.path.join(DATA, "archive.db")
 LISTS = os.path.join(DATA, "lists")
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE ar_meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE ar_events (                                            -- calendario de GtE de los torneos seguidos (catalogo.py)
+  date TEXT NOT NULL,                                               -- AAAA-MM-DD
+  until TEXT,                                                       -- último día, si dura más de uno («until …»)
+  tournament_slug TEXT NOT NULL,
+  edition_id INTEGER,                                               -- la del archivo, si ya existe
+  gte_edition TEXT,                                                 -- número de edición en GtE (del enlace)
+  name TEXT NOT NULL,                                               -- «Kisei title match 1», como lo da GtE
+  link TEXT                                                         -- /news/<país>/<torneo>/<edición>/
+);
+CREATE INDEX ar_events_date ON ar_events(date);
 CREATE TABLE ar_tournaments (
   slug TEXT PRIMARY KEY, name TEXT NOT NULL, name_local TEXT, lang TEXT, years TEXT,
   game_count INTEGER NOT NULL DEFAULT 0, history TEXT,             -- JSON: lista de párrafos

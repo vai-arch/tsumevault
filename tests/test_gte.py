@@ -33,6 +33,8 @@ class H(http.server.BaseHTTPRequestHandler):
             body = SITE["robots"].encode()
         elif self.path == "/api/titles/":
             body = json.dumps(SITE["titles"]).encode()
+        elif self.path in SITE.get("agenda", {}):
+            body = SITE["agenda"][self.path]
         elif self.path.startswith("/news/"):
             body = f"<html><main><h2>{self.path}</h2></main></html>".encode()
         else:
@@ -51,10 +53,16 @@ ENV = dict(os.environ, GTE_BASE=f"http://127.0.0.1:{srv.server_address[1]}", KIF
            KIFU_DELAY="0", KIFU_BACKOFF="0.01,0.01", PYTHONIOENCODING="utf-8")
 
 
+AG = []
+
+
 def run(*args):
+    """Lanza gte_leer; REQ se queda con las peticiones de páginas y AG con las del calendario."""
     REQ.clear()
     p = subprocess.run([sys.executable, os.path.join(ROOT, "kifumaster", "gte_leer.py"), *args], env=ENV,
                        capture_output=True, text=True, encoding="utf-8")
+    AG[:] = [r for r in REQ if r.startswith("/json/schedules/")]
+    REQ[:] = [r for r in REQ if not r.startswith("/json/schedules/")]
     return p.returncode, p.stdout + p.stderr
 
 
@@ -110,6 +118,23 @@ rc, out = run()
 check("después: la 82 cerrada no se vuelve a pedir", sorted(REQ) == ["/api/titles/", "/robots.txt"], REQ)
 
 # 6) --solo y --atras (en un torneo sin estado)
+# calendario (/json/schedules): mes anterior, actual y tres siguientes en cada pasada; se guarda si es JSON válido
+import datetime as _dt
+check("agenda_months: del mes anterior a tres meses vista (cruza el año)",
+      gte.agenda_months(_dt.date(2026, 12, 15)) == [(2026, 11), (2026, 12), (2027, 1), (2027, 2), (2027, 3)])
+today = _dt.date.today()
+mm = gte.agenda_months(today)
+p_now, p_next = f"/json/schedules/{mm[1][0]}/{mm[1][1]:02d}.json", f"/json/schedules/{mm[2][0]}/{mm[2][1]:02d}.json"
+SITE["agenda"] = {p_now: json.dumps([{"date": f"{today:%Y-%m}-20", "items": [{"name": "Kisei title match 1", "link": "/news/jp/kisei/51/"}]}]).encode(),
+                  p_next: b"<html>no soy json</html>"}
+rc, out = run()
+ag = os.path.join(DATA, "gte", "agenda")
+check("calendario: pide los 5 meses, guarda el que es JSON y salta el que no", rc == 0 and len(AG) == 5
+      and os.path.exists(os.path.join(ag, f"{mm[1][0]}-{mm[1][1]:02d}.json")) and not os.path.exists(os.path.join(ag, f"{mm[2][0]}-{mm[2][1]:02d}.json"))
+      and "no es el JSON esperado" in out, (AG, out[-400:]))
+rc, out = run("--solo", "jp/kisei")
+check("calendario: con --solo no se lee", AG == [])
+
 shutil.rmtree(os.path.join(DATA, "gte"))
 rc, out = run("--solo", "jp/kisei", "--atras", "3")
 check("--solo --atras 3: solo el Kisei, en curso y 3 anteriores", sorted(p for p in REQ if p.startswith("/news/")) == ["/news/jp/kisei/48/", "/news/jp/kisei/49/", "/news/jp/kisei/50/", "/news/jp/kisei/51/"], REQ)

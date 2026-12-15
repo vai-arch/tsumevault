@@ -193,5 +193,21 @@ fin = q("SELECT date, ronda, gte, fuente FROM ar_games g JOIN ar_editions e ON e
 check("final a tres en días seguidos: la 1.ª y la 2.ª casan con las suyas y la 3.ª entra nueva (no se queda con la del día anterior)",
       fin == [("2026-12-08", "Final 1st round", "50_k_f_1", "kifumaster"), ("2026-12-09", "Final 2nd round", "50_k_f_2", "kifumaster"), ("2026-12-10", "Final 3rd round", "50_k_f_3", "gte")], fin)
 
+# ── calendario de GtE → ar_events (solo seguidos; edición por GtE o por número) ──
+os.makedirs(os.path.join(DATA, "gte", "agenda"), exist_ok=True)
+json.dump([{"date": "2026-12-20", "items": [{"name": "Kisei title match 1 (until 2026-12-21)", "link": "/news/jp/kisei/50/"},
+                                              {"name": "Okan title match", "link": "/news/jp/okan/67/"}]},
+           {"date": "2027-01-10", "items": [{"name": "Honinbo league", "link": "/news/jp/honinbo/81/"},
+                                              {"name": "Kisei title match 2", "link": "/news/jp/kisei/52/"}]},
+           {"date": "mal", "items": [{"name": "x", "link": "/news/jp/kisei/50/"}]}],
+          open(os.path.join(DATA, "gte", "agenda", "2026-12.json"), "w"))
+con.execute("UPDATE ar_tournaments SET seguido = 1 WHERE slug IN ('honinbo', 'kisei')")
+con.execute("DELETE FROM ar_events")
+st5 = catalogo.ampliar(con, DATA, LISTS, avisos.append)
+ev = q("SELECT date, until, tournament_slug, edition_id, gte_edition, name FROM ar_events ORDER BY date, name")
+check("calendario: solo seguidos, «until» aparte, edición de GtE → archivo (y la futura sin edición todavía)",
+      ev == [("2026-12-20", "2026-12-21", "kisei", ek, "50", "Kisei title match 1"), ("2027-01-10", None, "honinbo", e81, "81", "Honinbo league"),
+             ("2027-01-10", None, "kisei", None, "52", "Kisei title match 2")] and st5["agenda"] == 3, ev)
+
 print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
 sys.exit(1 if F else 0)

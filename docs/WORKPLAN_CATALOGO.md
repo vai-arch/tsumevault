@@ -266,6 +266,24 @@ Tests: `tests/test_catalogo.py` (15).
 kifubara.txt). `kifubara_bajar` ordena lo pendiente: torneos seguidos con nivel importante primero, luego seguidos
 preliminares, luego el resto; dentro, lo más reciente primero. Mismo tope (100/día) y mismas pausas.
 
+### G6 — Calendario de GtE: próximas partidas (15-dic, rama `agenda-gte`)
+
+GtE publica su calendario por meses en `/json/schedules/AAAA/MM.json` (permitido por su robots.txt): por día, partidas
+con `name` («Kisei title match 1 (until 2027-01-14)») y `link` a la página de la edición (`/news/jp/kisei/51/`).
+Decisiones de Victor: solo los torneos seguidos; sin histórico, ventana móvil (el mes anterior, el actual y tres más;
+lo leído se queda guardado); el .ics, para más adelante.
+- `gte_leer` lee esos 5 meses en cada pasada (5 peticiones) → `data/gte/agenda/AAAA-MM.json`.
+- `kifu_build` (catalogo.load_agenda) → tabla `ar_events` (esquema 8): fecha, hasta, torneo, edición del archivo (la
+  que casó con esa edición de GtE o la del mismo número; las futuras pueden quedar sin edición), nombre y enlace.
+- Servidor: `/archive/agenda` (de hace 7 días a dentro de 60); en `/archive/follow` la próxima partida de cada torneo
+  (y un torneo con partidas anunciadas en 60 días cuenta como en juego); en `/archive/edition` las próximas de esa
+  edición. Auditoría **S5**: anunciada hace más de 3 días (y menos de 30) y sin partidas de ese torneo esos días.
+- Página: en cada fila de Following «▸ Jan 13–Jan 14 · Kisei title match 1»; botón **Agenda** (por días, lo pasado en
+  gris con las partidas y SGF que ya hay; toca para ir a la edición); «Upcoming» en la vista de edición.
+
+**Idea para más adelante:** un calendario `.ics` servido por el servidor (con token en la URL) para suscribirse desde
+Google Calendar o el iPhone: las partidas anunciadas de los seguidos, actualizadas solas.
+
 ### G5 — Descarga de GtE activada (15-dic)
 
 El autor de Go to Everyone autorizó a Victor a bajar hasta **100 partidas al día** (15-dic-2026). `gte_bajar.py`:

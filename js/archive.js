@@ -42,6 +42,7 @@ function arSanitizeView(v) {
   if (v.k === 'edition' && Number.isInteger(v.id)) return { k: 'edition', id: v.id };
   if (v.k === 'champions' && typeof v.t === 'string' && v.t) return { k: 'champions', t: v.t };
   if (v.k === 'audit') return { k: 'audit' };
+  if (v.k === 'agenda') return { k: 'agenda' };
   return null;
 }
 
@@ -186,7 +187,22 @@ function arFollowRow(r) {
   if (r.team) champ = arChampText(null, true, r.team_champion);
   else if (r.champion) champ = `🏆 ${r.champion.name} (${r.champion.edition})`;
   else champ = 'champion unknown';
-  return { title: r.name, sub: bits.join(' · '), champ, live: !!(c && c.open || r.also), last: c && c.last || '' };
+  return { title: r.name, sub: bits.join(' · '), champ, live: !!(c && c.open || r.also), last: c && c.last || '',
+           next: r.next ? `▸ ${arShortDate(r.next.date)}${r.next.until ? '–' + arShortDate(r.next.until) : ''} · ${r.next.name}` : '' };
+}
+
+// «2027-01-13» → «Jan 13» (la página está en inglés)
+const AR_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function arShortDate(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || '');
+  return m ? `${AR_MONTHS[+m[2] - 1]} ${+m[3]}` : (d || '');
+}
+
+// agenda: [[fecha, [eventos]]] por día, y si es pasado, hoy o futuro
+function arAgendaDays(events, today) {
+  const by = new Map();
+  for (const v of events || []) { if (!by.has(v.date)) by.set(v.date, []); by.get(v.date).push(v); }
+  return [...by.entries()].map(([d, list]) => ({ date: d, when: d < today ? 'past' : d === today ? 'today' : 'future', events: list }));
 }
 
 // tabla cruzada de una liga: jugadores ordenados por victorias y, para cada par, sus partidas
@@ -576,11 +592,14 @@ function arRenderFollow(offline) {
   const audit = arEl('button', 'hdr-btn', 'Audit');
   audit.title = 'Consistency checks: champions, results, duplicates, missing SGF';
   audit.onclick = () => arOpenView({ k: 'audit' }, true);
+  const agenda = arEl('button', 'hdr-btn', 'Agenda');
+  agenda.title = 'Upcoming games of the followed tournaments (Go to Everyone calendar)';
+  agenda.onclick = () => arOpenView({ k: 'agenda' }, true);
   const again = arEl('button', 'hdr-btn', '↻');
   again.title = 'Reload';
   again.onclick = () => { arFollow = null; arLoadFollow(); };
   head.appendChild(arEl('span', 'grow'));
-  head.appendChild(audit); head.appendChild(again);
+  head.appendChild(agenda); head.appendChild(audit); head.appendChild(again);
   box.appendChild(head);
   const body = arEl('div', 'fw-body');
   box.appendChild(body);
@@ -598,6 +617,7 @@ function arRenderFollow(offline) {
       row.appendChild(l1);
       row.appendChild(arEl('div', 'l2', f.sub));
       row.appendChild(arEl('div', 'l3', f.champ));
+      if (f.next) row.appendChild(arEl('div', 'l4', f.next));
       row.title = (f.live ? 'In progress' : 'Finished') + (f.last ? ' · last game ' + f.last : '');
       if (r.current) row.onclick = () => arOpenView({ k: 'edition', id: r.current.id }, true);
       body.appendChild(row);
@@ -638,14 +658,14 @@ async function arOpenView(fv, jump) {
   if (arFollow) arRenderFollow();
   try {
     if (fv.k === 'audit') { await arRenderAudit(box, seq); return; }
-    const path = fv.k === 'edition' ? '/archive/edition?id=' + fv.id : '/archive/champions?tournament=' + encodeURIComponent(fv.t);
+    const path = fv.k === 'edition' ? '/archive/edition?id=' + fv.id : fv.k === 'agenda' ? '/archive/agenda' : '/archive/champions?tournament=' + encodeURIComponent(fv.t);
     const { data } = await arFetchJson(path);
     if (seq !== arViewSeq) return;
     box.innerHTML = '';
     arViewTop(box);
     if (data.ready === false) { box.appendChild(arEl('div', 'msg', 'The catalogue on the server is old: run kifu_build and _subir_archivo')); return; }
     if (data.error) { box.appendChild(arEl('div', 'msg', 'Not found')); return; }
-    if (fv.k === 'edition') arRenderEdition(box, data); else arRenderChampions(box, data);
+    if (fv.k === 'edition') arRenderEdition(box, data); else if (fv.k === 'agenda') arRenderAgenda(box, data); else arRenderChampions(box, data);
     box.scrollTop = 0;
   } catch (err) {
     if (seq !== arViewSeq) return;
@@ -709,6 +729,21 @@ function arRenderEdition(box, d) {
   ls.onclick = () => { arState.tab = 'archive'; arOpen[t.slug] = true; arApplyTab(); arSelect({ t: t.slug, e: e.id, s: null, ph: null }); };
   links.appendChild(ch); links.appendChild(ls);
   box.appendChild(links);
+  if (d.events && d.events.length) {
+    const up = arEl('div', 'fv-block');
+    const hh = arEl('div', 'fv-bh');
+    hh.appendChild(arEl('span', '', 'Upcoming'));
+    up.appendChild(hh);
+    const tb = arEl('div', 'fv-list');
+    for (const v of d.events) {
+      const row = arEl('div', 'fv-g');
+      row.appendChild(arEl('span', 'd', arShortDate(v.date) + (v.until ? '–' + arShortDate(v.until) : '')));
+      row.appendChild(arEl('span', 'p', v.name));
+      tb.appendChild(row);
+    }
+    up.appendChild(tb);
+    box.appendChild(up);
+  }
   if (!d.blocks.length) box.appendChild(arEl('div', 'msg', 'No games'));
   for (const b of d.blocks) {
     const sec = arEl('div', 'fv-block');
@@ -785,6 +820,29 @@ function arRenderLeague(sec, games) {
   wrap.appendChild(tbl);
   sec.appendChild(wrap);
   sec.appendChild(arEl('div', 'fv-note', '○ win · ● loss (for the player in the row). Tap a mark to open the game.'));
+}
+
+function arRenderAgenda(box, d) {
+  box.appendChild(arEl('h2', '', 'Agenda'));
+  box.appendChild(arEl('div', 'facts', `Followed tournaments · ${arShortDate(d.from)} – ${arShortDate(d.to)} · from the Go to Everyone calendar`));
+  const days = arAgendaDays(d.events, d.today);
+  if (!days.length) { box.appendChild(arEl('div', 'msg', 'Nothing announced')); return; }
+  let todayRow = null;
+  for (const day of days) {
+    const blk = arEl('div', 'ag-day ' + day.when);
+    blk.appendChild(arEl('div', 'fv-rh', (day.when === 'today' ? 'Today · ' : '') + arShortDate(day.date) + ' · ' + day.date.slice(0, 4)));
+    for (const v of day.events) {
+      const row = arEl('div', 'fv-g' + (v.edition_id ? ' lnk-row' : ''));
+      row.appendChild(arEl('span', 'k', v.tournament_name));
+      row.appendChild(arEl('span', 'p', v.name + (v.until ? ` (until ${arShortDate(v.until)})` : '')));
+      row.appendChild(arEl('span', 'r', v.games ? `${v.games} game${v.games > 1 ? 's' : ''} · ${v.sgf} SGF` : (day.when === 'past' ? 'no games yet' : '')));
+      if (v.edition_id) row.onclick = () => arOpenView({ k: 'edition', id: v.edition_id }, false);
+      blk.appendChild(row);
+    }
+    if (!todayRow && day.when !== 'past') todayRow = blk;
+    box.appendChild(blk);
+  }
+  if (todayRow) requestAnimationFrame(() => { box.scrollTop = Math.max(0, todayRow.offsetTop - 60); });
 }
 
 function arRenderChampions(box, d) {

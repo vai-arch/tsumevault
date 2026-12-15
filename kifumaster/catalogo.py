@@ -307,6 +307,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                 a, b = (x.strip() for x in line.split("=", 1))
                 gte_map[a] = b
     estado = json.load(open(estado_p, encoding="utf-8")) if os.path.exists(estado_p) else {}
+    ed_map = {}                                               # (país/torneo de GtE, edición de GtE) → edición del archivo
     for torneo, st in sorted(estado.items()):
         slug = gte_map.get(torneo) or st.get("slug")
         if slug not in vis_slug:
@@ -385,6 +386,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
             if e is None:
                 warn(f"GtE {torneo} {ed}: no sé a qué edición del archivo corresponde; se salta")
                 continue
+            ed_map[(torneo, str(ed))] = e["id"]
             if str(ed) == str(st.get("en_curso", "")):
                 cerrada = 1 if str(st.get("edicion_campeon", "")) == str(ed) else 0
                 con.execute("UPDATE ar_tournaments SET en_curso = ?, gte_en_curso = ?, gte_cerrada = ? WHERE slug = ?", (e["id"], e["id"], cerrada, slug))
@@ -428,6 +430,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                         (st["campeon"], cid, str(st.get("edicion_campeon") or ""), slug))
 
     claimed_ar.clear(); claimed_kb.clear()                   # lo de «una con una» es solo para casar GtE
+    stats["agenda"] = load_agenda(con, gte_dir, gte_map, ed_map, warn)
 
     # ── 2) kifubara, en los seguidos sin GtE ──
     with_gte = set(gte_map.values())
@@ -641,3 +644,50 @@ def apply_corrections(con, corr, kifumaster_ids, warn):
                 con.execute(f"UPDATE ar_games SET {'black_id' if op == 'negras' else 'white_id'} = ? WHERE id = ?", (pid(val), gid))
             elif op == "->":
                 warn(f"correcciones.txt: {gid} es del catálogo v2 (GtE/kifubara): no se puede mover de edición")
+
+
+UNTIL = re.compile(r"\s*\(until (\d{4}-\d{2}-\d{2})\)\s*$", re.I)
+LINK = re.compile(r"^/news/([a-z]{2})/([^/]+)/(\d+)/?$", re.I)
+
+
+def load_agenda(con, gte_dir, gte_map, ed_map, warn):
+    """data/gte/agenda/*.json (lo lee gte_leer) → ar_events, solo de los torneos seguidos. La edición del archivo: la
+    que casó con esa edición de GtE al leer sus páginas; si no (una edición futura), la del mismo número, si existe."""
+    if "ar_events" not in {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}:
+        return 0
+    seg = {r[0] for r in con.execute("SELECT slug FROM ar_tournaments WHERE seguido = 1")}
+    by_num = {}
+    for eid, slug, lab, eslug in con.execute("SELECT id, tournament_slug, label, slug FROM ar_editions"):
+        for x in (ed_number(lab), ed_number(eslug)):
+            if x is not None:
+                by_num.setdefault((slug, x), eid)
+    seen, n = set(), 0
+    for f in sorted(glob.glob(os.path.join(gte_dir, "agenda", "*.json"))):
+        try:
+            days = json.load(open(f, encoding="utf-8"))
+        except ValueError:
+            warn(f"calendario de GtE ilegible: {f}")
+            continue
+        for day_ in days if isinstance(days, list) else []:
+            d = str(day_.get("date") or "")[:10]
+            if not FULL.match(d):
+                continue
+            for it in day_.get("items") or []:
+                m = LINK.match(str(it.get("link") or ""))
+                if not m:
+                    continue
+                torneo, ed = f"{m.group(1).lower()}/{m.group(2)}", m.group(3)
+                slug = gte_map.get(torneo)
+                if slug not in seg:
+                    continue
+                name = str(it.get("name") or "").strip()
+                u = UNTIL.search(name)
+                key = (d, slug, name)
+                if key in seen:
+                    continue
+                seen.add(key)
+                con.execute("INSERT INTO ar_events (date, until, tournament_slug, edition_id, gte_edition, name, link) VALUES (?,?,?,?,?,?,?)",
+                            (d, u.group(1) if u else None, slug, ed_map.get((torneo, ed)) or by_num.get((slug, int(ed))), ed,
+                             UNTIL.sub("", name), it.get("link")))
+                n += 1
+    return n

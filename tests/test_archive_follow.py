@@ -77,6 +77,13 @@ v1 = E("viejo", "1", 0)
 sv = S(v1, "1 Viejo")
 G(v1, sv, "2001-01-01", "Kono", "Kono", "B+R")                               # P1
 G(v1, sv, "2001-02-02", "Kono", "Otake", "B+R"); G(v1, sv, "2001-02-02", "Otake", "Kono", "W+R")   # P2
+# calendario de GtE: una partida futura del Meijin, una pasada de la Copa que no está en el archivo y una de hoy
+EV = lambda d, slug, eid, name, until=None: con.execute("INSERT INTO ar_events (date, until, tournament_slug, edition_id, gte_edition, name, link) VALUES (?,?,?,?,?,?,?)",
+                                                         (d, until, slug, eid, "x", name, "/news/jp/x/1/"))
+EV((TODAY + datetime.timedelta(days=20)).isoformat(), "meijin", e52, "Meijin title match 4", (TODAY + datetime.timedelta(days=21)).isoformat())
+EV((TODAY + datetime.timedelta(days=40)).isoformat(), "meijin", e52, "Meijin title match 5")
+EV(D(10), "copa", c2, "Copa final 3")
+EV(D(3), "liga", l1, "Baduk League round 1")
 con.commit()
 os.makedirs(os.path.join(TMP, "sgf", "meijin", "51st"))
 open(os.path.join(TMP, "sgf", "meijin", "51st", f"{1:032x}.sgf"), "w").write("(;GM[1])")
@@ -97,6 +104,17 @@ check("liga por equipos: sin campeón individual; el de GtE como equipo", row["l
 check("recientes: las de los seguidos de los últimos 14 días, la más nueva primero",
       [g["date"] for g in f["recent"]] == sorted([D(3), D(5), D(10), D(11), D(12), D(13), D(14)], reverse=True), [g["date"] for g in f["recent"]])
 check("SGF contados desde el disco", af.handle_edition({"id": [str(e51)]})["edition"]["sgf"] == 1)
+
+check("panel: próxima partida anunciada de cada torneo (la más cercana)", m.get("next", {}).get("name") == "Meijin title match 4"
+      and m["next"]["until"] == (TODAY + datetime.timedelta(days=21)).isoformat() and "next" not in row["copa"], m.get("next"))
+ag = af.handle_agenda({})
+check("agenda: de hace 7 días a dentro de 60, con lo que ya hay de ese día", [v["name"] for v in ag["events"]] == ["Baduk League round 1", "Meijin title match 4", "Meijin title match 5"]
+      and [v["games"] for v in ag["events"]] == [1, 0, 0], [(v["name"], v["games"]) for v in ag["events"]])
+try:
+    af.handle_agenda({"from": ["ayer"]}); bad = False
+except ValueError:
+    bad = True
+check("agenda: fecha mal escrita → 400", bad)
 
 # ── edición ──
 ed = af.handle_edition({"id": [str(e51)]})
@@ -132,6 +150,7 @@ rep = af.handle_audit({"skip_integrity": ["1"]})
 by = {c["id"]: c for c in rep["checks"]}
 check("auditoría: misma forma que /db/audit", set(rep) >= {"checks", "summary", "ok", "elapsed_ms"} and all({"id", "section", "title", "severity", "count", "examples", "note"} <= set(c) for c in rep["checks"]))
 check("P3/P8: sin resultado, aviso solo si es del título o de la final", by["P3"]["count"] == 0 and by["P8"]["severity"] in ("PASS", "INFO"))
+check("S5: anunciada hace más de 3 días y sin partidas en el archivo", [x["name"] for x in by["S5"]["examples"]] == ["Copa final 3"], by["S5"])
 check("P1: negras = blancas", by["P1"]["severity"] == "ERROR" and by["P1"]["count"] == 1)
 check("P7: misma pareja el mismo día con los colores cambiados (INFO); P2 solo con los mismos colores", by["P7"]["count"] == 1 and by["P7"]["severity"] == "INFO" and by["P2"]["count"] == 0)
 check("C1: nuestro campeón ≠ GtE (copa 2: GtE dice Kono, nosotros empate) → C2/C3, no C1", by["C1"]["count"] == 0 and by["C3"]["count"] == 1 and by["C2"]["count"] == 1, (by["C1"], by["C2"], by["C3"]))
@@ -140,7 +159,7 @@ check("S3: lo que falta por bajar en la en curso", any(x["torneo"] == "meijin" f
 con.execute("UPDATE ar_tournaments SET gte_campeon = 'Shibano', gte_campeon_id = ? WHERE slug = 'meijin'", (P["Shibano"],)); con.commit()
 check("C1: campeón distinto del de GtE → ERROR", [c for c in af.handle_audit({"skip_integrity": ["1"], "check": ["C1"]})["checks"]][0]["count"] == 1)
 check("?summary=1 vacía los ejemplos", all(not c["examples"] for c in af.handle_audit({"skip_integrity": ["1"], "summary": ["1"]})["checks"]))
-check("rutas registradas en archive_api", {"/archive/follow", "/archive/edition", "/archive/champions", "/archive/audit"} <= set(aa.GET_ROUTES))
+check("rutas registradas en archive_api", {"/archive/follow", "/archive/edition", "/archive/champions", "/archive/audit", "/archive/agenda"} <= set(aa.GET_ROUTES))
 # catálogo viejo (sin columnas de seguimiento): no rompe
 old = os.path.join(TMP, "old"); os.makedirs(old)
 c2_ = sqlite3.connect(os.path.join(old, "archive.db"))

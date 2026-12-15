@@ -4,6 +4,7 @@ Solo lectura de archive.db, como archive_api.py (que registra estas rutas):
     /archive/follow                   torneos seguidos: edición en curso, estado, campeón vigente, SGF; y resultados recientes
     /archive/edition?id=<n>           una edición por fases: serie por el título, ligas, rondas; con su campeón
     /archive/champions?tournament=s   campeón de cada edición y títulos por jugador
+    /archive/agenda[?from=…&to=…]     calendario de GtE de los seguidos (por defecto, de hace 7 días a dentro de 60)
     /archive/audit[?summary=1][&check=ID,…][&verbose=1][&skip_integrity=1]
                                       comprobaciones de coherencia, con la misma forma que /db/audit de la app
 
@@ -155,6 +156,46 @@ def current_champion(con, t, eds, today=None):
     return None
 
 
+def _has_events(con):
+    return bool(con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ar_events'").fetchone())
+
+
+def events(con, since, until):
+    """Partidas anunciadas en el calendario de GtE entre dos fechas (incluidas), de los torneos seguidos, con lo que
+    ya tenemos de ese día: partidas en el archivo y cuántas con SGF."""
+    if not _has_events(con):
+        return []
+    have = aa.sgf_ids()
+    out = []
+    for r in con.execute("""SELECT v.date, v.until, v.tournament_slug, t.name AS tournament_name, v.edition_id, e.label AS edition,
+                                   v.gte_edition, v.name, v.link
+                            FROM ar_events v JOIN ar_tournaments t ON t.slug = v.tournament_slug
+                            LEFT JOIN ar_editions e ON e.id = v.edition_id
+                            WHERE COALESCE(v.until, v.date) >= ? AND v.date <= ? ORDER BY v.date, t.name, v.name""", (since, until)):
+        d = dict(r)
+        ids = [x[0] for x in con.execute("""SELECT g.id FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id
+                                            WHERE e.tournament_slug = ? AND g.visible = 1 AND substr(g.date, 1, 10) BETWEEN ? AND ?""",
+                                         (d["tournament_slug"], d["date"], d["until"] or d["date"]))]
+        d["games"], d["sgf"] = len(ids), sum(1 for i in ids if i in have)
+        out.append(d)
+    return out
+
+
+def handle_agenda(qs):
+    """/archive/agenda[?from=AAAA-MM-DD&to=AAAA-MM-DD]: por defecto, de hace 7 días a dentro de 60."""
+    today = _today()
+    f = aa._one(qs, "from") or (today - datetime.timedelta(days=7)).isoformat()
+    t = aa._one(qs, "to") or (today + datetime.timedelta(days=60)).isoformat()
+    for x in (f, t):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", x):
+            raise ValueError("fechas AAAA-MM-DD")
+    con = aa._connect()
+    try:
+        return {"ready": _ready(con) and _has_events(con), "today": today.isoformat(), "from": f, "to": t, "events": events(con, f, t)}
+    finally:
+        con.close()
+
+
 # ── /archive/follow ──
 def handle_follow(qs):
     con = aa._connect()
@@ -164,6 +205,7 @@ def handle_follow(qs):
         have = aa.sgf_ids()
         out = []
         today = _today()
+        upcoming = events(con, today.isoformat(), (today + datetime.timedelta(days=400)).isoformat())
         for t in _tournaments(con):
             eds = _editions(con, t["slug"])
             cur = next((e for e in eds if e["id"] == t["en_curso"]), eds[0] if eds else None)
@@ -177,6 +219,11 @@ def handle_follow(qs):
                                   "open": op, "games": len(games), "sgf": sum(1 for g in games if g["id"] in have),
                                   "last": max((g["date"] or "" for g in games), default="") or None,
                                   "leader": (ch or {}).get("leader"), "score": (ch or {}).get("score") if op else None}
+            nxt = [v for v in upcoming if v["tournament_slug"] == t["slug"]]
+            if nxt:
+                row["next"] = {k: nxt[0][k] for k in ("date", "until", "name", "edition_id", "edition")}
+                if row["current"] and not row["current"]["open"] and nxt[0]["date"] <= (today + datetime.timedelta(days=OPEN_DAYS)).isoformat():
+                    row["current"]["open"] = True              # tiene partidas anunciadas: está en juego aunque lleve días sin jugar
             g2 = next((e for e in eds if e["id"] == t["gte_en_curso"]), None) if t["gte_en_curso"] != t["en_curso"] else None
             if g2:                                       # la del título sigue en juego mientras empiezan las preliminares de la nueva
                 ch, op, games = edition_champion(con, t, g2, today)
@@ -291,7 +338,9 @@ def handle_edition(qs):
                 "edition": {"id": eid, "label": e["label"] or e["slug"], "from": e["date_from"], "to": e["date_to"], "current": t["en_curso"] == eid,
                             "open": op, "games": len(games), "sgf": sum(1 for g in games if g["id"] in have)},
                 "newer": eds[i - 1]["id"] if i > 0 else None, "older": eds[i + 1]["id"] if i + 1 < len(eds) else None,
-                "champion": ch, "blocks": blocks}
+                "champion": ch, "blocks": blocks,
+                "events": [v for v in events(con, "0000-00-00", "9999-99-99") if v["edition_id"] == eid
+                           and (v["until"] or v["date"]) >= _today().isoformat()]}
     finally:
         con.close()
 
@@ -467,6 +516,13 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
         "más de un año, o de vez y media lo que suele pasar entre ediciones: ¿la fuente se ha parado o el torneo ha desaparecido?", t0)
     add("S4", "SEGUIMIENTO", "edición más nueva que la en curso (con menos de 5 partidas)", newer, "WARNING",
         "suele ser una partida con la edición mal puesta en kifumaster (número o fecha)", t0)
+    if _has_events(con):
+        t5 = time.perf_counter()
+        past = [v for v in events(con, (today - datetime.timedelta(days=30)).isoformat(), (today - datetime.timedelta(days=3)).isoformat())
+                if (v["until"] or v["date"]) <= (today - datetime.timedelta(days=3)).isoformat() and v["games"] == 0]
+        add("S5", "SEGUIMIENTO", "partida anunciada en el calendario de GtE (últimos 30 días) que no está en el archivo",
+            [{k: v[k] for k in ("date", "tournament_slug", "edition", "name")} for v in past], "WARNING",
+            "GtE aún no ha puesto el resultado en su página, no casó con la que tenemos o nos falta: mira la edición", t5)
     add("S3", "SEGUIMIENTO", "partidas sin SGF en la edición en curso", sinsgf, "INFO", "lo que queda por bajar (kifubara_bajar o, con permiso, GtE)", t0)
     add("C1", "CAMPEONES", "nuestro campeón no coincide con el de Go to Everyone", diff, "ERROR",
         "falta o sobra alguna partida de la serie, o un resultado está mal", t0)
@@ -520,5 +576,6 @@ ROUTES = {
     "/archive/edition": handle_edition,
     "/archive/champions": handle_champions,
     "/archive/audit": handle_audit,
+    "/archive/agenda": handle_agenda,
 }
 aa.GET_ROUTES.update({k: aa.guarded(v) for k, v in ROUTES.items()})

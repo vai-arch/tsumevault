@@ -106,5 +106,13 @@ check('liga: celdas desde cada lado (y sin resultado)', ct.cells['1,2'][0].mark 
 check('serie: marcador', eq(R(`arSeries(${JSON.stringify([G(1, 2, 1), G(2, 1, 1), G(1, 2, 2)])})`).map(x => [x.id, x.n]), [[1, 2], [2, 1]]));
 check('nombre corto', R(`arShortName('Shibano Toramaru', 10)`) === 'Shibano T…' && R(`arShortName('Iyama', 10)`) === 'Iyama');
 
+// ── agenda ──
+check('fecha corta', R(`arShortDate('2027-01-13')`) === 'Jan 13' && R(`arShortDate('')`) === '');
+const ad = R(`arAgendaDays([{date:'2026-12-14',name:'a'},{date:'2026-12-15',name:'b'},{date:'2026-12-15',name:'c'},{date:'2027-01-13',name:'d'}], '2026-12-15')`);
+check('agenda: por días, pasado/hoy/futuro', eq(ad.map(x => [x.date, x.when, x.events.length]), [['2026-12-14', 'past', 1], ['2026-12-15', 'today', 2], ['2027-01-13', 'future', 1]]));
+check('panel: próxima partida', R(`arFollowRow({ name: 'Kisei', current: null, next: { date: '2027-01-13', until: '2027-01-14', name: 'Kisei title match 1' } }).next`) === '▸ Jan 13–Jan 14 · Kisei title match 1'
+      && R(`arFollowRow({ name: 'X', current: null }).next`) === '');
+check('estado: la vista de agenda se guarda', eq(R(`arSanitizeView({ k: 'agenda' })`), { k: 'agenda' }));
+
 console.log(`\n${N - FAILS}/${N} PASS`);
 process.exit(FAILS ? 1 : 0);

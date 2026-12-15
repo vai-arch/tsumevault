@@ -89,6 +89,12 @@
     .fw-row .dot { font-size: 8px; } .fw-row .dot.live { color: var(--ok-bright); } .fw-row .dot.done { color: var(--dim2); }
     .fw-row .l2, .fw-row .l3 { font-size: 10px; color: var(--dim); padding-left: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fw-row .l3 { color: var(--gold-dim); }
+    .fw-row .l4 { font-size: 10px; color: var(--ok-bright); padding-left: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ag-day { font-size: 11px; }
+    .ag-day.past { opacity: .6; }
+    .ag-day.today .fv-rh { color: var(--gold); }
+    .ag-day .fv-g .k { flex: 0 0 150px; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width:767px) { .ag-day .fv-g .k { flex-basis: 100px; } .ag-day .fv-g { white-space: normal; } }
 
     /* seguimiento: vistas (centro) */
     #f-view { width: 100%; max-width: 760px; padding: 14px 18px 28px; color: var(--text); font-family: var(--mono); }
