@@ -5,9 +5,9 @@ docs/WORKPLAN_CATALOGO.md, «PlayGo».
     python kifumaster/playgo_bajar.py              baja lo pendiente (como mucho DAILY_MAX al día)
     python kifumaster/playgo_bajar.py --simular    solo dice qué bajaría y en qué orden
 
-PERMISO: hasta que el dueño de PlayGo lo autorice, PLAYGO_SGF_PERMITIDO = False y este script solo enseña lo
-pendiente. Es el único script que pide SGF a PlayGo. Con permiso: como mucho DAILY_MAX partidas al día (contando las
-fallidas), de una en una y con pausas largas, User-Agent identificable.
+PERMISO: el dueño de PlayGo autorizó a Victor (15-dic-2026) a bajar así: como mucho 100 partidas al día (contando las
+fallidas), de una en una, con pausas largas y User-Agent identificable. Es el único script que pide SGF a PlayGo. Si
+el permiso se retirase: PLAYGO_SGF_PERMITIDO = False y solo enseña lo pendiente.
 
 Por cada partida, dos peticiones: /game/<game_key> a su API (devuelve el enlace al SGF, firmado y con caducidad) y
 ese enlace (solo se acepta su almacén de S3 y la ruta /pro_games/…). Orden: torneos seguidos con nivel importante,
@@ -31,7 +31,7 @@ API = os.environ.get("PLAYGO_API", "https://api2.playgo.gg/api/v2/pro-games").rs
 SGF_HOST = "baduk-ws-backend-prod-assets.s3.amazonaws.com"
 UA = "TsumeVault-archive/0.1 (estudio personal; +https://github.com/vai-arch/tsumevault)"
 
-PLAYGO_SGF_PERMITIDO = False       # pendiente de la respuesta del dueño de PlayGo (correo del 15-dic-2026)
+PLAYGO_SGF_PERMITIDO = True        # permiso del dueño de PlayGo, 15-dic-2026: hasta 100 partidas al día
 DAILY_MAX = 100                    # lo que se le pide; cuentan todas las partidas pedidas en el día, también las fallidas
 DELAY = (15.0, 30.0)               # segundos entre partidas (igual que con kifubara y GtE)
 TIMEOUT = 30

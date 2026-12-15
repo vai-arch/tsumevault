@@ -15,7 +15,7 @@ En el servidor:
   4. kifu_build        catálogo (partidas nuevas, gte.txt)
   5. playgo_cruce      qué partidas sin SGF tiene PlayGo (data/playgo/pendientes.tsv)
   6. gte_bajar         hasta 100 SGF al día de GtE (con permiso de su autor) de lo que kifubara no tiene
-  7. playgo_bajar      hasta 100 SGF al día de PlayGo (cuando su dueño dé permiso; hasta entonces solo cuenta)
+  7. playgo_bajar      hasta 100 SGF al día de PlayGo (con permiso de su dueño)
   8. kifu_build        otra vez, para que sepa qué SGF ya tiene
   9. publicar          archive.db al servidor web (sustitución atómica)
   y deja data/estado_diario.json (lo enseña la app en el estado del servidor).
