@@ -33,8 +33,6 @@ set "CLIENTE="
 for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- tsumevault.html lessons.html player.html sw.js manifest.json js wgo') do set "CLIENTE=1"
 set "SERVIDOR="
 for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- server _subir_servidor.bat') do set "SERVIDOR=1"
-set "KIFU="
-for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- kifumaster') do set "KIFU=1"
 
 echo.
 echo Fusionando %RAMA% en main...
@@ -58,7 +56,10 @@ if defined SERVIDOR (
     echo.
     echo La rama no cambia el servidor: no se sube ni se reinicia.
 )
-rem Archivo en el servidor: si solo cambia kifumaster (scripts, correcciones...), se sube su codigo sin reiniciar nada
+rem Archivo en el servidor: si solo cambia kifumaster (scripts, correcciones...), se sube su codigo sin reiniciar nada.
+rem (Se mira despues de fusionar, con ORIG_HEAD: asi este .bat no cambia antes de la linea que se esta ejecutando.)
+set "KIFU="
+for /f %%F in ('git --no-pager diff --name-only ORIG_HEAD HEAD -- kifumaster') do set "KIFU=1"
 if defined KIFU if not defined SERVIDOR (
     echo.
     echo La rama cambia kifumaster: subiendo su codigo al servidor...
