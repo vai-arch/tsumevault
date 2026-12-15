@@ -19,6 +19,7 @@ reconstruyó bien:
 Registro completo en data/logs/diario_AAAA-MM-DD.log y resumen al final. No se lanzan dos a la vez (data/diario.lock).
 """
 import argparse, datetime, os, subprocess, sys, time, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -100,8 +101,18 @@ def _run_cmd(cmd, log):
     return p.wait()
 
 
+def _kifubara_budget_left():
+    """¿Le queda cupo hoy a kifubara_bajar? (si no, no hace falta abrir su Chrome)."""
+    try:
+        import kifubara_bajar as kb
+        today = datetime.date.today().isoformat()
+        return sum(1 for r in kb.read_ledger() if r[0][:10] == today) < kb.DAILY_MAX
+    except Exception:
+        return True
+
+
 def _before(name, log):
-    if name == "kifubara_bajar" and not open_chrome():
+    if name == "kifubara_bajar" and _kifubara_budget_left() and not open_chrome():
         log("(no encuentro el Chrome de kifubara en el puerto 9222: kifubara_bajar lo dirá y se seguirá con lo demás)")
 
 

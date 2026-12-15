@@ -87,5 +87,22 @@ ran.clear()
 res = diario.run(plan, lambda m: None, runner=lambda cmd, log: (ran.append(cmd[1]), 1 if cmd[1].endswith("kifu_build.py") else 0)[1])
 check("diario: si kifu_build falla no se sube", dict((n, c) for n, c, _ in res)["kifu_upload"] is None and not any(c.endswith("kifu_upload.py") for c in ran))
 check("diario: todos los scripts existen", all(os.path.exists(c[1]) for _, c, _ in plan))
+# ── kifubara_bajar: con el tope del día gastado ni busca el Chrome ──
+import kifubara_bajar as kbj
+os.makedirs(os.path.join(TMP, "data", "lists", "x", "1")); os.makedirs(os.path.join(TMP, "data", "kifubara"))
+open(os.path.join(TMP, "data", "lists", "x", "1", "kifubara.txt"), "w").write("a" * 32 + " https://kifubara.app/games/" + "11111111-2222-3333-4444-555555555555 X - Y\n")
+hoy = datetime.date.today().isoformat()
+with open(os.path.join(TMP, "data", "kifubara", "descargas.tsv"), "w") as f:
+    f.write("cuando\tid\tuuid\testado\n" + "".join(f"{hoy}T01:00:00\t{i:032x}\tu\tok\n" for i in range(100)))
+def boom(*a, **k):
+    raise AssertionError("no debería buscar el Chrome")
+kbj.chrome_fetcher = boom
+try:
+    rc = kbj.main([]); ok = rc == 0
+except (AssertionError, SystemExit) as e:
+    ok = False
+check("kifubara_bajar: tope gastado → no se conecta al Chrome y acaba bien", ok)
+check("diario: sin cupo de kifubara no hace falta abrir su Chrome", diario._kifubara_budget_left() is False)
+
 print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
 sys.exit(1 if F else 0)

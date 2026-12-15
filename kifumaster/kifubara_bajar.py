@@ -173,7 +173,7 @@ def chrome_fetcher(cdp=CDP):
     from playwright.sync_api import sync_playwright
     pw = sync_playwright().start()
     try:
-        browser = pw.chromium.connect_over_cdp(cdp)
+        browser = pw.chromium.connect_over_cdp(cdp, timeout=30000)
     except Exception as e:
         pw.stop()
         raise SystemExit(f"No encuentro el Chrome en {cdp}: ábrelo con kifubara_chrome.bat e inicia sesión en kifubara.\n({first_line(e)})")
@@ -197,11 +197,18 @@ def main(argv=None):
     if args.simular:
         run(None, max_now=args.max, retry=args.reintentar, simulate=True)
         return 0
-    fetch, pw = chrome_fetcher()
+    # el Chrome solo se busca si de verdad hay algo que pedir hoy (con el tope del día ya gastado, ni se conecta)
+    conn = {}
+
+    def fetch(url):
+        if "fetch" not in conn:
+            conn["fetch"], conn["pw"] = chrome_fetcher()
+        return conn["fetch"](url)
     try:
         run(fetch, max_now=args.max, retry=args.reintentar)
     finally:
-        pw.stop()                       # suelta la conexión; el Chrome sigue abierto
+        if "pw" in conn:
+            conn["pw"].stop()           # suelta la conexión; el Chrome sigue abierto
     return 0
 
 
