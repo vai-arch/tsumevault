@@ -165,7 +165,7 @@ Cada partida lleva un **nivel** sacado de su fase: **título** (partida por el t
 - **Lectura de páginas** (`/news/<país>/<torneo>/<edición>/`): permitida por su robots.txt, que solo cierra `/*.sgf$` y
   `/sgf/*`. Da lo que kifubara no da: **edición y fase explícitas** y quién pasa de ronda. Se leería con calma (una
   página cada 6-8 s, solo los torneos seguidos, una vez por semana) y se usaría para asignar edición y fase sin deducirlas.
-- **Descarga de SGF**: el adaptador existe pero va **desactivado** (`GTE_SGF_PERMITIDO = False`) hasta que el autor dé
+- **Descarga de SGF**: el adaptador existe pero va **activado desde el 15-dic (G5)**; antes estuvo desactivado (`GTE_SGF_PERMITIDO = False`) hasta que el autor dio
   permiso. Mientras, el informe lista las partidas que solo tiene GtE, con su enlace, para bajarlas a mano.
 - **De dónde sale cada SGF**: kifubara primero (ya tenemos permiso y tope de 100/día); GtE solo para lo que kifubara no
   tenga (por ejemplo, el Ryusei), para cargar lo mínimo una web personal. Si una partida está en las dos, se casa y es una.
