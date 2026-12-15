@@ -185,12 +185,51 @@ def chrome_fetcher(cdp=CDP):
     return fetch, pw
 
 
+def probe(cdp=CDP):
+    """--probar: solo se conecta al Chrome y mira si hay sesión de kifubara (sus cookies). No pide nada a kifubara ni
+    toca el registro: sirve para comprobar el Chrome sin gastar descargas del día."""
+    import importlib.metadata, json, time as _t, urllib.request as _u
+    try:
+        ver = importlib.metadata.version("playwright")
+    except Exception:
+        ver = "?"
+    print(f"Playwright {ver}")
+    try:
+        with _u.urlopen(cdp + "/json/version", timeout=5) as r:
+            info = json.load(r)
+        print(f"Chrome en {cdp}: {info.get('Browser')}")
+        with _u.urlopen(cdp + "/json/list", timeout=5) as r:
+            tabs = [t for t in json.load(r) if t.get("type") == "page"]
+        print(f"Pestañas abiertas: {len(tabs)}" + "".join(f"\n  - {t.get('url', '')[:90]}" for t in tabs[:10]))
+    except Exception as e:
+        print(f"No contesta {cdp}: {first_line(e)}. Abre el Chrome con kifubara_chrome.bat.")
+        return 1
+    from playwright.sync_api import sync_playwright
+    t0 = _t.time()
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.connect_over_cdp(cdp, timeout=30000)
+        except Exception as e:
+            print(f"Playwright no consigue conectarse ({_t.time() - t0:.0f} s): {first_line(e)}")
+            print("Prueba: cerrar las demás pestañas de ese Chrome, cerrar el Chrome entero y volver a abrirlo, o actualizar "
+                  "Playwright (pip install -U playwright) si Chrome se ha actualizado.")
+            return 1
+        ctx = browser.contexts[0]
+        cookies = [c for c in ctx.cookies() if "kifubara" in c.get("domain", "")]
+        print(f"Conectado en {_t.time() - t0:.1f} s. Cookies de kifubara: {len(cookies)}"
+              + ("" if cookies else " → parece que no hay sesión: inicia sesión en kifubara en ese Chrome"))
+    return 0 if cookies else 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--max", type=int, default=DAILY_MAX, help=f"como mucho N en esta pasada (nunca más de {DAILY_MAX} al día)")
     ap.add_argument("--simular", action="store_true", help="solo decir qué bajaría")
     ap.add_argument("--reintentar", action="store_true", help="volver a probar las que fallaron otros días")
+    ap.add_argument("--probar", action="store_true", help="solo comprobar el Chrome y la sesión (no baja nada ni gasta del tope)")
     args = ap.parse_args(argv)
+    if args.probar:
+        return probe()
     if not os.path.isdir(LISTS):
         print(f"No encuentro {LISTS}")
         return 1
