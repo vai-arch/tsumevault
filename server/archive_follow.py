@@ -384,13 +384,18 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
     add("P7", "PARTIDAS", "misma pareja, mismo día, con los colores cambiados", [x for x in same_day if x["colores"] > 1], "INFO",
         "normal en ligas que juegan dos partidas el mismo día y en desempates", t0)
     t0 = time.perf_counter()
-    add("P3", "PARTIDAS", "partida de un seguido sin resultado",
-        q("""SELECT g.id, g.date, e.tournament_slug AS torneo, e.label AS edicion, g.result FROM ar_games g
+    nores = q("""SELECT g.id, g.date, e.tournament_slug AS torneo, e.label AS edicion, g.nivel, g.ronda, g.result FROM ar_games g
              JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug
              WHERE g.visible = 1 AND t.seguido = 1 AND NOT (UPPER(COALESCE(g.result, '')) LIKE 'B+%' OR UPPER(COALESCE(g.result, '')) LIKE 'W+%')
                AND NOT (LOWER(COALESCE(g.result, '')) IN ('0', 'draw', 'jigo') OR LOWER(COALESCE(g.result, '')) LIKE 'void%')
-             ORDER BY g.date DESC"""), "WARNING", "sin resultado no cuentan para series, finales ni campeones; se rellenan solos al bajar su SGF "
-        "(kifu_build lee el RE[]). Las anuladas (Void) y los empates no salen aquí", t0)
+             ORDER BY g.date DESC""")
+    decides = lambda x: x["nivel"] == "titulo" or (x["nivel"] == "principal" and bool(x["ronda"] and FINAL_RE.search(x["ronda"])
+                                                                                       and not NOT_FINAL_RE.search(x["ronda"])))   # como champion()
+    add("P3", "PARTIDAS", "partida de la serie por el título o de la final sin resultado", [x for x in nores if decides(x)], "WARNING",
+        "sin resultado no cuenta para el campeón; se rellena sola al bajar su SGF (kifu_build lee el RE[])", t0)
+    add("P8", "PARTIDAS", "otra partida de un seguido sin resultado", [x for x in nores if not decides(x)], "INFO",
+        "casi todas son del índice de kifumaster sin SGF en ninguna fuente (los torneos que eran de «otros»); "
+        "las que tengan SGF se rellenarán solas. Las anuladas (Void) y los empates no salen aquí", t0)
     t0 = time.perf_counter()
     add("P4", "PARTIDAS", "partida con fecha futura",
         q("SELECT id, date, event_name FROM ar_games WHERE visible = 1 AND substr(date, 1, 10) > ?", (today.isoformat(),)), "WARNING", "", t0)
