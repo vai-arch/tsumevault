@@ -403,10 +403,12 @@ function srvStatusSummary(s, ms, nowIso) {
     s.cache && s.cache.rows != null && `caché ${s.cache.rows} posiciones (${MB(s.cache.bytes)})`].filter(Boolean).join(' · ')]);
   if (ar) {
     const days = (t) => { const h = Math.floor((now - t) / 3600000); return h < 1 ? 'hace un momento' : h < 24 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} d`; };
-    const g = arP && arP.gte || {};
+    const g = arP && arP.gte || {}, pgo = arP && arP.playgo || {};
     lines.push(['Archivo', !arP ? 'sin pasada diaria todavía'
       : [`última pasada ${arP.fin.slice(0, 16).replace('T', ' ')}${arP.ok ? '' : ' · FALLÓ' + (arP.fallos && arP.fallos.length ? ' ' + arP.fallos.join(', ') : '')}`,
          g.bajadas_hoy != null && `GtE: ${g.bajadas_hoy} bajadas hoy, ${g.pendientes} pendientes`,
+         pgo.pendientes != null && (pgo.permitido ? `PlayGo: ${pgo.bajadas_hoy} bajadas hoy, ${pgo.pendientes} pendientes`
+           : `PlayGo: ${pgo.pendientes} pendientes (sin permiso aún)`),
          `PC: ${arPc ? days(arPc) + (ar.pc.kifubara_hoy != null ? ` (kifubara ${ar.pc.kifubara_hoy})` : '') : 'nunca'}`].filter(Boolean).join(' · ')]);
   }
   if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);

@@ -105,6 +105,14 @@ def append_ledger(row, path=LEDGER):
         f.write("\t".join(row) + "\n")
 
 
+def _playgo_covered():
+    try:
+        import playgo_bajar
+        return playgo_bajar.covered_ids()
+    except Exception:
+        return set()
+
+
 def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sleep, now=datetime.datetime.now,
         lists=LISTS, ledger=LEDGER, log=print):
     """fetch(url) -> (estado HTTP, bytes). Devuelve el número de SGF guardados."""
@@ -113,9 +121,12 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
     used = sum(1 for r in rows if r[0][:10] == today)
     done = {r[1] for r in rows if r[3] == "ok"}
     failed = {r[1] for r in rows if r[3] in PERMANENT}  # un 429, la sesión caducada… no cuentan como fallo de la partida
+    playgo = _playgo_covered()                                 # las bajará PlayGo: el cupo de kifubara, para Japón
     todo = [p for p in pending(lists)
             if not os.path.exists(os.path.join(p[0], p[1] + ".sgf")) and p[1] not in done
-            and (retry or p[1] not in failed)]
+            and (retry or p[1] not in failed) and p[1] not in playgo]
+    if playgo:
+        log(f"(PlayGo se encarga de {len(playgo)} partidas; esas no se piden a kifubara)")
     rank = priorities()
     todo.sort(key=lambda p: rank.get(p[1], (9, "")))            # sort estable: sin catálogo, el orden de carpetas
     budget = max(0, min(max_now, DAILY_MAX - used))

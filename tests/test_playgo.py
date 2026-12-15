@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests de kifumaster/playgo_leer.py (con una API falsa, sin red) y playgo_cruce.py (con un archive.db mínimo).
     python tests/test_playgo.py"""
-import importlib, json, os, shutil, sqlite3, sys, tempfile, urllib.parse
+import datetime, importlib, json, os, shutil, sqlite3, sys, tempfile, urllib.parse
 
 N = F = 0
 def check(name, cond, extra=""):
@@ -102,26 +102,91 @@ INSERT INTO ar_player_aliases VALUES ('신진서x', 1);
 INSERT INTO ar_tournaments VALUES ('cup', 'Some Cup', 1), ('other', 'Other', 0);
 INSERT INTO ar_editions VALUES (1, 'cup', '2026'), (2, 'other', '2025');
 INSERT INTO ar_games VALUES
- ('g1', '2026-12-01', 1, 2, 'B+R', 1, 'cup/2026/g1.sgf', 1, NULL, 'kifumaster'),     -- tiene SGF; PlayGo también
- ('g2', '2026-12-02', 3, 4, 'W+R', 1, 'cup/2026/g2.sgf', 1, 'uuid2', 'kifubara'),    -- de kifubara, pendiente; PlayGo con SGF
- ('g3', '2025-02-11', 1, 2, 'B+R', 1, 'other/2025/g3.sgf', 2, NULL, 'gte'),          -- sin SGF; PlayGo (±1 día, alias ko) con SGF
- ('g4', '2026-11-01', 1, 4, 'B+R', 1, 'cup/2026/g4.sgf', 1, NULL, 'gte');            -- sin SGF; PlayGo no la tiene
+ ('11111111111111111111111111111111', '2026-12-01', 1, 2, 'B+R', 1, 'cup/2026/11111111111111111111111111111111.sgf', 1, NULL, 'kifumaster'),     -- tiene SGF; PlayGo también
+ ('22222222222222222222222222222222', '2026-12-02', 3, 4, 'W+R', 1, 'cup/2026/22222222222222222222222222222222.sgf', 1, 'uuid2', 'kifubara'),    -- de kifubara, pendiente; PlayGo con SGF
+ ('33333333333333333333333333333333', '2025-02-11', 1, 2, 'B+R', 1, 'other/2025/33333333333333333333333333333333.sgf', 2, NULL, 'gte'),          -- sin SGF; PlayGo (±1 día, alias ko) con SGF
+ ('44444444444444444444444444444444', '2026-11-01', 1, 4, 'B+R', 1, 'cup/2026/44444444444444444444444444444444.sgf', 1, NULL, 'gte');            -- sin SGF; PlayGo no la tiene
 """)
 db.commit(); db.close()
 os.makedirs(os.path.join(DATA, "lists", "cup", "2026"))
-open(os.path.join(DATA, "lists", "cup", "2026", "g1.sgf"), "w").write("(;)")
+open(os.path.join(DATA, "lists", "cup", "2026", "1" * 32 + ".sgf"), "w").write("(;)")
 importlib.reload(pc)
 r = pc.main(["--desde", "2025-01-01"])
 med = open(os.path.join(DATA, "playgo", "medicion.txt"), encoding="utf-8").read()
 cas = open(os.path.join(DATA, "playgo", "casadas.tsv"), encoding="utf-8").read()
 check("cruce: termina bien", r == 0)
-check("cruce: casa por fecha y pareja (incluida ±1 día con el nombre coreano)", all(x in cas for x in ("g1\t", "g2\t", "g3\t")) and "g4\t" not in cas, cas)
+check("cruce: casa por fecha y pareja (incluida ±1 día con el nombre coreano)", all(x in cas for x in ("11111111111111111111111111111111\t", "22222222222222222222222222222222\t", "33333333333333333333333333333333\t")) and "44444444444444444444444444444444\t" not in cas, cas)
 check("cruce: sin SGF 3, PlayGo tiene 2", "1. Sin SGF: 3; PlayGo tiene SGF de 2" in med, med)
 check("cruce: de kifubara 1, PlayGo con SGF 1", "2. Con enlace de kifubara: 1; PlayGo tiene SGF de 1" in med, med)
 check("cruce: la de un jugador desconocido sale como extra y en desconocidos", "3. En PlayGo y no en el archivo: 1 (0 con SGF)" in med
       and "Nobody Here" in med, med)
 check("cruce: la de 2024 no cuenta", "e" * 32 not in cas)
 check("cruce: tabla de seguidos", "Some Cup" in med and "(no seguidos, todos juntos)" in med)
+
+# ── cruce --pendientes y bajar ──
+r = pc.main(["--pendientes"])
+pend = open(os.path.join(DATA, "playgo", "pendientes.tsv"), encoding="utf-8").read()
+check("pendientes: las sin SGF que PlayGo tiene con SGF (no la que ya está ni la que no tiene)",
+      r == 0 and "2" * 32 in pend and "3" * 32 in pend and "1" * 32 not in pend and "4" * 32 not in pend, pend)
+import playgo_bajar as pb
+importlib.reload(pb)
+PB_LEDGER = os.path.join(DATA, "playgo", "descargas.tsv")
+asked = []
+def pfetch(key):
+    asked.append(key)
+    return (200, b"(;GM[1]FF[4];B[pd])") if key != "zz" else (404, b"")
+logs = []
+r = pb.run(fetch=pfetch, sleep=lambda s: None, log=logs.append, prio={})
+check("bajar sin permiso: no pide nada y dice cuántas", asked == [] and r["pendientes"] == 2 and not r["permitido"]
+      and "sin permiso" in logs[0], logs)
+check("bajar sin permiso: kifubara no se las salta", pb.covered_ids() == set())
+r = pb.run(fetch=pfetch, sleep=lambda s: None, log=logs.append, prio={}, permitted=True)
+check("bajar con permiso: guarda cada una en su carpeta", r["bajadas"] == 2
+      and os.path.exists(os.path.join(DATA, "lists", "cup", "2026", "2" * 32 + ".sgf"))
+      and os.path.exists(os.path.join(DATA, "lists", "other", "2025", "3" * 32 + ".sgf")), (r, logs[-4:]))
+led = open(PB_LEDGER, encoding="utf-8").read()
+check("bajar: registro con fecha, id, game_key y estado", led.startswith("cuando\tid\tgame_key\testado") and led.count("\tok") == 2, led)
+asked.clear()
+r = pb.run(fetch=pfetch, sleep=lambda s: None, log=logs.append, prio={}, permitted=True)
+check("bajar otra vez: nada pendiente, no pide", asked == [] and r["pendientes"] == 0)
+os.remove(os.path.join(DATA, "lists", "cup", "2026", "2" * 32 + ".sgf"))
+r = pb.run(fetch=pfetch, sleep=lambda s: None, log=logs.append, prio={}, permitted=True)
+check("bajar: lo ya bajado (ok en el registro) no se vuelve a pedir aunque falte el fichero", asked == [], asked)
+# tope diario
+for k in range(98):
+    pb.append_ledger([datetime.datetime.now().isoformat(timespec="seconds"), "f" * 32, "x", "http 404"], PB_LEDGER)
+open(os.path.join(DATA, "playgo", "pendientes.tsv"), "a", encoding="utf-8").write("5" * 32 + "\t" + "e" * 32 + "\tcup/2026/" + "5" * 32 + ".sgf\tx\n")
+r = pb.run(fetch=pfetch, sleep=lambda s: None, log=logs.append, prio={}, permitted=True)
+check("bajar: tope diario de 100 (contando fallidas)", asked == [] and "tope diario" in logs[-1], logs[-1])
+# descargar_sgf: dos pasos y solo su almacén de S3
+def fake_get(signed):
+    calls = []
+    def g(url, accept):
+        calls.append(url)
+        if "/game/" in url:
+            return 200, json.dumps({"ok": True, "game": {"has_sgf": True, "sgf_url": signed}}).encode()
+        return 200, b"(;GM[1])"
+    return g, calls
+g, calls = fake_get(f"https://{pb.SGF_HOST}/pro_games/1/{'a' * 32}.sgf?Signature=x")
+st, body = pb.descargar_sgf("a" * 32, get=g, sleep=lambda s: None)
+check("descargar_sgf: pide el enlace a la API y luego el SGF", st == 200 and body.startswith(b"(;") and len(calls) == 2
+      and calls[0].endswith("/game/" + "a" * 32), calls)
+g, calls = fake_get("https://evil.example.com/pro_games/1/x.sgf")
+check("descargar_sgf: un enlace que no es su almacén no se pide", pb.descargar_sgf("a" * 32, get=g, sleep=lambda s: None) == ("sin sgf", b"") and len(calls) == 1)
+# kifubara no pide lo que bajará PlayGo (con permiso)
+import kifubara_bajar as kbj
+kbdir = os.path.join(DATA, "lists", "other", "2025")
+open(os.path.join(kbdir, "kifubara.txt"), "w", encoding="utf-8").write(
+    "6" * 32 + " https://kifubara.app/games/aaaaaaaa-0000-4000-8000-00000000000a  x\n")
+open(os.path.join(DATA, "playgo", "pendientes.tsv"), "a", encoding="utf-8").write("6" * 32 + "\t" + "e" * 32 + "\tother/2025/" + "6" * 32 + ".sgf\tx\n")
+kb_logs = []
+pb.PLAYGO_SGF_PERMITIDO = True
+kbj.run(lambda u: (200, b"(;)"), simulate=True, lists=os.path.join(DATA, "lists"), ledger=os.path.join(TMP, "kbled.tsv"), log=kb_logs.append)
+check("kifubara: con permiso de PlayGo no pide las que PlayGo bajará", "Pendientes en kifubara.txt: 0" in " ".join(kb_logs), kb_logs)
+pb.PLAYGO_SGF_PERMITIDO = False
+kb_logs.clear()
+kbj.run(lambda u: (200, b"(;)"), simulate=True, lists=os.path.join(DATA, "lists"), ledger=os.path.join(TMP, "kbled.tsv"), log=kb_logs.append)
+check("kifubara: sin permiso de PlayGo, sí", "Pendientes en kifubara.txt: 1" in " ".join(kb_logs), kb_logs)
 
 shutil.rmtree(TMP)
 print(f"\n{N - F}/{N} " + ("TODO OK" if not F else f" {F} FALLOS"))

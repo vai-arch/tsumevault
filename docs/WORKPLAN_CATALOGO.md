@@ -272,6 +272,18 @@ llenaría, si podría **sustituir a kifubara** (sin Chrome ni sesión) y qué ti
 Paso 2: con las cifras, Victor decide si se escribe al dueño (uso personal, ≤100 SGF/día).
 Paso 3 (si sale fiable): sus rondas, campeones e ids de jugador como apoyo a GtE y para los homónimos.
 
+**Medición (15-dic):** 5.658 partidas desde 2025, todas con SGF (fuentes: cyberoro 3.693, cwql 952, foxwatch 863,
+hotongo 150). Casi nada de Japón (Kisei, Judan, Oza, Honinbo, NHK… 0), así que **no sustituye a kifubara**; sí cubre
+casi todo lo coreano y mundial que nos da kifubara (KBL 130/132, Samsung 63/64, GS Caltex 60/61…). Huecos que llena:
+459 de 2.314 partidas sin SGF (386 de torneos seguidos; Korean Women's Baduk League 136/149). Victor: llenar también
+los huecos de torneos no seguidos que ya están en el archivo; ningún torneo nuevo.
+
+**Pasada diaria (rama `playgo-diario`, hecho a falta de permiso):** en el servidor, playgo_leer (lista hasta 2025 y
+solo los torneos que cambian) → … kifu_build → playgo_cruce --pendientes → gte_bajar → playgo_bajar → kifu_build.
+PlayGo solo aporta SGF a partidas que ya están en el catálogo (no crea partidas ni torneos). Hasta el permiso,
+`PLAYGO_SGF_PERMITIDO = False` y la app enseña «PlayGo: N pendientes (sin permiso aún)». Con permiso, kifubara_bajar
+no pide lo que PlayGo va a bajar (su cupo, para Japón). El PC baja `playgo/` del servidor con el resto del estado.
+
 ### C3 — Bajada desde el catálogo (14-dic, hecho)
 
 `kifubara_cruce` incluye siempre las partidas del catálogo que ya traen uuid de kifubara (réplica: 1.923 → 3.306 en los

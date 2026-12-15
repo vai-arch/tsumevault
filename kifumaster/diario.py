@@ -10,11 +10,14 @@ Desde el 15-dic-2026 el servidor es el original del archivo y hace lo diario; el
 
 En el servidor:
   1. gte_leer          páginas de GtE que han cambiado y su calendario
-  2. kifubara_crawl    índice de kifubara: solo lo nuevo
-  3. kifu_build        catálogo (partidas nuevas, gte.txt)
-  4. gte_bajar         hasta 100 SGF al día de GtE (con permiso de su autor) de lo que kifubara no tiene
-  5. kifu_build        otra vez, para que sepa qué SGF ya tiene
-  6. publicar          archive.db al servidor web (sustitución atómica)
+  2. playgo_leer       torneos de PlayGo que han cambiado (solo datos)
+  3. kifubara_crawl    índice de kifubara: solo lo nuevo
+  4. kifu_build        catálogo (partidas nuevas, gte.txt)
+  5. playgo_cruce      qué partidas sin SGF tiene PlayGo (data/playgo/pendientes.tsv)
+  6. gte_bajar         hasta 100 SGF al día de GtE (con permiso de su autor) de lo que kifubara no tiene
+  7. playgo_bajar      hasta 100 SGF al día de PlayGo (cuando su dueño dé permiso; hasta entonces solo cuenta)
+  8. kifu_build        otra vez, para que sepa qué SGF ya tiene
+  9. publicar          archive.db al servidor web (sustitución atómica)
   y deja data/estado_diario.json (lo enseña la app en el estado del servidor).
 En el PC:
   1. bajar             del servidor: SGF nuevos, archive.db, estado de GtE e índice de kifubara, copias de seguridad
@@ -52,9 +55,12 @@ def steps_servidor(solo_catalogo=False):
     if solo_catalogo:
         return build
     return [("gte_leer", script("gte_leer.py"), False, False),
+            ("playgo_leer", script("playgo_leer.py"), False, False),
             ("kifubara_crawl", script("kifubara_crawl.py"), False, False),
             ("kifu_build", script("kifu_build.py"), True, False),
+            ("playgo_cruce", script("playgo_cruce.py", "--pendientes"), False, True),
             ("gte_bajar", script("gte_bajar.py"), False, False),
+            ("playgo_bajar", script("playgo_bajar.py"), False, False),
             ("kifu_build (2)", script("kifu_build.py"), True, False),
             ("publicar", publicar, False, True)]
 
@@ -193,10 +199,21 @@ def write_estado(res, started, path=None):
         gte_pend = len(gb.pending())
     except Exception:
         pass
+    pg_hoy = pg_pend = pg_perm = None
+    try:
+        import playgo_bajar as pb
+        today = datetime.date.today().isoformat()
+        pg_hoy = sum(1 for r in pb.read_ledger() if r[0][:10] == today and r[3] == "ok")
+        done = {r[1] for r in pb.read_ledger() if r[3] == "ok"}
+        pg_pend = sum(1 for p in pb.pending() if p[0] not in done and not os.path.exists(os.path.join(pb.LISTS, *p[2].split("/"))))
+        pg_perm = pb.PLAYGO_SGF_PERMITIDO
+    except Exception:
+        pass
     body = {"inicio": started, "fin": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
             "ok": all(c in (0, None) for _, c, _ in res),
             "pasos": [{"paso": n, "codigo": c, "segundos": round(t)} for n, c, t in res],
-            "gte": {"bajadas_hoy": gte_hoy, "pendientes": gte_pend}}
+            "gte": {"bajadas_hoy": gte_hoy, "pendientes": gte_pend},
+            "playgo": {"bajadas_hoy": pg_hoy, "pendientes": pg_pend, "permitido": pg_perm}}
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(body, f, ensure_ascii=False, indent=1)

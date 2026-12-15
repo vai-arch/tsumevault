@@ -913,11 +913,12 @@ try:
     check("archivo: kifudata sin pasada -> pasada null", body.get("archivo") == {"pasada": None, "pc": None}, f"{body.get('archivo')}")
     json.dump({"fin": "2026-12-16T06:39:00+01:00", "ok": False, "pasos": [{"paso": "gte_leer", "codigo": 1, "segundos": 3},
                {"paso": "kifu_build", "codigo": 0, "segundos": 80}, {"paso": "publicar", "codigo": None, "segundos": 0}],
-               "gte": {"bajadas_hoy": 3, "pendientes": 4}}, open(os.path.join(_kd, "estado_diario.json"), "w"))
+               "gte": {"bajadas_hoy": 3, "pendientes": 4}, "playgo": {"bajadas_hoy": 0, "pendientes": 386, "permitido": False}}, open(os.path.join(_kd, "estado_diario.json"), "w"))
     json.dump({"at": "2026-12-15T21:10:00+0100", "kifubara_hoy": 100}, open(os.path.join(_kd, "sincronizacion_pc.json"), "w"))
     st, body, _ = req("/server/status")
     check("archivo: pasada con los pasos que fallaron y la sincronización del PC", body.get("archivo") == {
-        "pasada": {"fin": "2026-12-16T06:39:00+01:00", "ok": False, "gte": {"bajadas_hoy": 3, "pendientes": 4}, "fallos": ["gte_leer"]},
+        "pasada": {"fin": "2026-12-16T06:39:00+01:00", "ok": False, "gte": {"bajadas_hoy": 3, "pendientes": 4},
+                    "playgo": {"bajadas_hoy": 0, "pendientes": 386, "permitido": False}, "fallos": ["gte_leer"]},
         "pc": {"at": "2026-12-15T21:10:00+0100", "kifubara_hoy": 100}}, f"{body.get('archivo')}")
     shutil.rmtree(_kd, ignore_errors=True)
 

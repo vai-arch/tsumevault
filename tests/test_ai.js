@@ -277,6 +277,12 @@ ctx.__ar1 = AR({ pasada: { fin: '2026-11-15T06:39:00+01:00', ok: true, fallos: [
 SS = f("srvStatusSummary(__ar1, 90)");
 const arl = SS.lines.find(l => l[0] === 'Archivo');
 check('Archivo: todo bien -> sin aviso y línea con pasada, GtE y PC', SS.level === 'ok' && arl && arl[1] === 'última pasada 2026-11-15 06:39 · GtE: 12 bajadas hoy, 7 pendientes · PC: hace 15 h (kifubara 100)', J(SS));
+ctx.__ar1b = AR({ pasada: { fin: '2026-11-15T06:39:00+01:00', ok: true, fallos: [], gte: { bajadas_hoy: 12, pendientes: 7 }, playgo: { bajadas_hoy: 0, pendientes: 386, permitido: false } }, pc: { at: '2026-11-14T21:10:00+0100', kifubara_hoy: 100 } });
+SS = f("srvStatusSummary(__ar1b, 90)");
+check('Archivo: PlayGo sin permiso -> pendientes y «sin permiso aún»', SS.lines.find(l => l[0] === 'Archivo')[1].includes('PlayGo: 386 pendientes (sin permiso aún)'), J(SS.lines));
+ctx.__ar1c = AR({ pasada: { fin: '2026-11-15T06:39:00+01:00', ok: true, fallos: [], gte: {}, playgo: { bajadas_hoy: 100, pendientes: 286, permitido: true } }, pc: null });
+SS = f("srvStatusSummary(__ar1c, 90)");
+check('Archivo: PlayGo con permiso -> bajadas hoy y pendientes', SS.lines.find(l => l[0] === 'Archivo')[1].includes('PlayGo: 100 bajadas hoy, 286 pendientes'), J(SS.lines));
 ctx.__ar2 = AR({ pasada: { fin: '2026-11-15T06:39:00+01:00', ok: false, fallos: ['gte_leer'], gte: {} }, pc: { at: '2026-11-15T08:00:00+0100' } });
 SS = f("srvStatusSummary(__ar2, 90)");
 check('Archivo: pasada con fallo -> ámbar diciendo el paso', SS.level === 'warn' && SS.warn.includes('Falló la pasada diaria del archivo (gte_leer)'), J(SS.warn));

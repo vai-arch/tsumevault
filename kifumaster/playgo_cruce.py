@@ -13,6 +13,10 @@ discrepe el ganador. Cuenta, de las partidas visibles del archivo desde --desde:
   3. de PlayGo, las que no casan con nada del archivo (lo que tendría y nosotros no), por torneo de PlayGo.
 Escribe el informe en pantalla y en data/playgo/medicion.txt, y data/playgo/casadas.tsv (id del archivo → partida de
 PlayGo) para mirar casos sueltos.
+
+    python kifumaster/playgo_cruce.py --pendientes    (pasada diaria) solo escribe data/playgo/pendientes.tsv: las
+                                                      partidas visibles del archivo sin SGF que PlayGo tiene con SGF
+                                                      (las baja playgo_bajar.py), sin informe.
 """
 import argparse, collections, glob, importlib.util, json, os, sqlite3, sys
 
@@ -73,9 +77,33 @@ def on_disk():
     return out
 
 
+PENDIENTES = os.path.join(DIR, "pendientes.tsv")
+
+
+def write_pendientes(con, matched, disk, path=PENDIENTES):
+    """Partidas visibles sin SGF en disco que PlayGo tiene con SGF: id, game_key, ruta del SGF en lists/, descripción."""
+    rows = []
+    for gid, path_, date, ev in con.execute("""SELECT g.id, g.sgf_path, g.date, t.name FROM ar_games g
+            JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug
+            WHERE g.visible = 1 AND g.sgf_path IS NOT NULL"""):
+        m = matched.get(gid)
+        if m and m["has_sgf"] and path_.lower() not in disk:
+            rows.append((gid, m["fn"], path_, f"{ev}, {(date or '')[:10]}: {m['pb']} – {m['pw']}"))
+    rows.sort()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write("id\tgame_key\tsgf\tpartida\n")
+        for r in rows:
+            f.write("\t".join(x.replace("\t", " ") for x in r) + "\n")
+    os.replace(tmp, path)
+    return len(rows)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--desde", default="2025-01-01")
+    ap.add_argument("--pendientes", action="store_true", help="solo escribir data/playgo/pendientes.tsv (pasada diaria)")
     args = ap.parse_args(argv)
     if not os.path.exists(DB):
         print(f"No encuentro archive.db: {DB}"); return 1
@@ -85,10 +113,15 @@ def main(argv=None):
     players = kg.player_resolver(con, cands, aliases)
     pg = pick_names(read_playgo(args.desde), players)
     if not pg:
-        print("No hay partidas de PlayGo leídas (ejecuta antes playgo_leer.py)"); return 1
+        print("No hay partidas de PlayGo leídas (ejecuta antes playgo_leer.py)"); return 0 if args.pendientes else 1
     matched, rep = kg.match(con, pg, cands, aliases)
     by_key = {g["fn"]: gid for gid, g in matched.items()}
     disk = on_disk()
+    if args.pendientes:
+        n = write_pendientes(con, matched, disk)
+        print(f"PlayGo: {len(pg)} partidas leídas, {len(matched)} casan con el archivo; {n} sin SGF aquí que PlayGo tiene "
+              f"→ {PENDIENTES}")
+        return 0
 
     rows = con.execute("""SELECT g.id, g.date, g.sgf_path, g.kifubara, g.fuente, t.name, t.seguido
         FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug

@@ -3356,7 +3356,7 @@ def _archive_daily_status():
             return None
     p = rd("estado_diario.json")
     if p:
-        p = {"fin": p.get("fin"), "ok": bool(p.get("ok")), "gte": p.get("gte") or {},
+        p = {"fin": p.get("fin"), "ok": bool(p.get("ok")), "gte": p.get("gte") or {}, "playgo": p.get("playgo") or {},
              "fallos": [x.get("paso") for x in p.get("pasos") or [] if x.get("codigo") not in (0, None)]}
     return {"pasada": p, "pc": rd("sincronizacion_pc.json")}
 
