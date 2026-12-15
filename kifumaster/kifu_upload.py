@@ -21,7 +21,11 @@ REPO = os.environ.get("KIFU_REPO", os.path.dirname(HERE))
 DATA = os.environ.get("KIFU_DATA", os.path.join(HERE, "data"))
 HOST = os.environ.get("KIFU_HOST", "root@46.225.97.185")
 REMOTE = os.environ.get("KIFU_REMOTE_DIR", "/opt/tsumevault/archive")
-OPTS = ["-o", "BatchMode=yes", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=12"]
+OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=6"]
+# Ninguna orden puede quedarse colgada para siempre (la pasada diaria corre sola): ssh/scp sin entrada (stdin a nulo;
+# en Windows, un ssh que hereda la consola se puede quedar esperándola) y con un tiempo máximo.
+T_CMD = int(os.environ.get("KIFU_SSH_TIMEOUT", "120"))   # segundos para una orden corta
+T_BIG = 1800                        # subir el tar o archive.db
 _ID = re.compile(r"^[0-9a-f]{32}$")
 
 
@@ -39,7 +43,10 @@ def ssh(cmd, simular=False, capture=True):
     args = tool("ssh") + OPTS + [HOST, cmd]
     if simular and not capture:
         print("  (simulado) ssh", cmd); return ""
-    p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8")
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=T_CMD)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"ssh sin respuesta en {T_CMD} s: {cmd}")
     if p.returncode != 0:
         raise RuntimeError(f"ssh falló ({p.returncode}): {cmd}\n{p.stderr.strip()}")
     return p.stdout
@@ -48,7 +55,11 @@ def ssh(cmd, simular=False, capture=True):
 def scp(files, dest, simular=False):
     if simular:
         print(f"  (simulado) scp {len(files)} fichero(s) → {dest}"); return
-    p = subprocess.run(tool("scp") + OPTS + files + [f"{HOST}:{dest}"], capture_output=True, text=True, encoding="utf-8")
+    try:
+        p = subprocess.run(tool("scp") + OPTS + files + [f"{HOST}:{dest}"], capture_output=True, text=True, encoding="utf-8",
+                           stdin=subprocess.DEVNULL, timeout=T_BIG)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"scp sin terminar en {T_BIG} s → {dest}")
     if p.returncode != 0:
         raise RuntimeError(f"scp falló ({p.returncode}) → {dest}\n{p.stderr.strip()}")
 
@@ -93,8 +104,11 @@ def send_tar(files, dest, simular=False):
     data = buf.getvalue()
     if simular:
         print(f"  (simulado) tar de {len(files)} fichero(s), {len(data) / 1e6:.1f} MB → {dest}"); return
-    p = subprocess.run(tool("ssh") + OPTS + [HOST, f"mkdir -p {sh_quote(dest)} && tar -xzf - -C {sh_quote(dest)} --no-same-owner"],
-                       input=data, capture_output=True)
+    try:
+        p = subprocess.run(tool("ssh") + OPTS + [HOST, f"mkdir -p {sh_quote(dest)} && tar -xzf - -C {sh_quote(dest)} --no-same-owner"],
+                           input=data, capture_output=True, timeout=T_BIG)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"la subida (tar por ssh) sin terminar en {T_BIG} s")
     if p.returncode != 0:
         raise RuntimeError(f"la subida (tar por ssh) falló ({p.returncode}):\n{p.stderr.decode('utf-8', 'replace').strip()}")
 

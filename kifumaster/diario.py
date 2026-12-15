@@ -94,7 +94,7 @@ def run(plan, log, runner=None, before=None):
 
 def _run_cmd(cmd, log):
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
-    p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+    p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, stdin=subprocess.DEVNULL,
                          text=True, encoding="utf-8", errors="replace")
     for line in p.stdout:
         log(line.rstrip("\n"))

@@ -296,6 +296,27 @@ if shutil.which("bash"):
     c.close()
     r = up()
     check("subir tras cambiar la base: solo la base", r.returncode == 0 and "0 por subir" in r.stdout and "sustituida" in r.stdout, r.stdout)
+    # un ssh que se queda esperando la entrada (como el de Windows con la consola heredada) ya no cuelga la subida:
+    # stdin a nulo (lee EOF y sigue) y, si aun así no contesta, tiempo máximo y error claro
+    with open(os.path.join(FAKE, "fake_ssh_stdin.py"), "w") as f:
+        f.write("import subprocess,sys\nsys.stdin.read()\nsys.exit(subprocess.run(['bash','-c',sys.argv[-1]]).returncode)\n")
+    with open(os.path.join(FAKE, "fake_ssh_hang.py"), "w") as f:
+        f.write("import time\ntime.sleep(60)\n")
+    t0 = time.time()
+    outp = os.path.join(TMP, "up_stdin.txt")
+    with open(outp, "w") as fo:                                     # la entrada del padre se queda abierta, como una consola
+        pr = subprocess.Popen([sys.executable, os.path.join(ROOT, "kifumaster", "kifu_upload.py")], stdin=subprocess.PIPE, stdout=fo, stderr=fo,
+                              env=dict(UENV, KIFU_SSH=f"{sys.executable} {os.path.join(FAKE, 'fake_ssh_stdin.py')}"))
+        try:
+            rc = pr.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            pr.kill(); rc = "colgado"
+    check("subir: ssh que lee su entrada no se queda colgado (stdin a nulo)", rc == 0, (rc, open(outp).read()[-300:]))
+    t0 = time.time()
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "kifumaster", "kifu_upload.py")], capture_output=True, text=True, encoding="utf-8",
+                       env=dict(UENV, KIFU_SSH=f"{sys.executable} {os.path.join(FAKE, 'fake_ssh_hang.py')}", KIFU_SSH_TIMEOUT="2"), timeout=60)
+    check("subir: ssh que no contesta → error claro a los pocos segundos", r.returncode != 0 and "sin respuesta" in (r.stdout + r.stderr) and time.time() - t0 < 30,
+          (r.returncode, (r.stdout + r.stderr)[-300:]))
 else:
     print("(sin bash: se saltan las pruebas de kifu_upload)")
 
