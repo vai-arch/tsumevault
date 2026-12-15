@@ -185,6 +185,10 @@ kb_logs = []
 pb.PLAYGO_SGF_PERMITIDO = True
 kbj.run(lambda u: (200, b"(;)"), simulate=True, lists=os.path.join(DATA, "lists"), ledger=os.path.join(TMP, "kbled.tsv"), log=kb_logs.append)
 check("kifubara: con permiso de PlayGo no pide las que PlayGo bajará", "Pendientes en kifubara.txt: 0" in " ".join(kb_logs), kb_logs)
+pb.append_ledger([datetime.datetime.now().isoformat(timespec="seconds"), "6" * 32, "e" * 32, "http 404"], PB_LEDGER)
+kb_logs.clear()
+kbj.run(lambda u: (200, b"(;)"), simulate=True, lists=os.path.join(DATA, "lists"), ledger=os.path.join(TMP, "kbled.tsv"), log=kb_logs.append)
+check("kifubara: la que PlayGo no pudo dar (404) vuelve a kifubara", "Pendientes en kifubara.txt: 1" in " ".join(kb_logs), kb_logs)
 pb.PLAYGO_SGF_PERMITIDO = False
 kb_logs.clear()
 kbj.run(lambda u: (200, b"(;)"), simulate=True, lists=os.path.join(DATA, "lists"), ledger=os.path.join(TMP, "kbled.tsv"), log=kb_logs.append)

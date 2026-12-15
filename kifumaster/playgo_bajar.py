@@ -81,9 +81,13 @@ def pending(path=PENDIENTES):
     return out
 
 
-def covered_ids(path=PENDIENTES):
-    """Ids que PlayGo va a bajar (vacío si no hay permiso): kifubara_bajar no los pide."""
-    return {p[0] for p in pending(path)} if PLAYGO_SGF_PERMITIDO else set()
+def covered_ids(path=PENDIENTES, ledger=LEDGER):
+    """Ids que PlayGo va a bajar (vacío si no hay permiso): kifubara_bajar no los pide. Las que PlayGo ya intentó y no
+    pudo dar (404, sin SGF, no es SGF) vuelven a kifubara."""
+    if not PLAYGO_SGF_PERMITIDO:
+        return set()
+    last = {r[1]: r[3] for r in read_ledger(ledger)}
+    return {p[0] for p in pending(path) if last.get(p[0]) not in PERMANENT | {"no es SGF"}}
 
 
 def read_ledger(path=LEDGER):
