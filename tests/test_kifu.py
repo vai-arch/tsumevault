@@ -366,8 +366,11 @@ try:
         os.makedirs(os.path.join(REPO, "archive"), exist_ok=True)
         shutil.move(os.path.join(DATA, "lists"), os.path.join(REPO, "archive", "sgf"))
         os.symlink(os.path.join(REPO, "archive", "sgf"), os.path.join(DATA, "lists"))
+        blog = lambda: "".join(open(os.path.join(DATA, "logs", f), encoding="utf-8").read() for f in sorted(os.listdir(os.path.join(DATA, "logs"))) if f.startswith("build_"))
+        n0 = blog().count("SGF repetido")
         rc, out = build()
-        check("servidor: lists enlazado a archive/sgf → ni un «SGF repetido» y nada movido", rc == 0 and "SGF repetido" not in out and "sgf_movidos: 0" in out, out[-600:])
+        check("servidor: lists enlazado a archive/sgf → ni un «SGF repetido» y nada movido", rc == 0 and blog().count("SGF repetido") == n0 and "sgf_movidos: 0" in out,
+              (blog().count("SGF repetido") - n0, out[-400:]))
 finally:
     srv.shutdown()
     shutil.rmtree(TMP, ignore_errors=True)
