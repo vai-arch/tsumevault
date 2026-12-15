@@ -260,6 +260,18 @@ nuevas (KBL 2026-2027 incluida), 45 de GtE sin ganador o sin fecha se saltan; 0 
 Niveles de las visibles: título 2.504, principal 98.117, preliminar final 623, preliminar 16.792.
 Tests: `tests/test_catalogo.py` (15).
 
+### PlayGo como fuente — medición (15-dic, rama `playgo-medicion`)
+
+PlayGo.gg (playgo.gg/pro-tournaments) tiene ~3.545 torneos profesionales con una API JSON (api2.playgo.gg/api/v2/pro-games):
+cada torneo trae sus partidas con jugadores (id y nombres en ko/zh/ja), fecha, resultado, ronda, `source` (cyberoro…),
+`has_sgf` y un enlace firmado de S3 al SGF (caduca), además de todas sus ediciones y el campeón. El SGF se baja sin
+sesión, pero la descarga en bloque necesita **permiso del dueño** (como kifubara y GtE) antes de hacerla.
+
+Paso 1 (ahora): medir sin bajar SGF. `playgo_leer.py` (datos, 6-8 s/petición) + `playgo_cruce.py`: hueco sin SGF que
+llenaría, si podría **sustituir a kifubara** (sin Chrome ni sesión) y qué tiene que no tengamos.
+Paso 2: con las cifras, Victor decide si se escribe al dueño (uso personal, ≤100 SGF/día).
+Paso 3 (si sale fiable): sus rondas, campeones e ids de jugador como apoyo a GtE y para los homónimos.
+
 ### C3 — Bajada desde el catálogo (14-dic, hecho)
 
 `kifubara_cruce` incluye siempre las partidas del catálogo que ya traen uuid de kifubara (réplica: 1.923 → 3.306 en los
