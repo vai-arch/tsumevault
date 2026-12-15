@@ -3338,6 +3338,29 @@ def _backups_status():
             "count": len(inodes)}
 
 
+# Archivo en el servidor: la pasada diaria (kifumaster/diario.py --servidor) deja su resultado en kifudata/.
+KIFUDATA_DIR = os.environ.get("TSUMEVAULT_KIFUDATA") or os.path.join(SCRIPT_DIR, "kifudata")
+
+
+def _archive_daily_status():
+    """Resultado de la última pasada diaria del archivo y de la última sincronización del PC; None si el archivo no
+    está en este servidor (sin kifudata/)."""
+    if not os.path.isdir(KIFUDATA_DIR):
+        return None
+
+    def rd(name):
+        try:
+            with open(os.path.join(KIFUDATA_DIR, name), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+    p = rd("estado_diario.json")
+    if p:
+        p = {"fin": p.get("fin"), "ok": bool(p.get("ok")), "gte": p.get("gte") or {},
+             "fallos": [x.get("paso") for x in p.get("pasos") or [] if x.get("codigo") not in (0, None)]}
+    return {"pasada": p, "pc": rd("sincronizacion_pc.json")}
+
+
 def handle_server_status(qs):
     """ST1: estado del servidor para ⚙ (solo lectura). Pensado para detectar si algo va mal;
     el detalle se mira por ssh."""
@@ -3362,6 +3385,7 @@ def handle_server_status(qs):
         "disk": disk, "mem": _meminfo(), "load": [round(x, 2) for x in load] if load else None,
         "cpus": os.cpu_count(),
         "backups": _backups_status(),  # BK1
+        "archivo": _archive_daily_status(),
         "ai": AI_SERVICE.server_status() if AI_SERVICE is not None else {"available": False, "engine_reason": "ai_engines.py no cargado"},
     }
 

@@ -1,24 +1,32 @@
 #!/usr/bin/env python3
-"""Pasada diaria del archivo: trae lo nuevo de GtE y kifubara, baja los SGF que tocan y lo sube al servidor.
+"""Pasada diaria del archivo de partidas, en el servidor o en el PC (docs/WORKPLAN_CATALOGO.md, «Archivo en el servidor»).
 
-    python kifumaster/diario.py            todo
-    python kifumaster/diario.py --simular  enseña los pasos sin ejecutarlos
-    python kifumaster/diario.py --sin-subir    todo menos la subida al servidor
+Desde el 15-dic-2026 el servidor es el original del archivo y hace lo diario; el PC baja copia y pone lo de kifubara.
 
-La lanza diario.bat (a mano o la tarea programada de diario_programar.bat). Pasos, por orden; si uno falla se sigue
-con los demás (cada uno es independiente y seguro de repetir), salvo la subida, que solo va si el catálogo se
-reconstruyó bien:
-  1. gte_leer          páginas de los torneos que han cambiado en GtE (lectura de páginas, permitida)
-  2. kifubara_crawl    índice de kifubara: solo lo nuevo de este año y el anterior
-  3. kifu_build        catálogo: partidas nuevas y gte.txt (lo que hay que bajar de GtE)
-  4. kifubara_cruce    qué falta y está en kifubara (kifubara.txt)
-  5. kifubara_bajar    hasta 100 SGF al día con tu sesión (abre el Chrome de kifubara_chrome.bat si no está)
-  6. gte_bajar         hasta 100 SGF al día de GtE (con permiso de su autor) de lo que kifubara no tiene
-  7. kifu_build        otra vez, para que el catálogo sepa qué SGF ya tiene
-  8. kifu_upload       sube a TsumeVault los SGF nuevos y archive.db
-Registro completo en data/logs/diario_AAAA-MM-DD.log y resumen al final. No se lanzan dos a la vez (data/diario.lock).
+    python3 kifumaster/diario.py --servidor            en el servidor (cron, kifumaster/archivo_diario.sh)
+    python3 kifumaster/diario.py --servidor --solo-catalogo    solo rehacer el catálogo (lo pide el PC al subir SGF)
+    python  kifumaster/diario.py                       en el PC (diario.bat, a mano o la tarea programada)
+    … --simular                                        enseña los pasos sin ejecutarlos
+
+En el servidor:
+  1. gte_leer          páginas de GtE que han cambiado y su calendario
+  2. kifubara_crawl    índice de kifubara: solo lo nuevo
+  3. kifu_build        catálogo (partidas nuevas, gte.txt)
+  4. gte_bajar         hasta 100 SGF al día de GtE (con permiso de su autor) de lo que kifubara no tiene
+  5. kifu_build        otra vez, para que sepa qué SGF ya tiene
+  6. publicar          archive.db al servidor web (sustitución atómica)
+  y deja data/estado_diario.json (lo enseña la app en el estado del servidor).
+En el PC:
+  1. bajar             del servidor: SGF nuevos, archive.db, estado de GtE e índice de kifubara, copias de seguridad
+  2. kifubara_cruce    qué falta y está en kifubara (kifubara.txt)
+  3. kifubara_bajar    hasta 100 SGF al día con tu sesión (abre el Chrome de kifubara_chrome.bat si no está)
+  4. subir             los SGF nuevos del PC y el registro de kifubara
+  5. catálogo          si se subió algo, el servidor rehace su catálogo
+  6. marcar            el servidor apunta cuándo sincronizó el PC
+Si un paso falla se sigue con los demás; los que dependen de uno crítico que falló no se hacen. Registro en
+data/logs/diario_AAAA-MM-DD.log y resumen al final. No se lanzan dos a la vez (data/diario.lock).
 """
-import argparse, datetime, os, subprocess, sys, time, urllib.request
+import argparse, contextlib, datetime, json, os, shutil, subprocess, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,17 +38,68 @@ CDP = os.environ.get("KIFUBARA_CDP", "http://127.0.0.1:9222")
 PY = sys.executable
 
 
-def steps(upload=True):
-    s = [("gte_leer", [PY, os.path.join(HERE, "gte_leer.py")], False),
-         ("kifubara_crawl", [PY, os.path.join(HERE, "kifubara_crawl.py")], False),
-         ("kifu_build", [PY, os.path.join(HERE, "kifu_build.py")], True),
-         ("kifubara_cruce", [PY, os.path.join(HERE, "kifubara_cruce.py"), "--todas"], False),
-         ("kifubara_bajar", [PY, os.path.join(HERE, "kifubara_bajar.py")], False),
-         ("gte_bajar", [PY, os.path.join(HERE, "gte_bajar.py")], False),
-         ("kifu_build (2)", [PY, os.path.join(HERE, "kifu_build.py")], True)]
+ARCHIVE_DIR = os.environ.get("TSUMEVAULT_ARCHIVE_DIR", "/opt/tsumevault/archive")   # el del servidor web
+ESTADO = os.path.join(DATA, "estado_diario.json")
+
+
+def script(name, *args):
+    return [PY, os.path.join(HERE, name), *args]
+
+
+# Un paso: (nombre, orden o función(log) → código, crítico, necesita_que_no_fallara_un_crítico)
+def steps_servidor(solo_catalogo=False):
+    build = [("kifu_build", script("kifu_build.py"), True, False), ("publicar", publicar, False, True)]
+    if solo_catalogo:
+        return build
+    return [("gte_leer", script("gte_leer.py"), False, False),
+            ("kifubara_crawl", script("kifubara_crawl.py"), False, False),
+            ("kifu_build", script("kifu_build.py"), True, False),
+            ("gte_bajar", script("gte_bajar.py"), False, False),
+            ("kifu_build (2)", script("kifu_build.py"), True, False),
+            ("publicar", publicar, False, True)]
+
+
+def steps_pc(upload=True):
+    import kifu_sync
+    s = [("bajar", kifu_sync.bajar, True, False),
+         ("kifubara_cruce", script("kifubara_cruce.py", "--todas"), False, True),
+         ("kifubara_bajar", script("kifubara_bajar.py"), False, True)]
     if upload:
-        s.append(("kifu_upload", [PY, os.path.join(HERE, "kifu_upload.py")], False))
+        def marcar(log):
+            kifu_sync.marcar({"kifubara_hoy": _kifubara_today()})
+            return 0
+        s += [("subir", kifu_sync.subir, False, False),
+              ("catálogo (servidor)", kifu_sync.reconstruir, False, False),   # siempre: también cuenta el registro de kifubara
+              ("marcar", marcar, False, False)]
     return s
+
+
+def steps(upload=True):                                       # compatibilidad: la pasada del PC
+    return steps_pc(upload)
+
+
+def _kifubara_today():
+    try:
+        import kifubara_bajar as kb
+        today = datetime.date.today().isoformat()
+        return sum(1 for r in kb.read_ledger() if r[0][:10] == today)
+    except Exception:
+        return None
+
+
+def publicar(log, data=None, archive_dir=None):
+    """archive.db recién hecha → el servidor web (copia y mv: nunca lee una a medias). En el servidor, lists/ ya
+    es archive/sgf (enlace), así que los SGF no hay que moverlos."""
+    src = os.path.join(data or DATA, "archive.db")
+    dst_dir = archive_dir or ARCHIVE_DIR
+    if not os.path.exists(src):
+        log("no hay archive.db que publicar"); return 1
+    os.makedirs(dst_dir, exist_ok=True)
+    tmp = os.path.join(dst_dir, "archive.db.new")
+    shutil.copyfile(src, tmp)
+    os.replace(tmp, os.path.join(dst_dir, "archive.db"))
+    log(f"archive.db publicada en {dst_dir}")
+    return 0
 
 
 def chrome_ready(cdp=CDP):
@@ -72,9 +131,11 @@ def run(plan, log, runner=None, before=None):
     Un paso marcado como crítico (kifu_build) que falla deja sin hacer la subida."""
     runner = runner or _run_cmd
     out, critical_failed = [], False
-    for name, cmd, critical in plan:
-        if name == "kifu_upload" and critical_failed:
-            log(f"\n=== {name}: NO se sube (el catálogo no se reconstruyó bien) ===")
+    for step in plan:
+        name, cmd, critical = step[:3]
+        needs_ok = step[3] if len(step) > 3 else name == "kifu_upload"
+        if needs_ok and critical_failed:
+            log(f"\n=== {name}: no se hace (falló un paso anterior del que depende) ===")
             out.append((name, None, 0.0))
             continue
         if before:
@@ -82,14 +143,62 @@ def run(plan, log, runner=None, before=None):
         log(f"\n=== {name} ===")
         t = time.time()
         try:
-            code = runner(cmd, log)
-        except Exception as e:                               # el paso ni siquiera arrancó
-            log(f"no se pudo lanzar: {e}")
+            if callable(cmd):
+                with contextlib.redirect_stdout(_LogWriter(log)):
+                    code = cmd(log) or 0
+            else:
+                code = runner(cmd, log)
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 1
+            if not isinstance(e.code, int) and e.code:
+                log(str(e.code))
+        except Exception as e:                               # el paso ni siquiera arrancó o falló dentro
+            log(f"falló: {e}")
             code = -1
         out.append((name, code, time.time() - t))
         if code != 0 and critical:
             critical_failed = True
     return out
+
+
+class _LogWriter:
+    """print() de los pasos que son funciones → al registro, línea a línea."""
+    def __init__(self, log):
+        self.log, self.buf = log, ""
+
+    def write(self, s):
+        self.buf += s
+        while "\n" in self.buf:
+            line, self.buf = self.buf.split("\n", 1)
+            self.log(line)
+        return len(s)
+
+    def flush(self):
+        if self.buf:
+            self.log(self.buf); self.buf = ""
+
+
+def write_estado(res, started, path=None):
+    """data/estado_diario.json: lo lee el servidor web para el indicador del archivo en la app."""
+    path = path or ESTADO
+    tail = {}
+    gte_hoy = gte_pend = None
+    try:
+        import gte_bajar as gb
+        today = datetime.date.today().isoformat()
+        gte_hoy = sum(1 for r in gb.read_ledger() if r[0][:10] == today and r[3] == "ok")
+        gte_pend = len(gb.pending())
+    except Exception:
+        pass
+    body = {"inicio": started, "fin": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "ok": all(c in (0, None) for _, c, _ in res),
+            "pasos": [{"paso": n, "codigo": c, "segundos": round(t)} for n, c, t in res],
+            "gte": {"bajadas_hoy": gte_hoy, "pendientes": gte_pend}}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(body, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    return body
 
 
 def _run_cmd(cmd, log):
@@ -119,28 +228,40 @@ def _before(name, log):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--simular", action="store_true", help="solo enseñar los pasos")
-    ap.add_argument("--sin-subir", action="store_true", help="no subir al servidor")
+    ap.add_argument("--servidor", action="store_true", help="la pasada del servidor (cron)")
+    ap.add_argument("--solo-catalogo", action="store_true", help="con --servidor: solo kifu_build y publicar")
+    ap.add_argument("--sin-subir", action="store_true", help="en el PC: no subir nada al servidor")
     a = ap.parse_args(argv)
-    plan = steps(upload=not a.sin_subir)
+    plan = steps_servidor(a.solo_catalogo) if a.servidor else steps_pc(upload=not a.sin_subir)
     if a.simular:
-        for name, cmd, _ in plan:
-            print(f"{name}: {' '.join(os.path.basename(c) if i < 2 else c for i, c in enumerate(cmd))}")
+        for step in plan:
+            name, cmd = step[:2]
+            print(f"{name}: " + (cmd.__name__ if callable(cmd) else " ".join(os.path.basename(c) if i < 2 else c for i, c in enumerate(cmd))))
         return 0
     os.makedirs(LOGS, exist_ok=True)
+    if a.servidor and a.solo_catalogo:                       # lo pide el PC: si la pasada del servidor está en marcha, esperar
+        for _ in range(60):
+            if not os.path.exists(LOCK) or time.time() - os.path.getmtime(LOCK) >= 6 * 3600:
+                break
+            time.sleep(10)
     if os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) < 6 * 3600:
-        print(f"Ya hay una pasada diaria en marcha (o se cortó hace menos de 6 h): {LOCK}. Si no es así, bórralo.")
+        print(f"Ya hay una pasada en marcha (o se cortó hace menos de 6 h): {LOCK}. Si no es así, bórralo.")
         return 2
     open(LOCK, "w").write(str(os.getpid()))
     path = os.path.join(LOGS, f"diario_{datetime.date.today().isoformat()}.log")
     f = open(path, "a", encoding="utf-8")
 
     def log(msg):
-        print(msg, flush=True)
+        print(msg, flush=True, file=sys.__stdout__)   # no a sys.stdout: dentro de un paso función está redirigido al registro
         f.write(msg + "\n"); f.flush()
 
     try:
-        log(f"##### pasada diaria {datetime.datetime.now().isoformat(timespec='seconds')} #####")
-        res = run(plan, log, before=_before)
+        started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        kind = "servidor" + (" (solo catálogo)" if a.solo_catalogo else "") if a.servidor else "PC"
+        log(f"##### pasada diaria ({kind}) {started} #####")
+        res = run(plan, log, before=None if a.servidor else _before)
+        if a.servidor and not a.solo_catalogo:
+            write_estado(res, started)
         log("\n===== resumen =====")
         for name, code, secs in res:
             st = "no se hizo" if code is None else "ok" if code == 0 else f"FALLO ({code})"

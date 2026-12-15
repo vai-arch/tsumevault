@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """gte_bajar.py (con un descargador de mentira: el de verdad no existe hasta tener permiso) y diario.py.
     python tests/test_gte_bajar.py"""
-import datetime, os, sys, tempfile
+import datetime, json, os, sys, tempfile
 
 N = F = 0
 def check(name, cond, extra=""):
@@ -73,20 +73,36 @@ calls.clear(); out.clear()
 r = gb.run(LISTS, LED, log=out.append, now=lambda: datetime.datetime(2026, 12, 16, 21), prio=prio, fetch=lambda k: (429, b""), permitted=True, sleep=lambda s: None)
 check("429: se para (y la tarea diaria lo ve como fallo)", "parado" in r and gb.main is not None, r)
 
-# ── diario ──
-plan = diario.steps()
-check("diario: pasos en orden", [n for n, _, _ in plan] == ["gte_leer", "kifubara_crawl", "kifu_build", "kifubara_cruce", "kifubara_bajar", "gte_bajar", "kifu_build (2)", "kifu_upload"])
-check("diario: --sin-subir no sube", "kifu_upload" not in [n for n, _, _ in diario.steps(upload=False)])
+# ── diario: pasada del servidor y del PC ──
+names = lambda plan: [st[0] for st in plan]
+check("diario servidor: pasos en orden", names(diario.steps_servidor()) == ["gte_leer", "kifubara_crawl", "kifu_build", "gte_bajar", "kifu_build (2)", "publicar"])
+check("diario servidor --solo-catalogo", names(diario.steps_servidor(True)) == ["kifu_build", "publicar"])
+check("diario PC: pasos en orden", names(diario.steps_pc()) == ["bajar", "kifubara_cruce", "kifubara_bajar", "subir", "catálogo (servidor)", "marcar"])
+check("diario PC --sin-subir: solo bajar y kifubara", names(diario.steps_pc(upload=False)) == ["bajar", "kifubara_cruce", "kifubara_bajar"])
+check("diario: todos los scripts existen", all(callable(st[1]) or os.path.exists(st[1][1]) for st in diario.steps_servidor() + diario.steps_pc()))
 ran = []
-def runner(cmd, log):
-    ran.append(os.path.basename(cmd[1]))
-    return 1 if cmd[1].endswith("kifubara_bajar.py") else 0
-res = diario.run(plan, lambda m: None, runner=runner)
-check("diario: un paso que falla no para los demás", ran[-3:] == ["gte_bajar.py", "kifu_build.py", "kifu_upload.py"] and dict((n, c) for n, c, _ in res)["kifubara_bajar"] == 1)
+fake = lambda fail: (lambda cmd, log: (ran.append(os.path.basename(cmd[1])), 1 if cmd[1].endswith(fail) else 0)[1])
+plan = [(n, (lambda log, n=n: ran.append(n) or 0) if callable(c) else c, cr, dep) for n, c, cr, dep in diario.steps_servidor()]
+res = diario.run(plan, lambda m: None, runner=fake("gte_bajar.py"))
+check("diario: un paso que falla no para los demás", ran == ["gte_leer.py", "kifubara_crawl.py", "kifu_build.py", "gte_bajar.py", "kifu_build.py", "publicar"]
+      and dict((n, c) for n, c, _ in res)["gte_bajar"] == 1, ran)
 ran.clear()
-res = diario.run(plan, lambda m: None, runner=lambda cmd, log: (ran.append(cmd[1]), 1 if cmd[1].endswith("kifu_build.py") else 0)[1])
-check("diario: si kifu_build falla no se sube", dict((n, c) for n, c, _ in res)["kifu_upload"] is None and not any(c.endswith("kifu_upload.py") for c in ran))
-check("diario: todos los scripts existen", all(os.path.exists(c[1]) for _, c, _ in plan))
+res = diario.run(plan, lambda m: None, runner=fake("kifu_build.py"))
+check("diario: si kifu_build falla no se publica", dict((n, c) for n, c, _ in res)["publicar"] is None and "publicar" not in ran)
+ran.clear()
+logs = []
+plan_pc = [("bajar", lambda log: (_ for _ in ()).throw(RuntimeError("sin red")), True, False)] + [st for st in diario.steps_pc()[1:3]] + \
+          [("subir", lambda log: print("hola desde subir") or 0, False, False)]
+res = diario.run(plan_pc, lambda m: (logs.append(m), print(m, file=sys.__stdout__)), runner=fake("nada"))   # como el log de verdad
+check("diario PC: si bajar falla no se hace kifubara, pero sí se sube; los print de un paso van al registro",
+      dict((n, c) for n, c, _ in res) == {"bajar": -1, "kifubara_cruce": None, "kifubara_bajar": None, "subir": 0} and "hola desde subir" in logs, (res, logs))
+# publicar: copia atómica
+pub_src, pub_dst = os.path.join(TMP, "pubsrc"), os.path.join(TMP, "pubdst")
+os.makedirs(pub_src); open(os.path.join(pub_src, "archive.db"), "w").write("db1")
+check("publicar: archive.db al servidor web, sin .new", diario.publicar(lambda m: None, pub_src, pub_dst) == 0
+      and open(os.path.join(pub_dst, "archive.db")).read() == "db1" and not os.path.exists(os.path.join(pub_dst, "archive.db.new")))
+est = diario.write_estado([("gte_leer", 0, 2.0), ("kifu_build", 1, 80.0), ("publicar", None, 0)], "2026-12-16T06:37:00+01:00", os.path.join(TMP, "estado.json"))
+check("estado_diario.json: pasos, ok y GtE", json.load(open(os.path.join(TMP, "estado.json")))["ok"] is False and est["pasos"][1] == {"paso": "kifu_build", "codigo": 1, "segundos": 80})
 # ── kifubara_bajar: con el tope del día gastado ni busca el Chrome ──
 import kifubara_bajar as kbj
 os.makedirs(os.path.join(TMP, "data", "lists", "x", "1")); os.makedirs(os.path.join(TMP, "data", "kifubara"))

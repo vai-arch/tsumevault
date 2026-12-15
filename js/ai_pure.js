@@ -379,6 +379,12 @@ function srvStatusSummary(s, ms, nowIso) {
   const bk = s.backups, bkAt = bk && bk.last && Date.parse(bk.last);
   if (bk && !bkAt) warn.push('No hay copias de seguridad');
   else if (bk && now - bkAt > 2 * 86400000) warn.push('La última copia de seguridad tiene más de 2 días');
+  // Archivo de partidas en el servidor: su pasada diaria y la última sincronización del PC (sin campo: sin línea)
+  const ar = s.archivo, arP = ar && ar.pasada, arAt = arP && arP.fin && Date.parse(arP.fin), arPc = ar && ar.pc && ar.pc.at && Date.parse(ar.pc.at);
+  if (ar && !arP) warn.push('El archivo no ha hecho todavía su pasada diaria');
+  else if (arP && now - arAt > 2 * 86400000) warn.push('La pasada diaria del archivo no se ejecuta desde hace más de 2 días');
+  else if (arP && !arP.ok) warn.push('Falló la pasada diaria del archivo' + (arP.fallos && arP.fallos.length ? ` (${arP.fallos.join(', ')})` : ''));
+  if (ar && arP && (!arPc || now - arPc > 7 * 86400000)) warn.push('El PC no sincroniza el archivo desde hace más de 7 días (kifubara y copia local)');
   const lines = [
     ['Conexión', `responde en ${ms} ms · BD v${s.schema_version} · en marcha ${up(s.uptime_s || 0)}`],
     ['KataGo', !ai.available ? `no disponible${ai.engine_reason ? ' · ' + ai.engine_reason : ''}`
@@ -395,6 +401,14 @@ function srvStatusSummary(s, ms, nowIso) {
     s.mem && s.mem.available != null && `memoria ${GB(s.mem.available)} libres de ${GB(s.mem.total)}`,
     s.load && `carga ${s.load.join(' ')}${s.cpus ? ` (${s.cpus} CPU)` : ''}`,
     s.cache && s.cache.rows != null && `caché ${s.cache.rows} posiciones (${MB(s.cache.bytes)})`].filter(Boolean).join(' · ')]);
+  if (ar) {
+    const days = (t) => { const h = Math.floor((now - t) / 3600000); return h < 1 ? 'hace un momento' : h < 24 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} d`; };
+    const g = arP && arP.gte || {};
+    lines.push(['Archivo', !arP ? 'sin pasada diaria todavía'
+      : [`última pasada ${arP.fin.slice(0, 16).replace('T', ' ')}${arP.ok ? '' : ' · FALLÓ' + (arP.fallos && arP.fallos.length ? ' ' + arP.fallos.join(', ') : '')}`,
+         g.bajadas_hoy != null && `GtE: ${g.bajadas_hoy} bajadas hoy, ${g.pendientes} pendientes`,
+         `PC: ${arPc ? days(arPc) + (ar.pc.kifubara_hoy != null ? ` (kifubara ${ar.pc.kifubara_hoy})` : '') : 'nunca'}`].filter(Boolean).join(' · ')]);
+  }
   if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);
   return { level: warn.length ? 'warn' : 'ok', warn, lines };
 }

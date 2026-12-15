@@ -266,6 +266,31 @@ Tests: `tests/test_catalogo.py` (15).
 kifubara.txt). `kifubara_bajar` ordena lo pendiente: torneos seguidos con nivel importante primero, luego seguidos
 preliminares, luego el resto; dentro, lo más reciente primero. Mismo tope (100/día) y mismas pausas.
 
+### Archivo en el servidor (15-dic, rama `archivo-en-servidor`)
+
+Decisión de Victor: el servidor hace lo diario y es el original del archivo; el PC baja copia (su uso principal) y
+pone lo de kifubara (que necesita su Chrome con sesión). Las City League chinas se siguen (kifubara sigue a diario).
+- **Servidor** (`/etc/cron.d/tsumevault-archivo`, 05:37 UTC = 06:37 Madrid; `kifumaster/archivo_diario.sh` →
+  `diario.py --servidor`): gte_leer → kifubara_crawl → kifu_build → gte_bajar → kifu_build → publicar. Datos en
+  `/opt/tsumevault/kifudata` (`lists` → `/opt/tsumevault/archive/sgf`; archive.db se publica con copia y mv). Deja
+  `kifudata/estado_diario.json`. Solo Python estándar (sin Playwright). El código llega con `_subir_servidor.bat`
+  (`kifu_sync.py codigo`).
+- **PC** (`diario.bat` = `diario.py`, la tarea programada de siempre): bajar (SGF nuevos, archive.db, estado de GtE e
+  índice de kifubara, copias de seguridad de la BD y de player_state → `data/backups_servidor/`) → kifubara_cruce →
+  kifubara_bajar → subir (solo SGF que el servidor no tiene y el registro de kifubara) → el servidor rehace su
+  catálogo (`--solo-catalogo`, espera si su pasada está en marcha) → marcar (`kifudata/sincronizacion_pc.json`).
+- **Dueños:** servidor: archive.db, sitio de los SGF, GtE (páginas, calendario, registro), índice de kifubara. PC:
+  registro de kifubara (se sube solo para leerlo). SGF: se suman, nadie borra; si el servidor tiene uno en otra
+  carpeta, el PC lo mueve a la suya. `_subir_archivo.bat` ya no sube archive.db.
+- **Indicador:** `/server/status` → `archivo` {pasada: fin, ok, pasos fallidos, GtE bajadas hoy y pendientes; pc: última
+  sincronización}; en ⚙ la línea «Archivo» y avisos (sin pasada, pasada de hace más de 2 días, pasada con fallo y en
+  qué paso, PC sin sincronizar más de 7 días).
+- **Migración** (una vez): `kifumaster/migrar_al_servidor.py` sube raw/, gte/, kifubara/ (índice, estado, sitemap y
+  el registro para leerlo), NamesXML (Victor: sin problema) y archive.db; crea el enlace lists, instala el cron y prueba
+  con --simular. No repite si el servidor ya tiene kifudata (salvo --forzar).
+- Tests: `tests/test_kifu_sync.py` (15, ssh falso sobre carpetas), `test_gte_bajar.py` (pasadas), `test_server.py` y
+  `test_ai.js` (indicador). Probado en la réplica: `--servidor --solo-catalogo` 26 s.
+
 ### G6 — Calendario de GtE: próximas partidas (15-dic, rama `agenda-gte`)
 
 GtE publica su calendario por meses en `/json/schedules/AAAA/MM.json` (permitido por su robots.txt): por día, partidas

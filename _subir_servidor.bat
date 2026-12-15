@@ -8,6 +8,8 @@ scp "%~dp0server\tsumevault_server.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\archive_api.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\archive_follow.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\fox_api.py" root@46.225.97.185:/opt/tsumevault/
+rem Archivo en el servidor: el código de kifumaster (scripts, configuración y la pasada diaria) en un tar
+python "%~dp0kifumaster\kifu_sync.py" codigo
 scp "%~dp0server\Caddyfile" root@46.225.97.185:/opt/tsumevault/
 rem -n en los ssh: no leer del teclado (en Windows se quedaba esperando un Intro)
 rem BK1: script de copia de seguridad diaria (el cron se instala una vez a mano)

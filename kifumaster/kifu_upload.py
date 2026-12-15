@@ -39,14 +39,14 @@ def tool(name):
     sys.exit(f"No encuentro {name}. ¿Está instalado OpenSSH?")
 
 
-def ssh(cmd, simular=False, capture=True):
+def ssh(cmd, simular=False, capture=True, timeout=None):
     args = tool("ssh") + OPTS + [HOST, cmd]
     if simular and not capture:
         print("  (simulado) ssh", cmd); return ""
     try:
-        p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=T_CMD)
+        p = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=timeout or T_CMD)
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"ssh sin respuesta en {T_CMD} s: {cmd}")
+        raise RuntimeError(f"ssh sin respuesta en {timeout or T_CMD} s: {cmd}")
     if p.returncode != 0:
         raise RuntimeError(f"ssh falló ({p.returncode}): {cmd}\n{p.stderr.strip()}")
     return p.stdout
@@ -129,6 +129,9 @@ def sha256(p):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Sube al VPS los SGF nuevos y archive.db si cambió.")
     ap.add_argument("--simular", action="store_true")
+    ap.add_argument("--solo-sgf", action="store_true",
+                    help="desde que el servidor es el original (kifu_sync): sube solo los SGF que el servidor no tiene "
+                         "en ningún sitio; no mueve los suyos ni sube archive.db")
     a = ap.parse_args(argv)
     print(f"Servidor: {HOST}:{REMOTE}" + ("   [SIMULACIÓN]" if a.simular else ""))
 
@@ -144,7 +147,7 @@ def main(argv=None):
             rel = l[2:] if l.startswith("./") else l
             remote.setdefault(os.path.basename(rel)[:-4].lower(), rel)
     new = sorted(g for g in local if g not in remote)
-    move = sorted(g for g in local if g in remote and remote[g] != local[g][1])
+    move = [] if a.solo_sgf else sorted(g for g in local if g in remote and remote[g] != local[g][1])
     print(f"SGF: {len(local)} en el portátil, {len(remote)} en el servidor, {len(new)} por subir, {len(move)} por mover.")
     # carpetas de destino de los que se MUEVEN (las de los nuevos las crea tar), en tandas: con miles de carpetas
     # una sola orden superaría el límite de la línea de órdenes de Windows (~32.000 caracteres)
@@ -161,6 +164,10 @@ def main(argv=None):
         print(f"  subidos {len(new)}.")
     if new or move:
         ssh(f"touch {REMOTE}/sgf/.stamp", a.simular, capture=not a.simular)
+
+    if a.solo_sgf:
+        print("Hecho (solo SGF)." + (f" ({len(bad)} fichero(s) saltados: revisa los avisos)" if bad else ""))
+        return 0 if not bad else 1
 
     # 2. archive.db
     db = os.path.join(DATA, "archive.db")

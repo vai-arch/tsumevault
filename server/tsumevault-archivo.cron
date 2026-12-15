@@ -1,0 +1,6 @@
+# Archivo de partidas: pasada diaria en el servidor (GtE, índice de kifubara, catálogo, SGF de GtE).
+# 05:37 UTC = 06:37 Madrid en invierno (07:37 en verano). Se instala con kifumaster/migrar_al_servidor.py
+# (scp a /etc/cron.d/tsumevault-archivo: LF, sin extensión, termina en salto de línea).
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+37 5 * * * root /opt/tsumevault/kifumaster/archivo_diario.sh >> /var/log/tsumevault_archivo.log 2>&1

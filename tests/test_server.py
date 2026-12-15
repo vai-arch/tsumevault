@@ -903,6 +903,24 @@ try:
           body.get("backups") == {"last": "2025-12-07T04:00:00Z", "count": 3}, f"{body.get('backups')}")
     shutil.rmtree(_bk, ignore_errors=True)
 
+    # ── Archivo en el servidor: /server/status lee kifudata/estado_diario.json y sincronizacion_pc.json ──
+    _kd = os.path.join(TESTDIR, "kifudata")
+    shutil.rmtree(_kd, ignore_errors=True)
+    st, body, _ = req("/server/status")
+    check("archivo: sin kifudata -> archivo = null", st == 200 and body.get("archivo") is None, f"{body.get('archivo')}")
+    os.makedirs(_kd)
+    st, body, _ = req("/server/status")
+    check("archivo: kifudata sin pasada -> pasada null", body.get("archivo") == {"pasada": None, "pc": None}, f"{body.get('archivo')}")
+    json.dump({"fin": "2026-12-16T06:39:00+01:00", "ok": False, "pasos": [{"paso": "gte_leer", "codigo": 1, "segundos": 3},
+               {"paso": "kifu_build", "codigo": 0, "segundos": 80}, {"paso": "publicar", "codigo": None, "segundos": 0}],
+               "gte": {"bajadas_hoy": 3, "pendientes": 4}}, open(os.path.join(_kd, "estado_diario.json"), "w"))
+    json.dump({"at": "2026-12-15T21:10:00+0100", "kifubara_hoy": 100}, open(os.path.join(_kd, "sincronizacion_pc.json"), "w"))
+    st, body, _ = req("/server/status")
+    check("archivo: pasada con los pasos que fallaron y la sincronización del PC", body.get("archivo") == {
+        "pasada": {"fin": "2026-12-16T06:39:00+01:00", "ok": False, "gte": {"bajadas_hoy": 3, "pendientes": 4}, "fallos": ["gte_leer"]},
+        "pc": {"at": "2026-12-15T21:10:00+0100", "kifubara_hoy": 100}}, f"{body.get('archivo')}")
+    shutil.rmtree(_kd, ignore_errors=True)
+
     # ── IA1: sin motor configurado, /ai/* responde 503 y no afecta al resto ──
     st, body, _ = req("/ai/status")
     check("IA1: /ai/status sin motor -> available=false", st == 200 and body.get("available") is False

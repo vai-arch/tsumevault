@@ -8,3 +8,6 @@ server/tv_human.cfg text eol=lf
 server/tsumevault_healthcheck.sh text eol=lf
 server/root.crontab text eol=lf
 server/systemd/* text eol=lf
+# Archivo en el servidor: el script de la pasada diaria y su cron se ejecutan en el VPS
+kifumaster/archivo_diario.sh text eol=lf
+server/tsumevault-archivo.cron text eol=lf

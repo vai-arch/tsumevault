@@ -271,6 +271,23 @@ SS = f("srvStatusSummary(__bk3, 90)");
 check('BK1: sin copias -> ámbar, aviso y línea "ninguno"', SS.level === 'warn' && SS.warn.includes('No hay copias de seguridad')
   && J(SS.lines[4]) === J(['Backups', 'ninguno']), J(SS));
 check('BK1: servidor anterior (sin campo backups) -> sin línea ni aviso', f("srvStatusSummary(__st1, 120)").lines.length === 4);
+// ── Archivo en el servidor: pasada diaria y sincronización del PC ──
+const AR = (o) => { const x = JSON.parse(J(ST)); x.archivo = o; return x; };
+ctx.__ar1 = AR({ pasada: { fin: '2026-11-15T06:39:00+01:00', ok: true, fallos: [], gte: { bajadas_hoy: 12, pendientes: 7 } }, pc: { at: '2026-11-14T21:10:00+0100', kifubara_hoy: 100 } });
+SS = f("srvStatusSummary(__ar1, 90)");
+const arl = SS.lines.find(l => l[0] === 'Archivo');
+check('Archivo: todo bien -> sin aviso y línea con pasada, GtE y PC', SS.level === 'ok' && arl && arl[1] === 'última pasada 2026-11-15 06:39 · GtE: 12 bajadas hoy, 7 pendientes · PC: hace 15 h (kifubara 100)', J(SS));
+ctx.__ar2 = AR({ pasada: { fin: '2026-11-15T06:39:00+01:00', ok: false, fallos: ['gte_leer'], gte: {} }, pc: { at: '2026-11-15T08:00:00+0100' } });
+SS = f("srvStatusSummary(__ar2, 90)");
+check('Archivo: pasada con fallo -> ámbar diciendo el paso', SS.level === 'warn' && SS.warn.includes('Falló la pasada diaria del archivo (gte_leer)'), J(SS.warn));
+ctx.__ar3 = AR({ pasada: { fin: '2026-11-12T06:39:00+01:00', ok: true, fallos: [], gte: {} }, pc: null });
+SS = f("srvStatusSummary(__ar3, 90)");
+check('Archivo: pasada vieja y PC sin sincronizar nunca -> dos avisos', SS.warn.includes('La pasada diaria del archivo no se ejecuta desde hace más de 2 días')
+  && SS.warn.includes('El PC no sincroniza el archivo desde hace más de 7 días (kifubara y copia local)'), J(SS.warn));
+ctx.__ar4 = AR({ pasada: null, pc: null });
+SS = f("srvStatusSummary(__ar4, 90)");
+check('Archivo: aún sin pasada -> aviso y línea', SS.warn.includes('El archivo no ha hecho todavía su pasada diaria') && SS.lines.some(l => J(l) === J(['Archivo', 'sin pasada diaria todavía'])), J(SS));
+check('Archivo: servidor sin archivo (campo null) -> sin línea ni aviso', f("srvStatusSummary(__st1, 120)").lines.every(l => l[0] !== 'Archivo'));
 
 // ── PA2: partida desde una casilla de la rejilla ──
 ctx.__pg = [G('9k', 0, 5, { my_color: 'B', played_at: day(1) }), G('9k', 0, -3, { my_color: 'W', played_at: day(3) }),
