@@ -266,6 +266,13 @@ Tests: `tests/test_catalogo.py` (15).
 kifubara.txt). `kifubara_bajar` ordena lo pendiente: torneos seguidos con nivel importante primero, luego seguidos
 preliminares, luego el resto; dentro, lo más reciente primero. Mismo tope (100/día) y mismas pausas.
 
+### G5 — Descarga de GtE activada (15-dic)
+
+El autor de Go to Everyone autorizó a Victor a bajar hasta **100 partidas al día** (15-dic-2026). `gte_bajar.py`:
+`GTE_SGF_PERMITIDO = True`, `DAILY_MAX = 100` (cuentan también las fallidas), pausas de 15-30 s, una a una, con el
+User-Agent identificable; pide el enlace de kifu de sus páginas, `/kifu/<país>/<id>`. La pasada diaria lo lanza ya.
+Se mantiene «kifubara primero, GtE para lo que falte» (lo que entra en los gte.txt). Ningún otro script pide /kifu/.
+
 ### Arreglos tras la primera auditoría (15-dic, rama `auditoria-arreglos`)
 
 - **Resultado desde el SGF** (catalogo.results_from_sgf): si una partida visible no tiene resultado y su SGF trae
@@ -292,8 +299,7 @@ preliminares, luego el resto; dentro, lo más reciente primero. Mismo tope (100/
   SGF»). Se rehace en cada build: en cuanto aparece el SGF, sale. Réplica: 130 (2 título, 99 principales, 2 preliminar
   final, 27 preliminares).
 - **`gte_bajar.py`**: lee los gte.txt, mismo orden que kifubara_bajar, registro en data/gte/descargas.tsv, tope diario y
-  pausas provisionales (30/día, 20-40 s), se para ante 403/429/5xx o 3 fallos. Mientras `GTE_SGF_PERMITIDO = False`
-  solo enseña lo pendiente; el único hueco es `descargar_sgf(kifu)` (URL y condiciones, las que diga el autor).
+  pausas provisionales (30/día, 20-40 s), se para ante 403/429/5xx o 3 fallos. Desde el 15-dic baja de verdad (G5).
 - **`diario.bat`** (kifumaster/diario.py): gte_leer → kifubara_crawl → kifu_build → kifubara_cruce → kifubara_bajar
   (abre el Chrome de kifubara si no está) → gte_bajar → kifu_build → kifu_upload. Registro en
   data/logs/diario_AAAA-MM-DD.log y resumen; un paso que falla no para los demás; si kifu_build falla no se sube.

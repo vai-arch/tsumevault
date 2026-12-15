@@ -4,10 +4,9 @@
     python kifumaster/gte_bajar.py              baja lo pendiente (como mucho DAILY_MAX al día)
     python kifumaster/gte_bajar.py --simular    solo dice qué bajaría y en qué orden
 
-AÚN NO BAJA NADA: el robots.txt de GtE prohíbe /kifu/ y /sgf/ y estamos esperando el permiso de su autor. Mientras
-GTE_SGF_PERMITIDO sea False, el script solo cuenta y enseña lo pendiente (como --simular) y termina bien, para que la
-tarea diaria pueda llamarlo ya. Cuando haya permiso: poner GTE_SGF_PERMITIDO = True, ajustar DAILY_MAX y DELAY a lo
-que diga el autor y escribir descargar_sgf() (el único hueco; todo lo demás está hecho y probado).
+PERMISO: el robots.txt de GtE prohíbe /kifu/ y /sgf/ a los robots; su autor autorizó a Victor (15-dic-2026) a bajar
+hasta 100 partidas al día. Solo este script pide /kifu/, y solo dentro de ese tope (contando también las fallidas),
+de una en una y con pausas. Si el permiso se retirase: GTE_SGF_PERMITIDO = False y solo enseña lo pendiente.
 
 Qué entra (lo decide kifu_build/catalogo.write_gte_lists): partidas con kifu en GtE, sin SGF, que kifubara no va a
 dar. Orden: torneos seguidos con nivel importante, luego seguidos preliminares, luego el resto; lo más reciente
@@ -15,7 +14,7 @@ antes. Registro en data/gte/descargas.tsv (cuándo, id, kifu, estado): cuenta pa
 pedir lo que GtE no tiene (404/410; --reintentar las vuelve a probar). Nunca sobrescribe un SGF. Se para ante
 403/429/5xx, una respuesta que no es SGF dos veces seguidas o 3 fallos seguidos.
 """
-import argparse, datetime, os, random, re, sys, time
+import argparse, datetime, os, random, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -27,9 +26,10 @@ LEDGER = os.path.join(DATA, "gte", "descargas.tsv")
 BASE = os.environ.get("GTE_BASE", "https://gotoeveryone.k2ss.info").rstrip("/")
 UA = "TsumeVault-archive/0.1 (estudio personal; +https://github.com/vai-arch/tsumevault)"
 
-GTE_SGF_PERMITIDO = False          # ← True solo cuando el autor de GtE lo haya autorizado
-DAILY_MAX = 30                     # provisional: lo que acordemos con el autor
-DELAY = (20.0, 40.0)               # provisional
+GTE_SGF_PERMITIDO = True           # permiso del autor de GtE, 15-dic-2026: hasta 100 partidas al día
+DAILY_MAX = 100                    # el tope acordado; cuentan todas las peticiones del día, también las fallidas
+DELAY = (15.0, 30.0)               # segundos entre peticiones (igual que con kifubara)
+TIMEOUT = 30
 MAX_FAILS_IN_ROW = 3
 PERMANENT = {"http 404", "http 410"}
 LINE = re.compile(r"^([0-9a-f]{32})\s+([a-z]{2}/\S+)\s*(.*)$", re.I)
@@ -40,9 +40,15 @@ class Stop(Exception):
 
 
 def descargar_sgf(kifu):
-    """EL HUECO: devuelve (estado HTTP, bytes) del SGF del kifu «<país>/<id>» de GtE. Se escribe cuando haya permiso,
-    con la URL y las condiciones que diga el autor. Hasta entonces no se llama nunca (GTE_SGF_PERMITIDO = False)."""
-    raise NotImplementedError("descarga de GtE sin permiso todavía")
+    """(estado HTTP, bytes) del SGF del kifu «<país>/<id>» de GtE: el enlace «/kifu/<país>/<id>» de sus páginas
+    (type="application/x-go-sgf"), con nuestro User-Agent identificable. Un error de red se deja subir (run se para)."""
+    url = f"{BASE}/kifu/{urllib.parse.quote(kifu, safe='/')}"
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/x-go-sgf, text/plain;q=0.9, */*;q=0.1"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            return r.status, r.read(2_000_000)
+    except urllib.error.HTTPError as e:
+        return e.code, b""
 
 
 def pending(lists=LISTS):
@@ -96,7 +102,7 @@ def run(lists=LISTS, ledger=LEDGER, simulate=False, retry=False, max_now=DAILY_M
     budget = max(0, min(max_now, DAILY_MAX - used))
     res = {"pendientes": len(todo), "hoy_ya": used, "bajadas": 0, "fallidas": 0, "permitido": permitted}
     if not permitted or simulate:
-        why = "simulación" if permitted else "sin permiso de GtE todavía: no se baja nada"
+        why = "simulación" if permitted else "sin permiso de GtE: no se baja nada"
         log(f"GtE: {len(todo)} partidas pendientes ({why}). Hoy se bajarían {min(budget, len(todo))}:")
         for d, gid, kifu, desc in todo[:min(budget, len(todo), 15)]:
             log(f"  {os.path.relpath(d, lists)}  {kifu}  {desc}")
@@ -112,8 +118,6 @@ def run(lists=LISTS, ledger=LEDGER, simulate=False, retry=False, max_now=DAILY_M
             stamp = now().isoformat(timespec="seconds")
             try:
                 status, body = fetch(kifu)
-            except NotImplementedError:
-                raise
             except Exception as e:
                 append_ledger([stamp, gid, kifu, "error"], ledger)
                 raise Stop(f"no se pudo pedir {kifu}: {kb.first_line(e)}")

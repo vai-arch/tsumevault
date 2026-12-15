@@ -13,7 +13,7 @@ reconstruyó bien:
   3. kifu_build        catálogo: partidas nuevas y gte.txt (lo que hay que bajar de GtE)
   4. kifubara_cruce    qué falta y está en kifubara (kifubara.txt)
   5. kifubara_bajar    hasta 100 SGF al día con tu sesión (abre el Chrome de kifubara_chrome.bat si no está)
-  6. gte_bajar         SGF de GtE (hoy no baja nada: espera el permiso)
+  6. gte_bajar         hasta 100 SGF al día de GtE (con permiso de su autor) de lo que kifubara no tiene
   7. kifu_build        otra vez, para que el catálogo sepa qué SGF ya tiene
   8. kifu_upload       sube a TsumeVault los SGF nuevos y archive.db
 Registro completo en data/logs/diario_AAAA-MM-DD.log y resumen al final. No se lanzan dos a la vez (data/diario.lock).

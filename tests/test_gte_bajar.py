@@ -28,14 +28,29 @@ calls = []
 NOW = lambda: datetime.datetime(2026, 12, 15, 21, 0)
 
 check("pendientes: las de los gte.txt", [p[1] for p in gb.pending(LISTS)] == [ids[0], ids[1], ids[2], ids[3], ids[4]] and gb.pending(LISTS)[0][2] == "jp/81_honinbo_t_0")
-r = gb.run(LISTS, LED, log=out.append, now=NOW, prio=prio, fetch=lambda k: calls.append(k))
+r = gb.run(LISTS, LED, log=out.append, now=NOW, prio=prio, fetch=lambda k: calls.append(k), permitted=False)
 check("sin permiso: no pide nada, enseña lo pendiente y acaba bien", calls == [] and r["pendientes"] == 4 and not r["permitido"] and "sin permiso" in out[0] and not os.path.exists(LED), out[:2])
 check("sin permiso: en orden de prioridad (la que ya tiene SGF no está)", "jp/50_kisei_0" in out[1] and "jp/50_kisei_1" not in "".join(out), out)
-try:
-    gb.descargar_sgf("jp/x"); ok = False
-except NotImplementedError:
-    ok = True
-check("el hueco: descargar_sgf aún no hace nada", ok and gb.GTE_SGF_PERMITIDO is False)
+# descargar_sgf contra un servidor local: URL /kifu/<país>/<id>, User-Agent identificable, 404 → (404, b"")
+import http.server, threading
+seen = []
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        seen.append((self.path, self.headers.get("User-Agent")))
+        if self.path == "/kifu/jp/82_honinbo_t_1":
+            self.send_response(200); self.send_header("Content-Type", "application/x-go-sgf"); self.end_headers(); self.wfile.write(b"(;GM[1]RE[B+R])")
+        else:
+            self.send_response(404); self.end_headers()
+    def log_message(self, *a):
+        pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+gb.BASE = f"http://127.0.0.1:{srv.server_port}"
+check("descargar_sgf: pide /kifu/<país>/<id> con nuestro User-Agent", gb.descargar_sgf("jp/82_honinbo_t_1") == (200, b"(;GM[1]RE[B+R])")
+      and seen[0][0] == "/kifu/jp/82_honinbo_t_1" and "TsumeVault-archive" in seen[0][1], seen)
+check("descargar_sgf: 404 → (404, vacío)", gb.descargar_sgf("jp/no_existe") == (404, b""))
+srv.shutdown()
+check("permiso de GtE puesto, tope 100 al día", gb.GTE_SGF_PERMITIDO is True and gb.DAILY_MAX == 100)
 
 resp = {"jp/50_kisei_0": (200, b"(;GM[1]FF[4])"), "jp/81_honinbo_t_0": (404, b""), "jp/81_honinbo_t_1": (200, b"<html>"), "jp/81_honinbo_t_2": (200, b"(;GM[1])")}
 def fetch(k):
