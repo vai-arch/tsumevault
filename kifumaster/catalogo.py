@@ -308,6 +308,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                 gte_map[a] = b
     estado = json.load(open(estado_p, encoding="utf-8")) if os.path.exists(estado_p) else {}
     ed_map = {}                                               # (país/torneo de GtE, edición de GtE) → edición del archivo
+    gte_cur = {}                                              # torneo del archivo → (edición en curso, fecha hasta la que GtE está al día)
     for torneo, st in sorted(estado.items()):
         slug = gte_map.get(torneo) or st.get("slug")
         if slug not in vis_slug:
@@ -388,6 +389,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                 continue
             ed_map[(torneo, str(ed))] = e["id"]
             if str(ed) == str(st.get("en_curso", "")):
+                gte_cur[slug] = (e, (info.get("modificada") or info.get("leida") or "")[:10])
                 cerrada = 1 if str(st.get("edicion_campeon", "")) == str(ed) else 0
                 con.execute("UPDATE ar_tournaments SET en_curso = ?, gte_en_curso = ?, gte_cerrada = ? WHERE slug = ?", (e["id"], e["id"], cerrada, slug))
             fase_sec = collections.defaultdict(collections.Counter)   # fase de GtE → (sección, fase) de sus partidas ya en el archivo
@@ -432,14 +434,38 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
     claimed_ar.clear(); claimed_kb.clear()                   # lo de «una con una» es solo para casar GtE
     stats["agenda"] = load_agenda(con, gte_dir, gte_map, ed_map, warn)
 
-    # ── 2) kifubara, en los seguidos sin GtE ──
+    # ── 2) kifubara, en los seguidos sin GtE; y en los que tienen GtE, lo posterior a la última actualización de GtE ──
+    # (GtE va por detrás: el Tengen 52 seguía en «2026-12-11» con la 5.ª partida jugada el 15 y ya en kifubara). Esas
+    # van a la edición en curso de GtE, a la sección con partidas de su mismo nivel (la del título, por ejemplo);
+    # cuando GtE se ponga al día, la suya casa con esta por fecha y jugadores y no se duplica.
     with_gte = set(gte_map.values())
     rules = read_kb_fases()
+
+    def sec_of_level(eid, nv):
+        row = con.execute("""SELECT section_id, phase FROM ar_games WHERE edition_id = ? AND nivel = ? AND section_id IS NOT NULL
+                             GROUP BY section_id, phase ORDER BY COUNT(*) DESC, MAX(date) DESC LIMIT 1""", (eid, nv)).fetchone()
+        return row
     for r in kb:
         m = kbt.get(r["torneo"])
-        if not m or not m[1] or m[0] in with_gte or m[0] not in vis_slug:
+        if not m or not m[1] or m[0] not in vis_slug:
             continue
         slug, d = m[0], r["fecha"][:10]
+        if m[0] in with_gte:
+            cur = gte_cur.get(slug)
+            if not cur or not cur[1] or d < cur[1]:
+                continue                                      # GtE ya está al día para esa fecha: manda GtE
+            if find_ar(slug, r["negras"], r["blancas"], d):
+                stats["kifubara_ya_en_archivo"] += 1
+                continue
+            e = cur[0]
+            phase, nv = kb_phase(rules, r.get("ronda", ""))
+            to = sec_of_level(e["id"], nv)
+            res = r.get("resultado", "")
+            w, l = (r["negras"], r["blancas"]) if res.upper().startswith("B") or not res else (r["blancas"], r["negras"])
+            if add_game(r["uuid"].replace("-", "").lower(), slug, e, "kifubara", to[1] if to and to[1] is not None else phase,
+                        nv, w, l, res, d, "kifubara", r["uuid"], None, r.get("ronda", ""), "kifubara", sid=to[0] if to else None):
+                stats["kifubara_tras_gte"] += 1
+            continue
         if find_ar(slug, r["negras"], r["blancas"], d):
             stats["kifubara_ya_en_archivo"] += 1
             continue
