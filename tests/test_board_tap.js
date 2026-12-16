@@ -55,7 +55,7 @@ function harness(state) {
     function clearPending() { log.push('clearPending'); S.pendingTap = null; }
     function exploreClick(x, y) { log.push('exploreClick ' + x + ',' + y); }
     function onBoardClickExecute(x, y) { log.push('execute ' + x + ',' + y); }
-    function nextProblem() { log.push('next'); }
+    function advanceProblem() { log.push('next'); }
     ` +
     // las variables del cierre de la página se leen y escriben sobre S
     ['explore', 'branchPending', 'waitingForNext', 'answered', 'choiceLock', 'tapConfirm', 'pendingTap', 'currentProblem', 'tapToAdvance', 'freeMode', 'playerC']

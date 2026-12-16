@@ -2142,6 +2142,7 @@
     // ⇢ js/board_core.js #7
     let pausedAt = 0, totalPaused = 0, isPaused = false;
     let activeRunId = null, runItems = [], runIdx = -1, runMode = false, problemStartTime = 0;
+    let loadSeq = 0, loadingSince = 0;                          // NR1: nº de la última carga de problema y cuándo empezó (0 = ninguna en vuelo)
     let tapToAdvance = false;                                   // F2 (§12.2): pausa en fallo durante runs
     let everWrong = false;                                      // T25: hubo al menos un fallo en ESTE problema. A diferencia de hadWrong (closure, lo resetea Restart), sobrevive a Restart/Back y solo muere al cargar otro problema.
     let freeMode = false;                                       // F7: Free Practice pura (distinto de runMode/Review)
@@ -3316,7 +3317,7 @@
     }
     function localTrivialIds(source, { set_id } = {}) {
       let sql = `
-        SELECT s.problem_id, a.result, a.time_ms
+        SELECT s.problem_id, a.result, a.time_ms, a.run_id, a.created_at
         FROM sm2_state s
         JOIN problems p ON p.source = s.source AND p.problem_id = s.problem_id
         JOIN chapters ch ON ch.id = p.chapter_id
@@ -3327,11 +3328,13 @@
           AND p.hidden = 0`;
       const params = [source, trivialHorizonStr()];
       if (set_id) { sql += ` AND p.set_id = ?`; params.push(set_id); }
-      const by = new Map();
+      const by = new Map(), today = localDateStr();
       for (const r of dbQuery(sql, params)) {
         let g = by.get(r.problem_id);
         if (!g) by.set(r.problem_id, g = { n: 0, bad: false, t: [] });
         g.n++;
+        // NR1: ya resuelto hoy en un Run o en Review: aunque siga venciendo dentro de la ventana, no se repite el mismo día
+        if (r.run_id != null && localDateStr(new Date(r.created_at)) === today) g.bad = true;
         if (r.result !== 'correct') g.bad = true;
         if (r.time_ms > 0) g.t.push(r.time_ms);
       }
@@ -7351,6 +7354,7 @@
       if (fs.pending.size === 0) {
         localFocusSessionComplete(fs.uuid);
         fs.completed = true;
+        fs.endKey = currentProblem ? focusKey({ source: currentProblem.source || currentSource, problem_id: currentProblem.problem_id }) : null;   // NR1
         fs.result = localFocusSessionStats(fs.uuid);
         scheduleSaveDB(); tryAutoSync(true).catch(() => { });
         const hint = document.getElementById('board-hint');
@@ -7382,12 +7386,47 @@
     }
 
     // ══ PROBLEM NAV ══
+    // NR1: avance pedido por el usuario (toque, Next, teclado) o por el temporizador del acierto.
+    // Mientras el siguiente problema se está cargando, waitingForNext sigue a true y el tablero
+    // viejo sigue escuchando: un segundo toque avanzaba otra vez y se saltaba un problema sin
+    // mostrarlo. Si la carga se atasca (red caída), a los LOAD_LOCK_MS se puede volver a avanzar.
+    const LOAD_LOCK_MS = 5000;
+    function advanceProblem() {
+      if (loadingSince && Date.now() - loadingSince < LOAD_LOCK_MS) return;
+      nextProblem();
+    }
+    // NR1: botones Next y Alt+N. Con una variante pendiente, Next la muestra en vez de cambiar de
+    // problema (T30); en Explorar se puede salir al siguiente.
+    function userNext() {
+      if (runMode) return;
+      const exploring = window._studyExploring && window._studyExploring();
+      if (!exploring && window._studyBranchGo && window._studyBranchGo()) return;
+      advanceProblem();
+    }
+    // NR1: avance automático tras un acierto; solo si sigue en pantalla el mismo problema.
+    function autoAdvance() {
+      const p = currentProblem;
+      setTimeout(() => { if (waitingForNext && currentProblem === p) advanceProblem(); }, NEXT_DELAY_MS);
+    }
     function nextProblem() {
       document.querySelector('#board-wrap').classList.remove('board-ok', 'board-bad', 'board-choice');
       tapToAdvance = false; // F2
+      const fsNext = focusSessionActive();
+      if (fsNext && !fsNext.completed) {
+        // NR1: en una sesión de Focus, Next va siempre al siguiente PENDIENTE (dando la vuelta): los ya
+        // hechos no se repiten. Antes volvía al primer pendiente y desde ahí repasaba todos los hechos.
+        const n = allProblems.length;
+        for (let k = 1; k <= n; k++) {
+          const i = (runIdx + k) % n;
+          if (fsNext.pending.has(focusKey(allProblems[i]))) { runIdx = i; loadAndRender(allProblems[i]); return; }
+        }
+      }
+      // NR1: sesión recién completada: Next desde el último problema hecho la termina, esté donde esté en la lista
+      if (fsNext && fsNext.completed && allProblems[runIdx] && focusKey(allProblems[runIdx]) === fsNext.endKey) runIdx = allProblems.length - 1;
       runIdx++;
       let probMeta;
       if (runMode) {
+        while (runIdx < runItems.length && runItems[runIdx].result) runIdx++;   // NR1: al reanudar, los ya contestados no se repiten
         if (runIdx >= runItems.length) {
           // F3: antes de terminar el run se sirve la cola de repesca
           if (retryQueue.length) { retryPhase = true; probMeta = retryQueue.shift(); }
@@ -7396,12 +7435,6 @@
       }
       else {
         if (runIdx >= allProblems.length) {
-          // FC6: en una sesión de Focus los saltados con Next siguen pendientes: se vuelve al primero
-          const fsNext = focusSessionActive();
-          if (fsNext && !fsNext.completed) {
-            const pi = allProblems.findIndex(pr => fsNext.pending.has(focusKey(pr)));
-            if (pi !== -1) { runIdx = pi; loadAndRender(allProblems[runIdx]); return; }
-          }
           // T4/3.8: al terminar una sesion de review, soltar el run activo. Sin
           // esto, activeRunId seguia apuntando al run de review (solo endRun lo
           // limpiaba, y la review no pasa por endRun) y flujos posteriores podian
@@ -7488,7 +7521,7 @@
       }
     }
     document.getElementById('free-prev-btn').addEventListener('click', prevProblem);
-    document.getElementById('free-next-btn').addEventListener('click', () => { if (freeMode) nextProblem(); });
+    document.getElementById('free-next-btn').addEventListener('click', () => { if (freeMode) userNext(); });
     // T13: borrado logico desde Free. Marca hidden=2 (oculto PENDIENTE de
     // confirmar; doSync lo empuja y el servidor responde la verdad, ver el
     // bloque T13 de doSync). Historial (attempts/sm2_state/run_items)
@@ -7507,7 +7540,8 @@
         allProblems.splice(idx, 1);
         if (runIdx > idx) runIdx--;
       }
-      { const fs = focusSessionActive(); if (fs && !fs.completed) { fs.pending.delete(`${hsrc}\u0001${pid}`); fs.total = allProblems.length; focusCheckComplete(); } } // FC6
+      const fsHide = focusSessionActive(), fsOpen = !!fsHide && !fsHide.completed;
+      if (fsOpen) { fsHide.pending.delete(`${hsrc}\u0001${pid}`); fsHide.total = allProblems.length; focusCheckComplete(); } // FC6
       document.getElementById('fp-count').textContent = `${allProblems.length} problems`;
       document.getElementById('st-total').textContent = allProblems.length;
       document.getElementById('cfg-pill-total').textContent = `/ ${allProblems.length}`;
@@ -7516,26 +7550,30 @@
       if (!allProblems.length) { document.getElementById('board-hint').textContent = 'No problems left'; return; }
       if (runIdx >= allProblems.length) runIdx = allProblems.length - 1;
       if (runIdx < 0) runIdx = 0;
+      if (fsOpen && !fsHide.completed) { runIdx--; nextProblem(); return; }   // NR1: al siguiente pendiente, no a uno ya hecho
+      if (fsOpen) fsHide.endKey = focusKey(allProblems[runIdx]);   // NR1: ocultar el último pendiente la completa; Next desde aquí termina
       loadAndRender(allProblems[runIdx]);   // tras el splice, el siguiente ocupa el hueco del oculto
     }
     async function loadAndRender(probMeta) {
+      const seq = ++loadSeq; loadingSince = Date.now();   // NR1: si mientras tanto se pide otro problema, esta carga se descarta
       isPaused = false; pausedAt = 0; totalPaused = 0;
       document.getElementById('pause-overlay').style.display = 'none';
       document.getElementById('board-wrap').style.visibility = 'visible';
       document.getElementById('btn-pause').textContent = '⏸';
       try {
         const prob = localGetProblem(probMeta.source || currentSource, probMeta.problem_id);
-        if (!prob || !prob.sgf_path) { if (focusDropUnloadable(probMeta, 'sin sgf_path')) return; nextProblem(); return; } // FC11
+        if (!prob || !prob.sgf_path) { loadingSince = 0; if (focusDropUnloadable(probMeta, 'sin sgf_path')) return; nextProblem(); return; } // FC11
         const sgfPath = sgfUrl(prob.sgf_path); // FC12
         const res = await fetch(sgfPath); if (!res.ok) throw new Error('SGF not found');
         const sgf = await res.text();
+        if (seq !== loadSeq) return;   // NR1
         const tree = parseSgfTree(sgf); if (!tree) { console.log('parse failed'); throw new Error('Parse failed'); }
         const size = parseInt((sgf.match(/SZ\[(\d+)\]/) || [, '19'])[1]);
         const _isReveal = !!(tree.markup && tree.markup.some(m => m.type === 'LB' && m.text === '?'));
         currentProblem = { ...prob, tree, size, _isReveal, _isRetry: !!probMeta._isRetry }; problemStartTime = Date.now();
-        renderProblem(currentProblem);
+        renderProblem(currentProblem); loadingSince = 0;
         if (currentProblem._isRetry) { const h = document.getElementById('board-hint'); if (h) h.textContent += ' · ↻ second chance'; }
-      } catch (e) { console.warn('Skip problem', probMeta.problem_id, e.message); if (focusDropUnloadable(probMeta, e.message)) return; nextProblem(); } // FC11
+      } catch (e) { if (seq !== loadSeq) return; loadingSince = 0; console.warn('Skip problem', probMeta.problem_id, e.message); if (focusDropUnloadable(probMeta, e.message)) return; nextProblem(); } // FC11
     }
     function clearSidebar() {
       ['pi-id', 'pi-col', 'pi-chap', 'pi-diff', 'pi-color', 'ps-seen', 'ps-ok', 'ps-no', 'ps-pct', 'ps-ms', 'ps-streak', 'ps-nextin'].forEach(id => document.getElementById(id).textContent = '—');
@@ -8103,7 +8141,7 @@
           return;
         }
         if (branchPending) { const f = branchPending; branchPending = null; f(); return; } // T30: tocar el tablero dispara la variante pendiente (answered=true, asi que sin esto se ignoraria)
-        if (waitingForNext) { if (currentProblem && (currentProblem._isReveal || tapToAdvance || freeMode)) { tapToAdvance = false; nextProblem(); } return; } // F11: en Free, tocar el tablero tras resolver == Next
+        if (waitingForNext) { if (currentProblem && (currentProblem._isReveal || tapToAdvance || freeMode)) { tapToAdvance = false; advanceProblem(); } return; } // F11: en Free, tocar el tablero tras resolver == Next
         if (answered) return;
         if (choiceLock) return; // AV-09: mientras dura el destello del aviso los clics no hacen nada
         if (!onBoard(x, y)) return; // TVREQ-40: toque en el margen: ni error ni sonido; tras el avance, que sigue valiendo desde el margen
@@ -8166,7 +8204,7 @@
         retryQueue.push({ problem_id: currentProblem.problem_id, _isRetry: true });
       }
       if (runMode && !currentProblem._isReveal) {
-        if (isRight) { setTimeout(() => { if (waitingForNext) nextProblem(); }, NEXT_DELAY_MS); }
+        if (isRight) autoAdvance();
         else {
           // F2 (§12.2): en runs, el fallo YA NO auto-avanza al segundo: el
           // comentario de refutacion queda visible hasta que el usuario toca el
@@ -8190,7 +8228,7 @@
           tapToAdvance = true;
           const hint = document.getElementById('board-hint');
           if (hint) hint.textContent = 'Solved — tap board or Next →';
-        } else { setTimeout(() => { if (waitingForNext) nextProblem(); }, NEXT_DELAY_MS); }
+        } else autoAdvance();
       }
     }
     function togglePause() {
@@ -8215,7 +8253,7 @@
       document.getElementById('st-seen').textContent = seen;
       document.getElementById('st-pct').textContent = seen > 0 ? Math.round(ok / seen * 100) + '%' : '—';
     }
-    document.getElementById('btn-next').addEventListener('click', () => { if (runMode) return; if (window._studyBranchGo && window._studyBranchGo()) return; /* T30 */ nextProblem(); });
+    document.getElementById('btn-next').addEventListener('click', userNext);
     document.getElementById('btn-restart').addEventListener('click', () => { if (window._studyRestart) window._studyRestart(); });
     document.getElementById('btn-back').addEventListener('click', () => { if (window._studyBack) window._studyBack(); });
     document.getElementById('btn-hint').addEventListener('click', () => { if (window._studyHint) window._studyHint(); });
@@ -8232,8 +8270,8 @@
         return;
       }
       if (e.code !== 'Escape' && aiActive) return; // IA3: ni en la partida contra la IA
-      if ((e.code === 'Enter' || e.code === 'Space') && waitingForNext && !runMode) { e.preventDefault(); nextProblem(); }
-      if (e.altKey && e.code === 'KeyN' && !runMode) { e.preventDefault(); nextProblem(); }
+      if ((e.code === 'Enter' || e.code === 'Space') && waitingForNext && !runMode) { e.preventDefault(); if (!e.repeat) advanceProblem(); }
+      if (e.altKey && e.code === 'KeyN' && !runMode) { e.preventDefault(); if (!e.repeat) userNext(); }
       if (e.code === 'KeyP') { e.preventDefault(); togglePause(); }
       if (e.code === 'Escape') { closeConfig(); closeStats(); closeBulkTag(); /* T35 */ closeRuns(); /* FC3 */ closeFocusPop(); /* FC4 */ closeAiStats(); /* IA4 */ }
     });
