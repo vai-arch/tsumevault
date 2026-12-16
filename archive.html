@@ -110,6 +110,8 @@
     #f-view .facts { font-size: 10px; letter-spacing: .06em; color: var(--dim); margin-top: 8px; }
     #f-view .facts.champ { color: var(--gold); font-size: 11px; margin-top: 4px; }
     #f-view .back { margin-bottom: 12px; }
+    #f-view .g-row { font-size: 11px; padding: 3px 0; }   /* New: como la lista y «Last 14 days» (sin esto heredaba 16px) */
+    #f-view .g-row.two .x { padding-left: 86px; }
     .fv-h { display: flex; align-items: center; gap: 10px; }
     .fv-h h2 { flex: 1; min-width: 0; }
     .fv-h .ctrl-btn { padding: 2px 10px; }
@@ -151,6 +153,7 @@
       #f-view { padding: 10px 10px 24px; }
       .fv-g .d { flex-basis: 70px; }
       .fv-g { font-size: 10px; }
+      #f-view .g-row { font-size: 10px; }
     }
 
     /* lista */
