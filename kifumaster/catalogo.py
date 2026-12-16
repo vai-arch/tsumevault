@@ -457,6 +457,9 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
             if find_ar(slug, r["negras"], r["blancas"], d):
                 stats["kifubara_ya_en_archivo"] += 1
                 continue
+            if not ids(r["negras"]) or not ids(r["blancas"]):
+                stats["kifubara_tras_gte_nombre_desconocido"] += 1   # cuando GtE la liste no casaría con esta: se duplicaría
+                continue
             e = cur[0]
             phase, nv = kb_phase(rules, r.get("ronda", ""))
             to = sec_of_level(e["id"], nv)

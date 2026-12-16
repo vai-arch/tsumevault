@@ -67,7 +67,9 @@ rows = [("uuid", "negras", "blancas", "fecha", "torneo", "ronda", "resultado", "
         # Honinbo (con GtE, al día hasta el 2026-06-01): la 2.ª del título, jugada después, solo está en kifubara
         ("aaaaaaaa-bbbb-cccc-dddd-000000000006", "Ichiriki Ryo", "Otake Yu", "2026-06-10", "Honinbo", "Title Match Game 2", "W+R", ""),
         # …y una de antes de esa fecha que GtE no lista: manda GtE, no entra
-        ("aaaaaaaa-bbbb-cccc-dddd-000000000007", "Kono Rin", "Otake Yu", "2026-04-20", "Honinbo", "Round 2", "B+R", "")]
+        ("aaaaaaaa-bbbb-cccc-dddd-000000000007", "Kono Rin", "Otake Yu", "2026-04-20", "Honinbo", "Round 2", "B+R", ""),
+        # …y una posterior con un jugador que no conocemos: no entra (cuando GtE la liste no casaría y se duplicaría)
+        ("aaaaaaaa-bbbb-cccc-dddd-000000000008", "Kono Rin", "竹田和正", "2026-06-12", "Honinbo", "Round 3", "B+R", "")]
 open(os.path.join(DATA, "kifubara", "games.tsv"), "w", encoding="utf-8").write("".join("\t".join(r) + "\n" for r in rows))
 # el SGF de la partida de kifubara ya está en su sitio
 os.makedirs(os.path.join(LISTS, "honinbo", "81"))
@@ -124,6 +126,7 @@ check("con GtE: la de kifubara posterior a la última actualización de GtE entr
 check("…en la sección de su nivel (la del título), con nivel titulo y su ronda", games[k6][0] == "Title match" and games[k6][2] == "titulo"
       and q("SELECT ronda FROM ar_games WHERE id=?", k6) == [("Title Match Game 2",)] and nm(games[k6][8]) == "Otake Yu", games[k6])
 check("…la anterior a esa fecha no entra (manda GtE)", k7 not in games and st["kifubara_tras_gte"] == 1, dict(st))
+check("…ni la de un jugador desconocido", UU[:-1].replace("-", "") + "8" not in games and st["kifubara_tras_gte_nombre_desconocido"] == 1, dict(st))
 check("recuentos de la edición actualizados", q("SELECT game_count FROM ar_editions WHERE id=?", e81) == [(7,)], q("SELECT game_count FROM ar_editions"))
 check("seguidos marcados (los de «; seguido»)", q("SELECT slug FROM ar_tournaments WHERE seguido = 1 ORDER BY slug") == [("honinbo",), ("wl",)])
 check("edición en curso: la de GtE (sin terminar: el campeón es de la 80); sin GtE, la más reciente",
