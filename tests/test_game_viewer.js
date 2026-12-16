@@ -168,6 +168,26 @@ const stones = () => run('wgoBoard.objs').filter(o => o.c === 1 || o.c === -1).m
     check('Adivinar se recuerda', run("localStorage.getItem('gmGuessMode')") === '1');
     check('Adivinar: la navegación por mitades queda apagada', run('gmBoardNavOn()') === false);
     run('gmSetGuessMode(false)');
+    // VT2: pantalla encendida con la partida a la vista
+    run(`var __wl = { asked: 0, released: 0 }; navigator.wakeLock = { request: async () => { __wl.asked++; const ls = []; return { addEventListener: (e, f) => ls.push(f), release: async () => { __wl.released++; ls.forEach(f => f()); } }; } };`);
+    run(`document.getElementById('board-wrap').style.display = ''`);
+    await run('gmWakeSync()');
+    check('pantalla encendida: con una partida a la vista se pide', run('__wl.asked') === 1 && run('!!gmWake'));
+    await run('gmWakeSync()');
+    check('…y no se vuelve a pedir mientras se tiene', run('__wl.asked') === 1);
+    run(`document.getElementById('board-wrap').style.display = 'none'`);
+    await run('gmWakeSync()');
+    check('al dejar de ver la partida se suelta', run('__wl.released') === 1 && run('gmWake') === null);
+    run(`document.getElementById('board-wrap').style.display = ''`);
+    run(`document.visibilityState = 'hidden'`);
+    await run('gmWakeSync()');
+    check('con la pestaña oculta no se pide', run('__wl.asked') === 1);
+    run(`document.visibilityState = 'visible'`);
+    await run('gmWakeSync()');
+    check('al volver a la pestaña se vuelve a pedir', run('__wl.asked') === 2);
+    run('delete navigator.wakeLock; gmWake = null');
+    await run('gmWakeSync()');
+    check('sin Wake Lock en el navegador no falla', true);
   }
   console.log(`\n${N - FAILS}/${N} PASS`);
   process.exit(FAILS ? 1 : 0);

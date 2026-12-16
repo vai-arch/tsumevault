@@ -41,6 +41,7 @@ async function gmOpenGame(gameRow) {
     switchToBoard();
     document.getElementById('board-hint').textContent = gameRow.name.replace(/\.sgf$/i, '');
     document.getElementById('board-hint').className = '';
+    gmWakeSync();
   } catch (e) { console.warn('gmOpenGame', e); alert('Error loading game: ' + e.message); }
 }
 
@@ -307,6 +308,35 @@ function gmToggleTimer() {
   if (gmTimerRunning) gmStopTimer(); else gmStartTimer();
 }
 
+// ── pantalla encendida (VT2): mientras haya una partida abierta y a la vista, el móvil no apaga la pantalla
+// (Screen Wake Lock). El navegador lo suelta al cambiar de pestaña o bloquear; se vuelve a pedir al volver.
+let gmWake = null, gmWakeAsking = false;
+
+function gmWantWake() {
+  const wrap = document.getElementById('board-wrap');
+  return !!(gmActive && gmCurrentNode && wrap && wrap.style.display !== 'none'
+    && (typeof document.visibilityState !== 'string' || document.visibilityState === 'visible'));
+}
+
+async function gmWakeSync() {
+  const wl = typeof navigator !== 'undefined' && navigator.wakeLock;
+  if (!wl) return;
+  const want = gmWantWake();
+  if (want && !gmWake && !gmWakeAsking) {
+    gmWakeAsking = true;
+    try {
+      const w = await wl.request('screen');
+      gmWake = w;
+      w.addEventListener('release', () => { if (gmWake === w) gmWake = null; });
+      if (!gmWantWake()) { gmWake = null; await w.release(); }   // se cerró la partida mientras se pedía
+    } catch (e) { /* sin permiso o pestaña oculta: se reintenta en la próxima comprobación */ }
+    gmWakeAsking = false;
+  } else if (!want && gmWake) {
+    const w = gmWake; gmWake = null;
+    try { await w.release(); } catch (e) { /* ya suelto */ }
+  }
+}
+
 function gmUpdateControls() {
   const hasPrev = gmNodeStack.length > 0;
   const hasNext = (gmCurrentNode.children || []).length > 0;
@@ -342,6 +372,8 @@ function gmInitControls() {
   document.getElementById('gm-btn-play').addEventListener('click', gmToggleTimer);
   const gb = document.getElementById('gm-btn-guess');
   if (gb) gb.addEventListener('click', () => gmSetGuessMode(!gmGuessMode));
+  document.addEventListener('visibilitychange', gmWakeSync);
+  setInterval(gmWakeSync, 5000);                 // abrir/cerrar partida o cambiar de vista: se nota en unos segundos
   gmSetGuessMode(gmGuessMode);
   gmInitBoardNav();
   anInitControls(); // AN2
