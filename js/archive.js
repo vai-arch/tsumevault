@@ -670,7 +670,7 @@ function arRenderFollow(offline) {
   const body = arEl('div', 'fw-body');
   box.appendChild(body);
   if (offline) body.appendChild(arEl('div', 'msg', 'Offline: saved copy'));
-  if (!arFollow.ready) { body.appendChild(arEl('div', 'msg', 'The catalogue on the server is old: run kifu_build and _subir_archivo')); return; }
+  if (!arFollow.ready) { body.appendChild(arEl('div', 'msg', 'The catalogue has not been rebuilt with this version yet: it updates in the next daily pass')); return; }
   for (const [, label, list] of arGroupByCountry(arFollow.tournaments)) {
     body.appendChild(arEl('div', 'tr-country', label));
     for (const r of list) {
@@ -740,7 +740,7 @@ async function arOpenView(fv, jump) {
     if (seq !== arViewSeq) return;
     box.innerHTML = '';
     arViewTop(box);
-    if (data.ready === false) { box.appendChild(arEl('div', 'msg', 'The catalogue on the server is old: run kifu_build and _subir_archivo')); return; }
+    if (data.ready === false) { box.appendChild(arEl('div', 'msg', 'The catalogue has not been rebuilt with this version yet: it updates in the next daily pass')); return; }
     if (data.error) { box.appendChild(arEl('div', 'msg', 'Not found')); return; }
     if (fv.k === 'edition') arRenderEdition(box, data); else if (fv.k === 'agenda') arRenderAgenda(box, data);
     else if (fv.k === 'new') arRenderNew(box, data); else arRenderChampions(box, data);
@@ -923,7 +923,7 @@ function arRenderNew(box, d) {
     box.appendChild(arEl('div', 'fv-rh', `${arShortDate(grp.day)} · ${grp.games.length}`));
     for (const g of grp.games) {
       const p = arRowParts(g, { global: true, phaseChosen: true, hide: !arState.res });
-      const row = arEl('div', 'g-row ' + (g.has_sgf ? 'has' : 'no'));
+      const row = arEl('div', 'g-row two ' + (g.has_sgf ? 'has' : 'no'));
       row.appendChild(arEl('span', 'd', p.date));
       row.appendChild(arPlayersEl('p', arBW(p), p.win));
       row.appendChild(arEl('span', 'r', p.result));

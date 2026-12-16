@@ -624,6 +624,11 @@ def main():
     cat = catalogo.ampliar(con, DATA, LISTS, warn)
     catalogo.apply_corrections(con, corr, set(games), warn)        # las de correcciones.txt que tocan al catálogo v2 o al nivel
     catalogo.results_from_sgf(con, LISTS, DATA, cat)             # resultados que faltan, del propio SGF
+    # sgf_since también para las partidas que ha añadido el catálogo (GtE, kifubara): se insertan allí, sin él
+    for (gid,) in con.execute("SELECT id FROM ar_games WHERE has_sgf = 1 AND sgf_since IS NULL").fetchall():
+        v = sgf_since(gid, True)
+        if v:
+            con.execute("UPDATE ar_games SET sgf_since = ? WHERE id = ?", (v, gid))
     extra_ids = {r[0] for r in con.execute("SELECT id FROM ar_games WHERE fuente IN ('gte', 'kifubara')")} if cat else set()
     n_sgf += cat.get("nuevas_con_sgf", 0)
     for gid in found:
