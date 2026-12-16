@@ -160,6 +160,25 @@ check("prioridad: seguidos importantes (más reciente primero), seguidos prelimi
       sorted("abcde", key=lambda x: pr[x]) == ["d", "c", "e", "b", "a"], sorted("abcde", key=lambda x: pr[x]))
 check("sin archive.db, sin prioridades", kb.priorities(os.path.join(TMP, "no.db"), tp) == {})
 
+# ── partidas de GoGoD en kifubara (antes de 1965: 1 al día) ──
+kb.DATA = TMP
+gc = sqlite3.connect(os.path.join(TMP, "archive.db"))
+gc.executescript("CREATE TABLE ar_editions (id INTEGER, tournament_slug TEXT); CREATE TABLE ar_games (id TEXT, edition_id INTEGER, date TEXT, nivel TEXT);")
+gc.executemany("INSERT INTO ar_games VALUES (?,1,?,'principal')", [(gid(21), "1962-01-01"), (gid(22), "1965-01-01"), (gid(23), "1990-05-05")])
+gc.commit(); gc.close()
+check("años desde el catálogo", kb.game_years() == {gid(21): 1962, gid(22): 1965, gid(23): 1990}, kb.game_years())
+reset(); write_lists({"old-meijin/1st": [21], "x/y": [22, 23]})
+f = Fake(); n, out, _ = go(f)
+check("antes de 1965 no se pide (es de GoGoD) y lo dice", n == 2 and not any(uid(21) in u for u in f.calls) and "antes de 1965" in out, out)
+LIMIT = b"<html><h1>Daily download limit reached</h1>Historical games (before 1965) from the GoGoD collection are limited...</html>"
+reset(); write_lists({"x/y": [22, 23]})
+f = Fake({22: (200, LIMIT)}); n, out, _ = go(f)
+check("la página de límite de GoGoD no para la pasada ni se toma por sesión caducada", n == 1 and "Parado" not in out
+      and [r[3] for r in ledger()] == ["límite gogod", "ok"], (out, ledger()))
+reset(); write_lists({"x/y": [23]})
+f = Fake({23: (200, b"<html>login</html>")}); n, out, _ = go(f)
+check("otra página que no es SGF sí para (sesión caducada)", n == 0 and "Parado" in out, out)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{N - F}/{N} PASS" if not F else f"\n{F} FAIL de {N}")
 sys.exit(1 if F else 0)

@@ -17,6 +17,9 @@ Cuidados:
   - Se para en seco ante un 429, 403 o error del servidor, ante algo que no sea un SGF (sesión caducada) o tras
     3 fallos seguidos.
   - Nunca sobrescribe un SGF que ya esté en la carpeta, y lo que ya se bajó o falló no se vuelve a pedir.
+  - No pide partidas de antes de 1965: en kifubara vienen de GoGoD y, a petición de sus autores, solo se puede bajar
+    una al día (responde con una página de «Daily download limit reached»). Victor tiene GoGoD: salen de ahí
+    (kifu_gogod.py). Si aun así llega esa página, se apunta «límite gogod» y se sigue con la siguiente.
 """
 import argparse, sqlite3, datetime, os, random, re, sys, time
 
@@ -30,8 +33,10 @@ DAILY_MAX = 100                                   # lo pactado con kifubara: no 
 DELAY = (15.0, 30.0)
 MAX_FAILS_IN_ROW = 3
 LINE = re.compile(r"^([0-9a-f]{32})\s+(\S+/games/([0-9a-f-]{36}))\b(.*)$", re.I)
-PERMANENT = {"http 400", "http 404", "http 410"}         # la partida no está: no volver a pedirla (salvo --reintentar)
+PERMANENT = {"http 400", "http 404", "http 410", "límite gogod"}   # no está, o es de GoGoD: no volver a pedirla (salvo --reintentar)
 SGF = re.compile(rb"^\s*\(\s*;")
+GOGOD_YEAR = 1965                                  # antes de este año, kifubara solo deja 1 al día (partidas de GoGoD)
+GOGOD_LIMIT = re.compile(rb"Daily download limit|GoGoD collection", re.I)
 
 
 def first_line(e):
@@ -105,6 +110,19 @@ def append_ledger(row, path=LEDGER):
         f.write("\t".join(row) + "\n")
 
 
+def game_years(db=None):
+    """id → año de la partida según archive.db ({} sin catálogo)."""
+    db = db or os.path.join(DATA, "archive.db")
+    if not os.path.exists(db):
+        return {}
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return {gid.lower(): int(d[:4]) for gid, d in con.execute("SELECT id, date FROM ar_games")
+                if d and d[:4].isdigit()}
+    finally:
+        con.close()
+
+
 def _playgo_covered():
     try:
         import playgo_bajar
@@ -127,6 +145,12 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
             and (retry or p[1] not in failed) and p[1] not in playgo]
     if playgo:
         log(f"(PlayGo se encarga de {len(playgo)} partidas; esas no se piden a kifubara)")
+    years = game_years()
+    old = [p for p in todo if years.get(p[1], 9999) < GOGOD_YEAR]
+    if old:
+        todo = [p for p in todo if years.get(p[1], 9999) >= GOGOD_YEAR]
+        log(f"({len(old)} son de antes de {GOGOD_YEAR}: en kifubara son de GoGoD y solo deja 1 al día; no se piden, "
+            f"salen de tu GoGoD)")
     rank = priorities()
     todo.sort(key=lambda p: rank.get(p[1], (9, "")))            # sort estable: sin catálogo, el orden de carpetas
     budget = max(0, min(max_now, DAILY_MAX - used))
@@ -157,6 +181,9 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
                 append_ledger([stamp, gid, uuid, f"http {status}"], ledger)
                 fails += 1
                 log(f"  {gid}: HTTP {status}, se salta")
+            elif not SGF.match(body or b"") and GOGOD_LIMIT.search(body or b""):
+                append_ledger([stamp, gid, uuid, "límite gogod"], ledger)   # partida de GoGoD: 1 al día; no es la sesión
+                log(f"  {gid}: es de GoGoD (kifubara solo deja 1 al día), se salta")
             elif not SGF.match(body or b""):
                 append_ledger([stamp, gid, uuid, "no es SGF"], ledger)
                 raise Stop("la respuesta no es un SGF: ¿ha caducado la sesión? Entra en kifubara en el Chrome y vuelve a lanzarlo")
