@@ -108,6 +108,23 @@ check('nombre corto', R(`arShortName('Shibano Toramaru', 10)`) === 'Shibano T…
 
 // ── agenda ──
 check('fecha corta', R(`arShortDate('2027-01-13')`) === 'Jan 13' && R(`arShortDate('')`) === '');
+const J = JSON.stringify;
+const nr = R(`arNowRows([
+  { name: 'Meijin', team: false, current: { id: 3, label: '53rd', open: true, sgf: 1, games: 9, last: '2026-12-10', phase: { text: 'Preliminary', rank: 4 } },
+    also: { id: 2, label: '52nd', sgf: 4, games: 4, score: '2–1', leader: { name: 'Shibano' }, phase: { text: 'Title match', rank: 0 } },
+    next: { date: '2026-12-20', name: 'Meijin title match 4', edition_id: 2 } },
+  { name: 'LG Cup', team: false, current: { id: 7, label: '31st', open: true, sgf: 2, games: 3, last: '2026-11-20', phase: { text: 'Semifinals', rank: 1 } } },
+  { name: 'KBL', team: true, current: { id: 9, label: '2026', open: true, sgf: 50, games: 60, last: '2026-12-14', phase: { text: 'League', rank: 2 }, score: '' },
+    next: { date: '2026-12-17', name: 'Baduk League round 12' } },
+  { name: 'Kisei', team: false, current: { id: 11, label: '50th', open: false, sgf: 9, games: 9, last: '2026-03-01' } }
+], false)`);
+check('Now: solo lo que está en juego, título primero, luego semis, liga, previa', nr.map(x => x.name + ' ' + x.edition).join(' | ') === 'Meijin 52nd | LG Cup 31st | KBL 2026 | Meijin 53rd', J(nr));
+check('Now: el título con marcador y líder, y su próxima partida', nr[0].state === 'Title match · 2–1 Shibano' && nr[0].next === 'Dec 20 · Meijin title match 4', J(nr[0]));
+check('Now: la próxima de otra edición no se le pone a la previa', nr[3].next === '' && nr[2].next === 'Dec 17 · Baduk League round 12', J(nr));
+check('Now: liga por equipos sin marcador', nr[2].state === 'League', nr[2].state);
+const nh = R(`arNowRows([{ name: 'Meijin', team: false, current: null, also: { id: 2, label: '52nd', sgf: 4, games: 4, score: '2–1', leader: { name: 'Shibano' }, phase: { text: 'Title match', rank: 0 } } }], true)`);
+check('Now: con resultados ocultos, sin marcador ni líder', nh[0].state === 'Title match', nh[0].state);
+check('Now: vista guardable', R(`JSON.stringify(arSanitizeView({ k: 'now' }))`) === '{"k":"now"}');
 const ad = R(`arAgendaDays([{date:'2026-12-14',name:'a'},{date:'2026-12-15',name:'b'},{date:'2026-12-15',name:'c'},{date:'2027-01-13',name:'d'}], '2026-12-15')`);
 check('agenda: por días, pasado/hoy/futuro', eq(ad.map(x => [x.date, x.when, x.events.length]), [['2026-12-14', 'past', 1], ['2026-12-15', 'today', 2], ['2027-01-13', 'future', 1]]));
 check('panel: próxima partida', R(`arFollowRow({ name: 'Kisei', current: null, next: { date: '2027-01-13', until: '2027-01-14', name: 'Kisei title match 1' } }).next`) === '▸ Jan 13–Jan 14 · Kisei title match 1'

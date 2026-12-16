@@ -45,6 +45,7 @@ function arSanitizeView(v) {
   if (v.k === 'champions' && typeof v.t === 'string' && v.t) return { k: 'champions', t: v.t };
   if (v.k === 'audit') return { k: 'audit' };
   if (v.k === 'agenda') return { k: 'agenda' };
+  if (v.k === 'now') return { k: 'now' };
   return null;
 }
 
@@ -201,6 +202,33 @@ function arFollowRow(r, hide) {
   return { title: r.name, sub: bits.join(' · '), champ, live: !!(c && c.open || r.also), last: c && c.last || '',
            next: r.next ? `▸ ${arShortDate(r.next.date)}${r.next.until ? '–' + arShortDate(r.next.until) : ''} · ${r.next.name}` : '' };
 }
+
+// resumen «Now»: los torneos seguidos que están en juego, una línea cada uno, lo más importante arriba
+// (título/final, semis, fase principal, previa final, previa) y dentro, la próxima partida antes.
+// hide = sin marcador ni líder
+function arNowRows(tournaments, hide) {
+  const out = [];
+  for (const r of tournaments || []) {
+    const c = r.current;
+    const items = [];
+    if (r.also) items.push({ ed: r.also, title: true });              // título de la edición anterior aún en juego
+    if (c && c.open) items.push({ ed: c, title: false });
+    for (const { ed, title } of items) {
+      const ph = ed.phase || { text: title ? 'Title match' : 'In progress', rank: title ? 0 : 2 };
+      let state = ph.text;
+      if (!hide && !r.team && (ed.score || (ed.leader && ph.rank <= 1))) state += ` · ${ed.score || ''}${ed.leader ? ' ' + ed.leader.name : ''}`.replace(/ {2,}/g, ' ');
+      const nx = r.next && (!r.next.edition_id || r.next.edition_id === ed.id || (!title && !r.also)) ? r.next : null;
+      out.push({ name: r.name, country: r.country, edition: ed.label, id: ed.id, rank: title ? 0 : ph.rank, state,
+                 sgf: `${ed.sgf}/${ed.games} SGF`,
+                 next: nx ? `${arShortDate(nx.date)}${nx.until ? '–' + arShortDate(nx.until) : ''} · ${nx.name}` : '',
+                 nextDate: nx ? nx.date : '9999', last: ed.last || '' });
+    }
+  }
+  out.sort((a, b) => a.rank - b.rank || a.nextDate.localeCompare(b.nextDate) || b.last.localeCompare(a.last) || a.name.localeCompare(b.name));
+  return out;
+}
+
+const AR_NOW_GROUPS = ['Title matches & finals', 'Semifinals & quarterfinals', 'Main stage & leagues', 'Final preliminaries', 'Preliminaries'];
 
 // «2027-01-13» → «Jan 13» (la página está en inglés)
 const AR_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -615,6 +643,9 @@ function arRenderFollow(offline) {
   const audit = arEl('button', 'hdr-btn', 'Audit');
   audit.title = 'Consistency checks: champions, results, duplicates, missing SGF';
   audit.onclick = () => arOpenView({ k: 'audit' }, true);
+  const now = arEl('button', 'hdr-btn', 'Now');
+  now.title = 'Summary: followed tournaments in progress and their current stage';
+  now.onclick = () => arOpenView({ k: 'now' }, true);
   const agenda = arEl('button', 'hdr-btn', 'Agenda');
   agenda.title = 'Upcoming games of the followed tournaments (Go to Everyone calendar)';
   agenda.onclick = () => arOpenView({ k: 'agenda' }, true);
@@ -622,7 +653,7 @@ function arRenderFollow(offline) {
   again.title = 'Reload';
   again.onclick = () => { arFollow = null; arLoadFollow(); };
   head.appendChild(arEl('span', 'grow'));
-  head.appendChild(agenda); head.appendChild(audit); head.appendChild(again);
+  head.appendChild(now); head.appendChild(agenda); head.appendChild(audit); head.appendChild(again);
   box.appendChild(head);
   const body = arEl('div', 'fw-body');
   box.appendChild(body);
@@ -681,6 +712,16 @@ async function arOpenView(fv, jump) {
   if (arFollow) arRenderFollow();
   try {
     if (fv.k === 'audit') { await arRenderAudit(box, seq); return; }
+    if (fv.k === 'now') {
+      if (!arFollow) await arLoadFollow();
+      if (seq !== arViewSeq) return;
+      box.innerHTML = '';
+      arViewTop(box);
+      if (!arFollow) { box.appendChild(arEl('div', 'msg', 'Not available offline (open it once with connection)')); return; }
+      arRenderNow(box);
+      box.scrollTop = 0;
+      return;
+    }
     const path = fv.k === 'edition' ? '/archive/edition?id=' + fv.id : fv.k === 'agenda' ? '/archive/agenda' : '/archive/champions?tournament=' + encodeURIComponent(fv.t);
     const { data } = await arFetchJson(path);
     if (seq !== arViewSeq) return;
@@ -845,6 +886,25 @@ function arRenderLeague(sec, games) {
   wrap.appendChild(tbl);
   sec.appendChild(wrap);
   sec.appendChild(arEl('div', 'fv-note', (arState.res ? '○ win · ● loss (for the player in the row). ' : '') + 'Tap a mark to open the game.'));
+}
+
+function arRenderNow(box) {
+  box.appendChild(arEl('h2', '', 'Now'));
+  const rows = arNowRows(arFollow.tournaments, !arState.res);
+  box.appendChild(arEl('div', 'facts', `${rows.length} in progress of ${(arFollow.tournaments || []).length} followed` + (arState.res ? '' : ' · results hidden')));
+  if (!rows.length) { box.appendChild(arEl('div', 'msg', 'Nothing in progress')); return; }
+  let grp = -1;
+  for (const x of rows) {
+    const g = Math.min(Math.max(x.rank, 0), AR_NOW_GROUPS.length - 1);
+    if (g !== grp) { grp = g; box.appendChild(arEl('div', 'fv-rh', AR_NOW_GROUPS[g])); }
+    const row = arEl('div', 'fv-g lnk-row now-row');
+    row.appendChild(arEl('span', 'k', x.name));
+    row.appendChild(arEl('span', 'p', x.state));
+    row.appendChild(arEl('span', 'r', x.next ? '▸ ' + x.next : (x.last ? 'last ' + arShortDate(x.last) : '')));
+    row.title = `${x.edition} · ${x.sgf}`;
+    row.onclick = () => arOpenView({ k: 'edition', id: x.id }, false);
+    box.appendChild(row);
+  }
 }
 
 function arRenderAgenda(box, d) {

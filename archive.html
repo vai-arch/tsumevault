@@ -96,6 +96,11 @@
     .ag-day.today .fv-rh { color: var(--gold); }
     .ag-day .fv-g .k { flex: 0 0 150px; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
     @media (max-width:767px) { .ag-day .fv-g .k { flex-basis: 100px; } .ag-day .fv-g { white-space: normal; } }
+    .now-row { padding: 3px 0; }
+    .now-row .k { flex: 0 0 190px; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+    .now-row .p { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+    .now-row .r { flex: 0 1 auto; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width:767px) { .now-row { flex-wrap: wrap; white-space: normal; } .now-row .k { flex-basis: 100%; } .now-row .r { flex-basis: 100%; } }
 
     /* seguimiento: vistas (centro) */
     #f-view { width: 100%; max-width: 760px; padding: 14px 18px 28px; color: var(--text); font-family: var(--mono); }

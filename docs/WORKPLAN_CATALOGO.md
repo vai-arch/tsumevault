@@ -260,6 +260,13 @@ nuevas (KBL 2026-2027 incluida), 45 de GtE sin ganador o sin fecha se saltan; 0 
 Niveles de las visibles: título 2.504, principal 98.117, preliminar final 623, preliminar 16.792.
 Tests: `tests/test_catalogo.py` (15).
 
+### Resumen «Now» (16-dic, rama `archivo-ahora`)
+
+Botón **Now** en Following: solo los torneos seguidos en juego, una línea cada uno (torneo · fase · próxima partida),
+agrupados por importancia (títulos y finales, semis y cuartos, fase principal y ligas, previa final, previa). La fase
+(`current.phase` / `also.phase` en /archive/follow, `current_phase`) sale de la última partida jugada (ronda, fase,
+nivel) y la próxima anunciada en GtE la sube de rango si es una final o una partida de título. Sin datos nuevos.
+
 ### PlayGo como fuente — medición (15-dic, rama `playgo-medicion`)
 
 PlayGo.gg (playgo.gg/pro-tournaments) tiene ~3.545 torneos profesionales con una API JSON (api2.playgo.gg/api/v2/pro-games):

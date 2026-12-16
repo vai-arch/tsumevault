@@ -107,6 +107,19 @@ check("SGF contados desde el disco", af.handle_edition({"id": [str(e51)]})["edit
 
 check("panel: próxima partida anunciada de cada torneo (la más cercana)", m.get("next", {}).get("name") == "Meijin title match 4"
       and m["next"]["until"] == (TODAY + datetime.timedelta(days=21)).isoformat() and "next" not in row["copa"], m.get("next"))
+check("fase: el título de la 52nd en juego → «Title match», rango 0", m["also"].get("phase") == {"text": "Title match", "rank": 0}, m["also"].get("phase"))
+check("fase: la 53rd, por su última partida (previa)", m["current"]["phase"]["rank"] == 4 and m["current"]["phase"]["text"], m["current"].get("phase"))
+CP = lambda **k: dict(dict(date="2026-01-01", sord=0, nivel="principal", ronda="", phase="", section="Main"), **k)
+check("fase: final → 0; semis → 1; ronda normal → 2; previa final → 3",
+      [af.current_phase([CP(ronda=r, nivel=n)], False)["rank"] for r, n in (("Final", "principal"), ("Semifinals", "principal"),
+                                                                                ("2nd round", "principal"), ("", "preliminar final"))] == [0, 1, 2, 3])
+check("fase: la última partida decide el texto", af.current_phase([CP(ronda="1st round"), CP(date="2026-02-01", ronda="Quarterfinals")], False)["text"] == "Quarterfinals")
+check("fase: la próxima anunciada sube el rango (semis jugadas, la próxima es la final)",
+      af.current_phase([CP(ronda="Semifinals")], False, {"name": "LG Cup final 1"}) == {"text": "Semifinals", "rank": 0})
+check("fase: próxima partida de título tras la liga de aspirantes → «Title match»",
+      af.current_phase([CP(ronda="League", nivel="principal")], False, {"name": "Kisei title match 1"}) == {"text": "Title match", "rank": 0})
+check("fase: liga por equipos sin ronda → «League»", af.current_phase([CP()], True)["text"] == "League")
+check("fase: la edición cerrada no lleva fase", "phase" not in (row["copa"]["current"] or {}) or row["copa"]["current"]["open"])
 ag = af.handle_agenda({})
 check("agenda: de hace 7 días a dentro de 60, con lo que ya hay de ese día", [v["name"] for v in ag["events"]] == ["Baduk League round 1", "Meijin title match 4", "Meijin title match 5"]
       and [v["games"] for v in ag["events"]] == [1, 0, 0], [(v["name"], v["games"]) for v in ag["events"]])

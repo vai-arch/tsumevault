@@ -114,6 +114,51 @@ def champion(games, open_):
     return {"source": None, "open": open_, "leader": None} if open_ else None
 
 
+SEMI_RE = re.compile(r"semi|quarter|best\s*4|best\s*8|4强|8强|4강|8강|ベスト", re.I)
+TITLE_EV_RE = re.compile(r"title\s*match|挑戦手合|決定戦|番棋", re.I)
+FINAL_EV_RE = re.compile(r"\bfinal\b|決勝|决赛|결승", re.I)
+
+
+def _with_round(base, rd):
+    return f"{base} · {rd}" if rd and rd.lower() not in base.lower() else base
+
+
+def current_phase(games, team, nxt=None):
+    """Fase en la que va una edición abierta, para el resumen «Now»: {'text', 'rank'}.
+    rank (menor = más importante): 0 título/final, 1 semis/cuartos, 2 fase principal o liga, 3 previa final, 4 previa.
+    Texto: la ronda/fase de la última partida jugada (o su sección); la próxima anunciada sube el rango si es una final
+    o una partida de título."""
+    last = max(games, key=lambda g: (g["date"] or "", g["sord"] or 0)) if games else None
+    text, rank = "", 2
+    if last:
+        rd, ph, niv = (last["ronda"] or "").strip(), (last["phase"] or "").strip(), last["nivel"]
+        if niv == "titulo":
+            text, rank = "Title match", 0
+        elif niv == "principal":
+            text = rd or ph or ("League" if last.get("tipo") == "liga" else "Main tournament")
+            if rd and FINAL_RE.search(rd) and not NOT_FINAL_RE.search(rd):
+                rank = 0
+            elif SEMI_RE.search(rd):
+                rank = 1
+            if team and not rd:
+                text = "League"
+        elif niv == "preliminar final":
+            text, rank = _with_round(ph or "Final preliminary", rd), 3
+        else:
+            text, rank = _with_round(ph or "Preliminaries", rd), 4
+    if nxt and nxt.get("name"):
+        nm = nxt["name"]
+        if TITLE_EV_RE.search(nm):
+            rank = 0
+            if not text or (last and last["nivel"] != "titulo"):
+                text = "Title match"
+        elif FINAL_EV_RE.search(nm) and not NOT_FINAL_RE.search(nm) and not SEMI_RE.search(nm):
+            rank = min(rank, 0)
+        elif SEMI_RE.search(nm):
+            rank = min(rank, 1)
+    return {"text": text or "In progress", "rank": rank}
+
+
 def is_team(con, t):
     """Torneo por equipos (el campeón es un equipo, no un jugador): GtE da un campeón que no es jugador, alguna sección
     es de equipos, o es una «League» sin partidas de título (las ligas femeninas coreana y china)."""
@@ -224,11 +269,16 @@ def handle_follow(qs):
                 row["next"] = {k: nxt[0][k] for k in ("date", "until", "name", "edition_id", "edition")}
                 if row["current"] and not row["current"]["open"] and nxt[0]["date"] <= (today + datetime.timedelta(days=OPEN_DAYS)).isoformat():
                     row["current"]["open"] = True              # tiene partidas anunciadas: está en juego aunque lleve días sin jugar
+            if row["current"] and row["current"]["open"]:
+                nx = row.get("next")
+                same = nx if nx and (nx.get("edition_id") in (None, cur["id"])) else None
+                row["current"]["phase"] = current_phase(games, t["team"], same)
             g2 = next((e for e in eds if e["id"] == t["gte_en_curso"]), None) if t["gte_en_curso"] != t["en_curso"] else None
             if g2:                                       # la del título sigue en juego mientras empiezan las preliminares de la nueva
                 ch, op, games = edition_champion(con, t, g2, today)
                 if op:
                     row["also"] = {"id": g2["id"], "label": g2["label"] or g2["slug"], "games": len(games),
+                                   "phase": current_phase(games, t["team"]),
                                    "sgf": sum(1 for g in games if g["id"] in have), "leader": (ch or {}).get("leader"), "score": (ch or {}).get("score")}
             out.append(row)
         order = {c: i for i, c in enumerate(aa.COUNTRY_ORDER)}
