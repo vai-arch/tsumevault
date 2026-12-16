@@ -124,16 +124,130 @@ function gmRenderCurrentNode() {
 
 function gmSetupBoardClick() {
   if (!wgoBoard) return;
-  window._boardClickHandler = (x, y) => {
-    if (!gmActive) return;
+  // Modo «Adivinar» (🎯): solo avanza si se pulsa el punto de la siguiente jugada (o de una variante); un fallo
+  // marca el punto un momento. En modo normal el tablero se navega con gmInitBoardNav (mitades, mantener, rueda).
+  const h = (x, y) => {
+    if (!gmActive || !gmGuessMode) return;
     const node = gmCurrentNode;
     const children = node.children || [];
     if (children.length === 0) return; // fin de partida
-    // Buscar si (x,y) coincide con algún hijo
     const matchIdx = children.findIndex(c => c.move && c.move.x === x && c.move.y === y);
-    if (matchIdx === -1) return; // no coincide con ninguna variante
+    if (matchIdx === -1) { gmGuessMiss(x, y); return; }
     gmAdvanceTo(matchIdx);
   };
+  h._gm = true;
+  window._boardClickHandler = h;
+}
+
+// ── navegación táctil (VT1): tocar la mitad derecha del tablero = siguiente, la izquierda = anterior; mantener
+// pulsado = sigue avanzando/retrocediendo cada vez más deprisa; rueda del ratón y flechas del teclado.
+let gmGuessMode = false;
+try { gmGuessMode = localStorage.getItem('gmGuessMode') === '1'; } catch (e) { /* sin almacenamiento */ }
+const GM_HOLD_MS = 380;                       // cuánto hay que mantener antes de que empiece a correr
+const GM_TAP_MOVE = 12;                       // px: si el dedo se mueve más, no es un toque (se está desplazando)
+
+// -1 (anterior) o +1 (siguiente) según en qué mitad del tablero cae el toque
+function gmTapSide(clientX, left, width) {
+  return clientX - left < width / 2 ? -1 : 1;
+}
+
+// pausa entre pasos mientras se mantiene pulsado: empieza a 220 ms y baja hasta 45 ms
+function gmHoldDelay(step) {
+  return Math.max(45, Math.round(220 * Math.pow(0.86, step)));
+}
+
+// un paso hacia delante (por la principal) o hacia atrás; false si no se puede
+function gmStep(dir) {
+  if (dir > 0) { if (!(gmCurrentNode.children || []).length) return false; gmNext(); return true; }
+  if (!gmNodeStack.length) return false;
+  gmPrev(); return true;
+}
+
+function gmStepN(dir, n) {
+  for (let i = 0; i < n; i++) if (!gmStep(dir)) break;
+}
+
+function gmGoEnd() {
+  while ((gmCurrentNode.children || []).length) { gmNodeStack.push(gmCurrentNode); gmCurrentNode = gmCurrentNode.children[0]; }
+  gmRenderCurrentNode(); gmUpdateControls();
+}
+
+function gmGoStart() {
+  gmCurrentNode = gmRootNode; gmNodeStack = [];
+  gmRenderCurrentNode(); gmUpdateControls();
+}
+
+function gmBoardNavOn() {
+  const h = window._boardClickHandler;
+  const wrap = document.getElementById('board-wrap');
+  return gmActive && !gmGuessMode && !!(h && h._gm) && !!wrap && wrap.style.display !== 'none' && !!gmCurrentNode;
+}
+
+function gmGuessMiss(x, y) {
+  if (!wgoBoard) return;
+  const o = { x, y, type: 'MA' };
+  try { wgoBoard.addObject(o); setTimeout(() => { try { wgoBoard.removeObject(o); } catch (e) { /* tablero rehecho */ } }, 700); } catch (e) { /* nada */ }
+}
+
+function gmSetGuessMode(on) {
+  gmGuessMode = !!on;
+  try { localStorage.setItem('gmGuessMode', gmGuessMode ? '1' : '0'); } catch (e) { /* sin almacenamiento */ }
+  const b = document.getElementById('gm-btn-guess');
+  if (b) b.classList.toggle('active', gmGuessMode);
+  const wrap = document.getElementById('board-wrap');
+  if (wrap) wrap.classList.toggle('gm-guess', gmGuessMode);
+  if (gmGuessMode) gmStopTimer();
+}
+
+function gmInitBoardNav() {
+  const wrap = document.getElementById('board-wrap');
+  if (!wrap || wrap._gmNav) return;
+  wrap._gmNav = true;
+  let press = null;                            // { x, y, dir, timer, held, step }
+  const stop = () => { if (press && press.timer) clearTimeout(press.timer); press = null; };
+  const run = () => {
+    if (!press) return;
+    press.held = true;
+    if (!gmStep(press.dir)) { stop(); return; }
+    press.timer = setTimeout(run, gmHoldDelay(press.step++));
+  };
+  wrap.addEventListener('pointerdown', (e) => {
+    if (!gmBoardNavOn() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const r = wrap.getBoundingClientRect();
+    gmStopTimer();
+    stop();
+    press = { x: e.clientX, y: e.clientY, dir: gmTapSide(e.clientX, r.left, r.width), held: false, step: 0 };
+    press.timer = setTimeout(run, GM_HOLD_MS);
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (press && !press.held && (Math.abs(e.clientX - press.x) > GM_TAP_MOVE || Math.abs(e.clientY - press.y) > GM_TAP_MOVE)) stop();
+  });
+  wrap.addEventListener('pointerup', () => {
+    if (press && !press.held) gmStep(press.dir);   // toque corto: un paso
+    stop();
+  });
+  for (const ev of ['pointercancel', 'pointerleave']) wrap.addEventListener(ev, stop);
+  wrap.addEventListener('contextmenu', (e) => { if (gmBoardNavOn()) e.preventDefault(); });   // mantener pulsado en el móvil
+  let acc = 0;
+  wrap.addEventListener('wheel', (e) => {
+    if (!gmActive || !gmCurrentNode || !(window._boardClickHandler && window._boardClickHandler._gm)) return;
+    e.preventDefault();
+    gmStopTimer();
+    acc += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;   // por líneas (Firefox) o por píxeles
+    while (Math.abs(acc) >= 60) { const d = Math.sign(acc); acc -= d * 60; if (!gmStep(d)) { acc = 0; break; } }
+  }, { passive: false });
+  document.addEventListener('keydown', (e) => {
+    if (!gmActive || !gmCurrentNode || !(window._boardClickHandler && window._boardClickHandler._gm)) return;
+    if (wrap.style.display === 'none' || /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const k = e.key;
+    if (k !== 'ArrowRight' && k !== 'ArrowLeft' && k !== 'Home' && k !== 'End') return;
+    e.preventDefault();
+    gmStopTimer();
+    if (k === 'Home') gmGoStart();
+    else if (k === 'End') gmGoEnd();
+    else gmStepN(k === 'ArrowRight' ? 1 : -1, e.shiftKey ? 10 : 1);
+  });
 }
 
 function gmAdvanceTo(childIdx) {
@@ -226,6 +340,10 @@ function gmInitControls() {
   document.getElementById('gm-btn-branch').addEventListener('click', () => { gmStopTimer(); gmGoToBranchStart(); });
   document.getElementById('gm-btn-next').addEventListener('click', () => { gmStopTimer(); gmNext(); });
   document.getElementById('gm-btn-play').addEventListener('click', gmToggleTimer);
+  const gb = document.getElementById('gm-btn-guess');
+  if (gb) gb.addEventListener('click', () => gmSetGuessMode(!gmGuessMode));
+  gmSetGuessMode(gmGuessMode);
+  gmInitBoardNav();
   anInitControls(); // AN2
   document.getElementById('gm-timer-sel').addEventListener('change', e => {
     gmTimerDelay = parseInt(e.target.value);

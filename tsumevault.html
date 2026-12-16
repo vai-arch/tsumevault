@@ -427,6 +427,7 @@
       overflow: visible;
     }
 
+    #board-wrap { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* VT1: tocar/mantener para navegar */
     #board-wrap {
       position: relative;
       box-shadow: 0 0 0 1px var(--gold-dim), 0 12px 48px rgba(0, 0, 0, .75);
@@ -1911,6 +1912,7 @@
             <button class="ctrl-btn gm-ico" id="gm-btn-branch" title="Volver al inicio de la rama">↩</button>
             <button class="ctrl-btn gm-ico" id="gm-btn-play" title="Reproducción automática">▷</button>
             <button class="ctrl-btn gm-ico" id="gm-btn-next" title="Jugada siguiente">▶</button>
+            <button class="ctrl-btn gm-ico" id="gm-btn-guess" title="Adivinar la jugada: el tablero solo avanza si pulsas el punto de la siguiente jugada. Sin este modo, toca la mitad derecha del tablero para avanzar y la izquierda para retroceder (mantén pulsado para ir seguido)">🎯</button>
             <select id="gm-timer-sel" title="Velocidad de la reproducción automática" style="font-family:var(--mono);font-size:9px;background:var(--panel);color:var(--dim);border:1px solid var(--border2);border-radius:2px;padding:3px 5px;cursor:pointer;">
               <option value="2000">2s</option>
               <option value="3000" selected>3s</option>

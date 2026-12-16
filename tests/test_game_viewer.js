@@ -147,6 +147,27 @@ const stones = () => run('wgoBoard.objs').filter(o => o.c === 1 || o.c === -1).m
     run('gmPrev()');
     check('capturas: al retroceder antes de la captura vuelven a 0', JSON.stringify(run('__log.caps')) === '[0,0]', JSON.stringify(run('__log.caps')));
     run('gmStopTimer()');
+    // VT1: navegación táctil
+    check('mitades: izquierda = anterior, derecha = siguiente', run('gmTapSide(10, 0, 400)') === -1 && run('gmTapSide(390, 0, 400)') === 1 && run('gmTapSide(200, 0, 400)') === 1);
+    check('mantener: cada vez más deprisa, con suelo', run('gmHoldDelay(0)') === 220 && run('gmHoldDelay(3)') < run('gmHoldDelay(1)') && run('gmHoldDelay(50)') === 45);
+    await run(`gmOpenGame({ name: 'larga.sgf', sgf: '(;SZ[19];B[aa];W[ba];B[ca];W[da];B[ea];W[fa];B[ga];W[ha];B[ia];W[ja];B[ka];W[la])' })`);
+    run('gmStepN(1, 10)');
+    check('saltar 10 (Mayús + →)', stones().split(' ').length === 10, stones());
+    run('gmGoEnd()');
+    check('Fin: al final', stones().split(' ').length === 12 && run('gmStep(1)') === false);
+    run('gmGoStart()');
+    check('Inicio: al principio', stones() === '' && run('gmStep(-1)') === false);
+    run('gmSetGuessMode(false)');
+    run('_boardClickHandler(5, 5)');
+    check('sin Adivinar, pulsar un punto no hace nada (se navega por mitades)', stones() === '');
+    run('gmSetGuessMode(true)');
+    run('_boardClickHandler(5, 5)');
+    check('Adivinar: un punto que no es la jugada no avanza', stones() === '');
+    run('_boardClickHandler(0, 0)');
+    check('Adivinar: el punto de la siguiente jugada avanza', stones() === 'B0,0', stones());
+    check('Adivinar se recuerda', run("localStorage.getItem('gmGuessMode')") === '1');
+    check('Adivinar: la navegación por mitades queda apagada', run('gmBoardNavOn()') === false);
+    run('gmSetGuessMode(false)');
   }
   console.log(`\n${N - FAILS}/${N} PASS`);
   process.exit(FAILS ? 1 : 0);
