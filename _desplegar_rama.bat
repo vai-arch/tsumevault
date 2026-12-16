@@ -30,7 +30,7 @@ echo.
 echo Cambios de la rama %RAMA%:
 git --no-pager diff --stat main origin/%RAMA% || goto :error
 set "CLIENTE="
-for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- tsumevault.html lessons.html player.html sw.js manifest.json js wgo') do set "CLIENTE=1"
+for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- *.html sw.js manifest.json js wgo                                  ') do set "CLIENTE=1"
 set "SERVIDOR="
 for /f %%F in ('git --no-pager diff --name-only main origin/%RAMA% -- server _subir_servidor.bat') do set "SERVIDOR=1"
 
