@@ -322,6 +322,9 @@ check('PA2 motor extra: igualada alterna color contra ese motor; handicap igual 
 // ── PA3: tiempo mínimo de reflexión ──
 check('PA3 falta tiempo: 10 s con 3,2 s pensados -> 6800 ms', f('aiThinkLeft(10, 3200)') === 6800);
 check('PA3 ya pensado o 0 = sin mínimo -> 0', f('aiThinkLeft(10, 10000)') === 0 && f('aiThinkLeft(10, 15000)') === 0 && f('aiThinkLeft(0, 0)') === 0);
+check('saltos de la espera: quedan, gastados (0, nunca negativo) y sin límite', f('aiSkipsLeft(10, 3)') === 7 && f('aiSkipsLeft(2, 2)') === 0 && f('aiSkipsLeft(2, 5)') === 0
+  && f('aiSkipsLeft(0, 0)') === 0 && f('aiSkipsLeft(null, 50)') === null && f('aiSkipsLeft(undefined, 1)') === null && f('aiSkipsLeft(3, undefined)') === 3);
+check('ajuste del límite: 10 de fábrica, vacío = sin límite, 0 = ninguno', f('aiMaxSkipsOf(null)') === 10 && f("aiMaxSkipsOf('')") === null && f("aiMaxSkipsOf('0')") === 0 && f("aiMaxSkipsOf('4')") === 4);
 check('PA3 valores raros no bloquean de más', f('aiThinkLeft(null, 0)') === 0 && f('aiThinkLeft(-5, 0)') === 0 && f('aiThinkLeft(10, undefined)') === 10000);
 check('espera saltada con doble toque (jugada obvia) -> 0; sin salto, igual que antes',
   f('aiThinkLeft(10, 3200, true)') === 0 && f('aiThinkLeft(10, 3200, false)') === 6800 && f('aiThinkLeft(10, 3200, undefined)') === 6800);

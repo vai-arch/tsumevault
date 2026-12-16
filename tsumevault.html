@@ -1829,7 +1829,7 @@
             <span id="rv-pending-label">Pending today</span>
             <input type="checkbox" id="rv-trivial" style="margin:0;accent-color:var(--gold);cursor:pointer;">
           </div>
-          <div id="rv-global-pending" style="font-family:var(--mono);font-size:10px;display:flex;flex-direction:column;gap:4px;"></div>
+          <div id="rv-global-pending" style="font-family:var(--mono);font-size:10px;display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:4px 8px;"></div>
         </div>
         <div class="fp-section">
           <div class="fp-label">Collection</div>
@@ -6696,22 +6696,24 @@
       // siguen en la fuente actual). Tocar una fuente vuelve a la vista por fuente.
       const counts = sources.map(({ source }) => ({ source, n: localCountReviewPending(source) }));
       const total = counts.reduce((acc, c) => acc + c.n, 0);
+      // Las filas reparten sus celdas en la rejilla del contenedor (nombre · ▶ · pendientes): así los ▶
+      // quedan en una misma columna, ocupe lo que ocupe el texto de la derecha.
       const allRow = document.createElement('div');
-      allRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;';
+      allRow.style.cssText = 'display:contents;';
       const allName = document.createElement('span');
       allName.textContent = 'All';
       allName.style.cssText = `color:${rvFutureLoadAll ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;${rvFutureLoadAll ? 'font-weight:600;' : ''}`;
       allName.title = rvFutureLoadAll ? 'Maturity and Scheduled ahead: all sources' : 'Show maturity and Scheduled ahead for all sources';
       if (!rvFutureLoadAll) allName.addEventListener('click', () => { rvFutureLoadAll = true; renderGlobalPending(); refreshReviewMaturity(); });
       const allCnt = document.createElement('span');
-      allCnt.style.color = total > 0 ? 'var(--gold)' : 'var(--ok-bright)';
+      allCnt.style.cssText = `grid-column:3;text-align:right;color:${total > 0 ? 'var(--gold)' : 'var(--ok-bright)'};`;
       allCnt.textContent = total > 0 ? total + (rvTrivial ? ' trivial' : ' pending') : '✓ done';
       allRow.appendChild(allName); allRow.appendChild(allCnt);
       container.appendChild(allRow);
       for (const { source, n } of counts) {
         const color = n > 0 ? 'var(--gold)' : 'var(--ok-bright)';
         const row = document.createElement('div');
-        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;';
+        row.style.cssText = 'display:contents;';
         // F6: el nombre del source actua como cambiador de source SIN salir de
         // la pestana review (keepTab). Las filas se reconstruyen en cada render
         // (innerHTML=''), asi que el listener no se acumula (cf. T3/3.7).
@@ -6724,8 +6726,9 @@
         if (isCur && rvFutureLoadAll) nameSpan.addEventListener('click', () => { rvFutureLoadAll = false; renderGlobalPending(); refreshReviewMaturity(); });
         else if (!isCur) nameSpan.addEventListener('click', () => changeSource(source, { keepTab: true }));
         const cntSpan = document.createElement('span');
-        cntSpan.style.color = color;
+        cntSpan.style.cssText = `grid-column:3;text-align:right;color:${color};${n > 0 ? 'cursor:pointer;' : ''}`;
         cntSpan.textContent = n > 0 ? n + (rvTrivial ? ' trivial' : ' pending') : '✓ done';
+        if (n > 0) { cntSpan.title = 'Start review'; cntSpan.addEventListener('click', () => launchSourceReview(source)); }
         row.appendChild(nameSpan);
         // ▶ siguiente Run "Needs work" (solo fuentes puras, maximo uno completado al dia).
         // Con el Run de hoy hecho el ▶ queda atenuado e inactivo (distinto de "nada que lanzar",
@@ -6735,20 +6738,32 @@
         const rb = pure ? rvRunButton(localRunCandidates(source), localSourceRunDoneToday(source)) : null;
         const cand = rb && rb.cand;
         if (rb) {
-          const right = document.createElement('span');
-          right.style.cssText = 'display:flex;align-items:center;gap:8px;';
           const runBtn = document.createElement('button');
           runBtn.className = 'rv-run-btn';
           runBtn.textContent = rb.text;
           runBtn.title = rb.title;
-          runBtn.style.cssText = `background:transparent;border:1px solid var(--border2);color:${cand ? 'var(--gold)' : 'var(--dim2)'};cursor:${cand ? 'pointer' : 'default'};font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;${cand ? '' : 'opacity:.4;'}`;
+          runBtn.style.cssText = `grid-column:2;background:transparent;border:1px solid var(--border2);color:${cand ? 'var(--gold)' : 'var(--dim2)'};cursor:${cand ? 'pointer' : 'default'};font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;${cand ? '' : 'opacity:.4;'}`;
           if (cand) runBtn.addEventListener('click', e => { e.stopPropagation(); launchChapterRun(cand); });
           else runBtn.setAttribute('aria-disabled', 'true');
-          right.appendChild(runBtn); right.appendChild(cntSpan);
-          row.appendChild(right);
-        } else row.appendChild(cntSpan);
+          row.appendChild(runBtn);
+        }
+        row.appendChild(cntSpan);
         container.appendChild(row);
       }
+    }
+
+    // Tocar «N pending» de una fuente: la selecciona y empieza su review completo (sin filtro de
+    // colección, que es lo que cuenta N). Un segundo toque mientras arranca no crea otro run.
+    let sourceReviewStarting = false;
+    async function launchSourceReview(source) {
+      if (sourceReviewStarting) return;
+      sourceReviewStarting = true;
+      try {
+        if (source !== currentSource) await changeSource(source, { keepTab: true });
+        else if (rvFutureLoadAll) { rvFutureLoadAll = false; renderGlobalPending(); }
+        document.getElementById('rv-col').value = '';
+        await startReview();
+      } finally { sourceReviewStarting = false; }
     }
 
     async function populateReviewFilters() {
@@ -9125,6 +9140,7 @@
 
     const AI_GAME_KEY = 'ai_current_game', AI_FORM_KEY = 'ai_form', AI_DELAY_KEY = 'ai_min_delay_ms';
     const AI_THINK_KEY = 'ai_min_think_s';   // PA3: segundos mínimos pensados antes de poder jugar (0 = sin mínimo)
+    const AI_SKIPS_KEY = 'ai_max_skips';   // saltos de esa espera permitidos por partida (vacío = sin límite); cada partida guarda el suyo
     const AI_SPOKEN_KEY = 'ai_spoken_count_s';   // últimos segundos de la cuenta atrás dichos en voz (0–9, por defecto 9)
     let aiActive = false;     // pestaña Play activa (análogo a gmActive/jsActive)
     let aiGame = null;        // partida en curso o la última terminada (localStorage)
@@ -9295,15 +9311,14 @@
       const cls = 'clk ' + (over ? 'clk-over' : g.pending ? 'clk-press' : g.my_color === 'B' ? 'board-hint-black' : 'board-hint-white');
       const lastMv = g.moves[g.moves.length - 1], aiPassed = lastMv && lastMv[1] === 'pass' && lastMv[0] !== g.my_color;
       const wait = aiThinkMs(g);   // PA3
-      return { clock, status: (aiPassed ? 'IA pasa · ' : '') + (g.pending ? (g.pending === 'pass' ? 'pasas · pulsa el reloj' : 'pulsa el reloj') : wait ? `⏳ piensa ${Math.ceil(wait / 1000)} s` : 'te toca'),
+      return { clock, status: (aiPassed ? 'IA pasa · ' : '') + (g.pending ? (g.pending === 'pass' ? 'pasas · pulsa el reloj' : 'pulsa el reloj') : wait ? `⏳ piensa ${Math.ceil(wait / 1000)} s${aiSkipsLeftTxt(g)}` : 'te toca'),
         cls: wait && !g.pending && !over ? 'clk think-wait' : cls };   // PB1: apagada mientras espera
     }
     function aiRenderHint() {
       const hint = document.getElementById('board-hint'), c = aiClockText(aiGame);
       if (!hint || !c || aiError) return false;
       const sp = (cls, t) => { const e = document.createElement('span'); e.className = cls; e.textContent = t; return e; };
-      const r = sp('clk-r', c.status); r.title = c.status;   // por si el estado no cabe entero
-      hint.textContent = ''; hint.append(sp('clk-l', c.clock), r); hint.className = c.cls;
+      hint.textContent = ''; hint.append(sp('clk-l', c.clock), sp('clk-r', c.status)); hint.className = c.cls;
       return true;
     }
     function aiClockDesc(tc) {
@@ -9314,15 +9329,18 @@
 
     function aiSpokenCountS() { const v = parseInt(lsGet(AI_SPOKEN_KEY), 10); return v >= 0 && v <= 9 ? v : 9; }
     function aiMinThinkS() { const v = parseInt(lsGet(AI_THINK_KEY), 10); return v >= 0 && v <= 120 ? v : 10; }
+    function aiMaxSkips() { return aiMaxSkipsOf(lsGet(AI_SKIPS_KEY)); }
+    function aiSkipsLeftTxt(g) { const n = aiSkipsLeft(g.skipMax, g.skips); return n == null ? '' : ` · ${n}`; }
     // PA3: en mi turno, mientras no haya pensado el mínimo no puedo poner piedra ni pasar. Lo pensado
     // es aiTurnE: arranca al aparecer la piedra de la IA y se para con la pausa, la estimación y la app oculta.
     function aiThinkMs(g) { return g && g === aiGame && !aiIsHumanLevel(g.level) && aiIsMyTurn() ? aiThinkLeft(aiMinThinkS(), aiTurnE(g), g.thinkSkip) : 0; }
     // Doble toque en la barra "⏳ piensa N s": jugada obvia, se salta la espera de este turno (sin aviso:
-    // ya lo sabe). Queda marcado en la jugada (TS[1]) y se cuenta en el histórico.
+    // ya lo sabe). Queda marcado en la jugada (TS[1]) y se cuenta en el histórico. Gastados los de la
+    // partida (skipMax), se espera siempre; «← Atrás» no los devuelve.
     function aiSkipThink() {
       const g = aiGame;
-      if (!g || !aiIsMyTurn() || g.thinkSkip || aiThinkMs(g) <= 0) return;
-      g.thinkSkip = true; aiClk.thinkLock = false;
+      if (!g || !aiIsMyTurn() || g.thinkSkip || aiThinkMs(g) <= 0 || aiSkipsLeft(g.skipMax, g.skips) === 0) return;
+      g.thinkSkip = true; g.skips = (g.skips || 0) + 1; aiClk.thinkLock = false;
       aiSave(); aiRender();
     }
     // Aviso al terminar sola la espera: vibración corta y un "tic" generado (respeta sonido y volumen).
@@ -9417,7 +9435,7 @@
       else if (human) { txt = (toPlay === 'B' ? '● Negras' : '○ Blancas') + ' — juegan'; cls = toPlay === 'B' ? 'board-hint-black' : 'board-hint-white'; }
       else if (toPlay === g.my_color) {
         const wait = aiThinkMs(g);   // PA3
-        txt = (toPlay === 'B' ? '● Negras' : '○ Blancas') + (wait ? ` — ⏳ piensa ${Math.ceil(wait / 1000)} s` : ' — te toca');
+        txt = (toPlay === 'B' ? '● Negras' : '○ Blancas') + (wait ? ` — ⏳ piensa ${Math.ceil(wait / 1000)} s${aiSkipsLeftTxt(g)}` : ' — te toca');
         cls = wait ? 'think-wait' : toPlay === 'B' ? 'board-hint-black' : 'board-hint-white';   // PB1: apagada mientras espera
       }
       else txt = 'Turno de la IA';
@@ -9714,6 +9732,10 @@
       const th = row('Tiempo mínimo para pensar (s) · 0 = sin mínimo', el('input', 'cursor:text;margin-bottom:0', null, 'fsel'));   // PA3
       th.type = 'number'; th.min = '0'; th.max = '120'; th.step = '1'; th.value = String(aiMinThinkS());
       th.addEventListener('change', () => { const v = Number(th.value); if (Number.isInteger(v) && v >= 0 && v <= 120) lsSet(AI_THINK_KEY, String(v)); else th.value = String(aiMinThinkS()); });
+      const sk = row('Dobles toques para saltarlo, por partida · vacío = sin límite', el('input', 'cursor:text;margin-bottom:0', null, 'fsel'));
+      const skShow = () => { const n = aiMaxSkips(); sk.value = n == null ? '' : String(n); };
+      sk.type = 'number'; sk.min = '0'; sk.max = '999'; sk.step = '1'; skShow();
+      sk.addEventListener('change', () => { if (!sk.validity.badInput && /^\d{0,3}$/.test(sk.value)) lsSet(AI_SKIPS_KEY, sk.value); skShow(); });
       // RL2: reloj (solo el mío). Se recuerda lo último usado en este dispositivo.
       const cp = aiClockPrefs(); let last = {}; try { last = JSON.parse(lsGet(AI_CLOCK_KEY) || 'null') || {}; } catch (e) { }
       const clSel = row('Reloj', el('select', 'margin-bottom:0', null, 'fsel'));
@@ -9739,7 +9761,7 @@
       // Humano: sin color propio, espera, tiempo mínimo ni reloj; se puede empezar sin motor
       const humSync = () => {
         const hu = aiIsHumanLevel(lvSel.value);
-        for (const c of [hoSel, coSel, dl, th, clSel]) c.parentNode.style.display = hu ? 'none' : '';
+        for (const c of [hoSel, coSel, dl, th, sk, clSel]) c.parentNode.style.display = hu ? 'none' : '';
         clRow.style.display = !hu && clSel.value !== 'none' ? 'flex' : 'none';
         const can = clSel.value === 'canadian';
         for (const [i, on] of [[clPer, !can], [clSec, !can], [clSt, can], [clBl, can]]) i.parentNode.style.display = on ? '' : 'none';
@@ -9764,7 +9786,7 @@
       aiGame = Object.assign(aiNewGame({ level: p.level, handicap: p.hc, holder: hu ? 'me' : p.holder, myColor: hu ? 'B' : p.color, rules: p.rules }),
         { uuid: makeUUID(), started_at: aiNowIso() });
       const tc = !hu && p.tc && p.tc.type !== 'none' ? p.tc : null;   // RL2
-      Object.assign(aiGame, { tc, clk: tcStart(tc), tlog: [], turnSpent: 0, paused: false, pending: null });
+      Object.assign(aiGame, { tc, clk: tcStart(tc), tlog: [], turnSpent: 0, paused: false, pending: null, skipMax: aiMaxSkips(), skips: 0 });
       aiClk.segStart = null; aiClk.lastE = 0;
       if (tc) { aiSpeechPrime(); aiClockPreload(aiGame); }   // RL3: el toque de Empezar despierta la voz
       aiError = ''; aiBusy = false; aiBusyTok = null; aiEst = null;

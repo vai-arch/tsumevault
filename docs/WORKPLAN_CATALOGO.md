@@ -413,6 +413,10 @@ cruzada (○ ●, se abre la partida al tocar), rondas «ganador ▸ perdedor».
 del archivo (← vuelve), tablas con desplazamiento horizontal. Pestaña, ★ y vista abierta se guardan.
 Tests: `test_archive_follow.py` (31), `test_archive_page.js` (46), `test_archive_server.py`, `test_catalogo.py` (20).
 
+**Sin spoilers y ganador destacado (16-dic):** check «Result» junto a las pestañas (`res` en el estado guardado). Apagado,
+ninguna vista desvela quién ganó: listas, tooltips, panel, series, ligas (orden alfabético, sin marcas), campeones y la
+ficha de la partida (`gmHideResult`); Audit no cambia. Encendido, el ganador va en negrita y el perdedor atenuado.
+
 ## 9. Decisiones que necesitaba (ya contestadas arriba)
 
 1. ~~**Alcance**~~ → profesionales, masculinos y femeninos (14-dic). Antes: ¿solo profesionales (títulos, ligas, mundiales)? ¿También torneos femeninos (recomendado: hoy casi todo

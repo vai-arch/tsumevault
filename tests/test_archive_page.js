@@ -15,7 +15,7 @@ const S = (o) => R(`Object.assign(arEmptyState(), ${JSON.stringify(o)})`);
 // ── estado guardado ──
 check('estado roto o de otra versión → vacío', eq(R('arSanitizeState("x")'), R('arEmptyState()')) && eq(R('arSanitizeState(null)'), R('arEmptyState()')));
 const dirty = R(`arSanitizeState({ t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, p2: { id: 'x' }, color: 'rojo', y1: '20x', y2: '2026', sgf: 'si', extra: 1 })`);
-check('estado: se queda solo lo válido', eq(dirty, { t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, color: 'any', p2: null, y1: '', y2: '2026', sgf: false, tab: 'archive', fol: false, fv: null }), JSON.stringify(dirty));
+check('estado: se queda solo lo válido', eq(dirty, { t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, color: 'any', p2: null, y1: '', y2: '2026', sgf: false, tab: 'archive', fol: false, res: true, fv: null }), JSON.stringify(dirty));
 check('estado: sin jugador 1 no hay jugador 2 ni color', eq(R(`arSanitizeState({ p2: { id: 2, name: 'B' }, color: 'b' })`), R('arEmptyState()')));
 check('estado: fase sin sección se descarta', R(`arSanitizeState({ e: 3, ph: '' }).ph`) === null);
 
@@ -67,11 +67,11 @@ check('miga: sin selección, vacía; selección que ya no existe, vacía', eq(R(
 const g = { id: 'ab'.repeat(16), date: '2026-09-17', black: 'Hane Naoki', white: 'Kōno Rin', result: 'B+R', result_text: 'Black wins by resignation', event_name: '52nd Meijin', phase: 'Preliminary B', tournament_name: 'Meijin', edition: '52nd', has_sgf: false };
 ctx.G = g;
 const inEd = R(`arRowParts(G, { global: false, phaseChosen: false })`);
-check('fila en una edición: fecha, negras – blancas, resultado y fase abreviada', inEd.date === '2026-09-17' && inEd.players === 'Hane Naoki – Kōno Rin' && inEd.result === 'B+R' && inEd.extra === 'Prel. B', JSON.stringify(inEd));
+check('fila en una edición: fecha, negras – blancas, resultado y fase abreviada', inEd.date === '2026-09-17' && inEd.black === 'Hane Naoki' && inEd.white === 'Kōno Rin' && inEd.win === 'b' && inEd.result === 'B+R' && inEd.extra === 'Prel. B', JSON.stringify(inEd));
 check('fila con la fase ya elegida: no la repite', R(`arRowParts(G, { global: false, phaseChosen: true }).extra`) === '');
 check('fila en búsqueda global: añade torneo y edición', R(`arRowParts(G, { global: true, phaseChosen: false }).extra`) === 'Meijin 52nd · Prel. B');
 check('tooltip: evento, fase, resultado largo, id y aviso si no está descargada', ['52nd Meijin', 'Phase: Preliminary B', 'Black wins by resignation', g.id, 'Not downloaded yet'].every(x => inEd.title.includes(x)));
-check('fila con datos que faltan', eq(R(`(({ date, players, result }) => [date, players, result])(arRowParts({}, { global: true, phaseChosen: false }))`), ['—', '? – ?', '']));
+check('fila con datos que faltan', eq(R(`(({ date, black, white, win, result }) => [date, black, white, win, result])(arRowParts({}, { global: true, phaseChosen: false }))`), ['—', '?', '?', null, '']));
 check('recuento: "12 of 85" con filtro; "85 games" sin filtro o sin total', R('arCountText(12, 85, true)') === '12 of 85' && R('arCountText(85, 85, false)') === '85 games' && R('arCountText(1, null, true)') === '1 game');
 
 // ficha del torneo
@@ -113,6 +113,20 @@ check('agenda: por días, pasado/hoy/futuro', eq(ad.map(x => [x.date, x.when, x.
 check('panel: próxima partida', R(`arFollowRow({ name: 'Kisei', current: null, next: { date: '2027-01-13', until: '2027-01-14', name: 'Kisei title match 1' } }).next`) === '▸ Jan 13–Jan 14 · Kisei title match 1'
       && R(`arFollowRow({ name: 'X', current: null }).next`) === '');
 check('estado: la vista de agenda se guarda', eq(R(`arSanitizeView({ k: 'agenda' })`), { k: 'agenda' }));
+
+// ── sin spoilers y ganador destacado ──
+check('resultados: se ven por defecto y con estado antiguo; ocultos se recuerda', R('arEmptyState().res') === true && R('arSanitizeState({ t: "meijin" }).res') === true && R('arSanitizeState({ res: false }).res') === false);
+check('lado ganador por el texto del resultado', eq(R(`['B+R', 'W+0.5', 'b+', 'Draw', 'Void', '', null].map(r => arWinSide({ result: r }))`), ['b', 'w', 'b', null, null, null, null]));
+const RG = { id: 'x', date: '2026-01-02', black: 'A', white: 'B', result: 'W+R', result_text: 'White wins by resignation', has_sgf: 1 };
+const shown = R(`arRowParts(${JSON.stringify(RG)}, {})`), hid = R(`arRowParts(${JSON.stringify(RG)}, { hide: true })`);
+check('fila con resultado: ganador, texto y tooltip', shown.win === 'w' && shown.result === 'W+R' && shown.title.includes('White wins'));
+check('fila sin spoilers: ni ganador, ni texto, ni tooltip', hid.win === null && hid.result === '' && !/wins|W\+R/.test(JSON.stringify(hid)) && hid.black === 'A' && hid.white === 'B', JSON.stringify(hid));
+const fh = R(`arFollowRow({ name: 'Tengen', team: false, current: { label: '53rd', sgf: 3, games: 40, open: true, last: '2026-12-08', score: '2–1', leader: { name: 'Shibano' } },
+  also: { label: '52nd', score: '2–2', leader: { name: 'Iyama' } }, champion: { name: 'Ichiriki', edition: '51st' } }, true)`);
+check('panel sin spoilers: ni marcador, ni líder, ni campeón', fh.sub === '53rd · 3/40 SGF · 52nd: title match' && fh.champ === '', JSON.stringify(fh));
+const ch = R(`arCrossTable(${JSON.stringify([G(3, 1, 3), G(2, 3, 3), G(1, 2, 2)])}, true)`);
+check('liga sin spoilers: orden alfabético y sin marcas', eq(ch.players.map(p => p.id), [1, 2, 3]) && Object.values(ch.cells).flat().every(c => c.mark === 'none'));
+check('(no vacío) con resultados esa liga la encabeza el 3', R(`arCrossTable(${JSON.stringify([G(3, 1, 3), G(2, 3, 3), G(1, 2, 2)])})`).players[0].id === 3);
 
 console.log(`\n${N - FAILS}/${N} PASS`);
 process.exit(FAILS ? 1 : 0);

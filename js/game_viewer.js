@@ -322,10 +322,11 @@ function anCycleErrColor() {
   anDrawGraph(); anUpdateButtons();
 }
 // Ficha de la partida en el panel lateral (en Games)
+let gmHideResult = false;   // la página del archivo lo activa para no desvelar el resultado en la ficha
 function anRenderInfo() {
   const box = document.getElementById('gm-info-rows'); if (!box) return;
   box.textContent = '';
-  const rows = gmRootNode ? anGameInfoRows(anSgfRootProps(gmSgfText), anMainLine().length) : [];
+  const rows = gmRootNode ? anGameInfoRows(anSgfRootProps(gmSgfText), anMainLine().length).filter(([k]) => !(gmHideResult && k === 'Resultado')) : [];
   if (!rows.length) { const d = document.createElement('div'); d.className = 'sb-row'; d.textContent = gmRootNode ? 'El SGF no trae datos de la partida' : '—'; box.appendChild(d); return; }
   for (const [k, v] of rows) {
     const d = document.createElement('div'); d.className = 'sb-row';

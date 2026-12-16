@@ -577,3 +577,9 @@ Requisitos (Notion, 23-nov): GNU Go primero; después Fuego y Pachi. Cada motor 
   - M-SE2: en la jugada siguiente vuelve la espera normal.
   - M-SE3: al terminar sola la espera, vibra y suena el tic (con el sonido desactivado, solo vibra).
   - M-SE4: en el histórico aparece "⏭ N" en la partida.
+
+## Límite de saltos de la espera por partida (16-dic-2026, rama `review-partidas-archivo`)
+- Ajuste «Dobles toques para saltarlo, por partida» en la partida nueva (`ai_max_skips`, solo este dispositivo): 10 de fábrica, 0 = ninguno, vacío = sin límite (`aiMaxSkipsOf`).
+- Cada partida guarda el suyo al empezar (`skipMax`) y los gastados (`skips`); «← Atrás» no los devuelve. Las partidas empezadas antes del cambio no tienen límite.
+- La barra enseña los que quedan: «⏳ piensa 8 s · 2». Con 0, el doble toque no hace nada (`aiSkipsLeft`).
+- Retirado el tooltip del estado de la barra-reloj: salía al acercar el lápiz mientras se jugaba.

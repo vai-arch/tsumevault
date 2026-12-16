@@ -606,6 +606,13 @@ function aiThinkLeft(minS, spentMs, skipped) {
   const m = Math.max(0, Math.round(+minS || 0)) * 1000;
   return Math.max(0, Math.ceil(m - (+spentMs || 0)));
 }
+// Saltos de la espera que quedan en la partida (max null/undefined = sin límite -> null).
+function aiSkipsLeft(max, used) { return max == null ? null : Math.max(0, max - (used || 0)); }
+// Ajuste guardado del límite: nunca tocado = 10, vacío = sin límite (null), 0 = ninguno.
+function aiMaxSkipsOf(raw) {
+  if (raw == null) return 10;
+  return /^\d{1,3}$/.test(raw) ? +raw : null;
+}
 // PA5: segundos pensados (TT) por jugada de la línea principal; out[i] = jugada i (1..n), null sin dato.
 function anMoveTimes(sgf) {
   const re = /;([BW])\[([a-s]{0,2})\]((?:[A-Z]+\[[^\]]*\])*)/g, out = [null];

@@ -14,8 +14,9 @@ const AR_COUNTRIES = [['japan', 'Japan'], ['korea', 'Korea'], ['china', 'China']
 
 function arEmptyState() {
   // tab: pestaña de la izquierda ('archive' | 'follow'); fol: solo torneos seguidos en el árbol;
+  // res: se ven los resultados (false = sin spoilers en ninguna vista);
   // fv: vista de seguimiento abierta en el centro ({k:'edition', id} | {k:'champions', t} | {k:'audit'}) o null
-  return { t: null, e: null, s: null, ph: null, p1: null, color: 'any', p2: null, y1: '', y2: '', sgf: false, tab: 'archive', fol: false, fv: null };
+  return { t: null, e: null, s: null, ph: null, p1: null, color: 'any', p2: null, y1: '', y2: '', sgf: false, tab: 'archive', fol: false, res: true, fv: null };
 }
 
 // el estado guardado puede venir de otra versión o estar roto: solo se acepta lo que tiene la forma esperada
@@ -33,6 +34,7 @@ function arSanitizeState(o) {
   if (!s.p1) { s.p2 = null; s.color = 'any'; }
   if (o.tab === 'follow') s.tab = 'follow';
   s.fol = o.fol === true;
+  s.res = o.res !== false;
   s.fv = arSanitizeView(o.fv);
   return s;
 }
@@ -149,13 +151,20 @@ function arTournamentCard(tree, st) {
   return { title: t.name, local: t.local && t.local !== t.name ? t.local : '', facts, edition, history };
 }
 
-// texto de una fila de la lista; global = búsqueda por todo el archivo (se añade torneo y edición)
+// lado ganador ('b' | 'w' | null) por el texto del resultado: «B+R», «W+0.5», «B+»
+function arWinSide(g) {
+  const m = /^\s*([BW])\+/i.exec(g.result || '');
+  return m ? m[1].toLowerCase() : null;
+}
+
+// texto de una fila de la lista; global = búsqueda por todo el archivo (se añade torneo y edición);
+// hide = sin resultado ni ganador
 function arRowParts(g, ctx) {
   const extra = [];
   if (ctx.global && g.tournament_name) extra.push(`${g.tournament_name} ${g.edition || ''}`.trim());
   if (!ctx.phaseChosen && g.phase) extra.push(arAbbrevPhase(g.phase));
-  const title = [g.event_name, g.phase ? 'Phase: ' + g.phase : '', g.result_text || '', g.id, g.has_sgf ? '' : 'Not downloaded yet'].filter(Boolean).join('\n');
-  return { date: g.date || '—', players: `${g.black || '?'} – ${g.white || '?'}`, result: g.result || '', extra: extra.join(' · '), title };
+  const title = [g.event_name, g.phase ? 'Phase: ' + g.phase : '', ctx.hide ? '' : g.result_text || '', g.id, g.has_sgf ? '' : 'Not downloaded yet'].filter(Boolean).join('\n');
+  return { date: g.date || '—', black: g.black || '?', white: g.white || '?', win: ctx.hide ? null : arWinSide(g), result: ctx.hide ? '' : g.result || '', extra: extra.join(' · '), title };
 }
 
 function arCountText(shown, total, filtered) {
@@ -176,15 +185,17 @@ function arChampText(ch, team, teamChampion) {
   return [ch.name, [ch.score, how].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
 }
 
-// una fila del panel: título, línea de detalle y estado
-function arFollowRow(r) {
+// una fila del panel: título, línea de detalle y estado; hide = sin marcadores ni campeones
+function arFollowRow(r, hide) {
   const c = r.current;
   const bits = [];
   if (c) bits.push(`${c.label} · ${c.sgf}/${c.games} SGF`);
-  if (r.also) bits.push(`${r.also.label}: ${r.also.score ? 'title ' + r.also.score : 'title match'}${r.also.leader ? ' ' + r.also.leader.name : ''}`);
-  else if (c && c.open && (c.score || c.leader)) bits.push(arChampText({ open: true, leader: c.leader, score: c.score }));
+  if (r.also && hide) bits.push(`${r.also.label}: title match`);
+  else if (r.also) bits.push(`${r.also.label}: ${r.also.score ? 'title ' + r.also.score : 'title match'}${r.also.leader ? ' ' + r.also.leader.name : ''}`);
+  else if (!hide && c && c.open && (c.score || c.leader)) bits.push(arChampText({ open: true, leader: c.leader, score: c.score }));
   let champ;
-  if (r.team) champ = arChampText(null, true, r.team_champion);
+  if (hide) champ = r.team ? 'Team league' : '';
+  else if (r.team) champ = arChampText(null, true, r.team_champion);
   else if (r.champion) champ = `🏆 ${r.champion.name} (${r.champion.edition})`;
   else champ = 'champion unknown';
   return { title: r.name, sub: bits.join(' · '), champ, live: !!(c && c.open || r.also), last: c && c.last || '',
@@ -205,8 +216,9 @@ function arAgendaDays(events, today) {
   return [...by.entries()].map(([d, list]) => ({ date: d, when: d < today ? 'past' : d === today ? 'today' : 'future', events: list }));
 }
 
-// tabla cruzada de una liga: jugadores ordenados por victorias y, para cada par, sus partidas
-function arCrossTable(games) {
+// tabla cruzada de una liga: jugadores ordenados por victorias y, para cada par, sus partidas;
+// hide = por orden alfabético y sin marcas
+function arCrossTable(games, hide) {
   const P = new Map();
   const add = (id, name) => { if (id !== null && id !== undefined && !P.has(id)) P.set(id, { id, name: name || '?', w: 0, l: 0 }); };
   for (const g of games) { add(g.black_id, g.black); add(g.white_id, g.white); }
@@ -216,10 +228,10 @@ function arCrossTable(games) {
     if (g.winner_id !== null && g.winner_id !== undefined) { P.get(g.winner_id).w++; P.get(loser).l++; }
     for (const [a, b] of [[g.black_id, g.white_id], [g.white_id, g.black_id]]) {
       const k = a + ',' + b;
-      (cells[k] = cells[k] || []).push({ g, mark: g.winner_id === a ? 'win' : g.winner_id === b ? 'loss' : 'none' });
+      (cells[k] = cells[k] || []).push({ g, mark: hide ? 'none' : g.winner_id === a ? 'win' : g.winner_id === b ? 'loss' : 'none' });
     }
   }
-  const players = [...P.values()].sort((x, y) => y.w - x.w || x.l - y.l || String(x.name).localeCompare(String(y.name)));
+  const players = [...P.values()].sort((x, y) => (hide ? 0 : y.w - x.w || x.l - y.l) || String(x.name).localeCompare(String(y.name)));
   return { players, cells };
 }
 
@@ -410,18 +422,29 @@ function arRenderCrumb() {
   box.appendChild(n);
 }
 
+// «negras – blancas» (o el orden que se pida) con el ganador destacado; win: 'b' | 'w' | null
+function arPlayersEl(cls, names, win, sep) {
+  const e = arEl('span', cls);
+  names.forEach(([side, name], i) => {
+    if (i) e.appendChild(document.createTextNode(sep || ' – '));
+    e.appendChild(arEl('span', win ? (win === side ? 'win-n' : 'lose-n') : '', name));
+  });
+  return e;
+}
+const arBW = (p) => [['b', p.black], ['w', p.white]];
+
 function arRenderList(append) {
   const box = document.getElementById('list');
   if (!append) box.innerHTML = '';
   const old = document.getElementById('more');
   if (old) old.remove();
-  const ctx = { global: !arState.t, phaseChosen: arState.ph !== null };
+  const ctx = { global: !arState.t, phaseChosen: arState.ph !== null, hide: !arState.res };
   for (const g of arGames.slice(append ? box.querySelectorAll('.g-row').length : 0)) {
     const p = arRowParts(g, ctx);
     const row = arEl('div', 'g-row ' + (g.has_sgf ? 'has' : 'no') + (arSelected === g.id ? ' sel' : ''));
     row.dataset.id = g.id;
     row.appendChild(arEl('span', 'd', p.date));
-    row.appendChild(arEl('span', 'p', p.players));
+    row.appendChild(arPlayersEl('p', arBW(p), p.win));
     row.appendChild(arEl('span', 'r', p.result));
     if (p.extra) row.appendChild(arEl('span', 'x', p.extra));
     row.title = p.title;
@@ -608,7 +631,7 @@ function arRenderFollow(offline) {
   for (const [, label, list] of arGroupByCountry(arFollow.tournaments)) {
     body.appendChild(arEl('div', 'tr-country', label));
     for (const r of list) {
-      const f = arFollowRow(r);
+      const f = arFollowRow(r, !arState.res);
       const row = arEl('div', 'fw-row' + (arState.fv && arState.fv.k === 'edition' && r.current && arState.fv.id === r.current.id ? ' sel' : ''));
       const l1 = arEl('div', 'l1');
       l1.appendChild(arEl('span', 'dot ' + (f.live ? 'live' : 'done'), '●'));
@@ -616,7 +639,7 @@ function arRenderFollow(offline) {
       l1.appendChild(arEl('span', 'ct', f.last));
       row.appendChild(l1);
       row.appendChild(arEl('div', 'l2', f.sub));
-      row.appendChild(arEl('div', 'l3', f.champ));
+      if (f.champ) row.appendChild(arEl('div', 'l3', f.champ));
       if (f.next) row.appendChild(arEl('div', 'l4', f.next));
       row.title = (f.live ? 'In progress' : 'Finished') + (f.last ? ' · last game ' + f.last : '');
       if (r.current) row.onclick = () => arOpenView({ k: 'edition', id: r.current.id }, true);
@@ -628,10 +651,10 @@ function arRenderFollow(offline) {
   const rec = arFollow.recent || [];
   if (!rec.length) body.appendChild(arEl('div', 'msg', 'No games'));
   for (const g of rec) {
-    const p = arRowParts(g, { global: true, phaseChosen: true });
+    const p = arRowParts(g, { global: true, phaseChosen: true, hide: !arState.res });
     const row = arEl('div', 'g-row ' + (g.has_sgf ? 'has' : 'no'));
     row.appendChild(arEl('span', 'd', p.date));
-    row.appendChild(arEl('span', 'p', p.players));
+    row.appendChild(arPlayersEl('p', arBW(p), p.win));
     row.appendChild(arEl('span', 'r', p.result));
     row.appendChild(arEl('span', 'x', [g.tournament_name, g.edition, g.ronda || AR_NIVEL[g.nivel] || ''].filter(Boolean).join(' · ')));
     row.title = p.title;
@@ -695,9 +718,11 @@ function arHideView() {
   } else document.getElementById('welcome').style.display = '';
 }
 
-function arGameCell(g, text, cls) {
-  const c = arEl('span', 'gl ' + (g.has_sgf ? 'has' : 'no') + (cls ? ' ' + cls : ''), text);
-  c.title = `${g.date || ''} · ${g.black || '?'} (B) – ${g.white || '?'} (W) · ${g.result || 'no result'}${g.has_sgf ? '' : ' · not downloaded yet'}`;
+// body: texto o nodo
+function arGameCell(g, body, cls) {
+  const c = arEl('span', 'gl ' + (g.has_sgf ? 'has' : 'no') + (cls ? ' ' + cls : ''));
+  c.append(body);
+  c.title = `${g.date || ''} · ${g.black || '?'} (B) – ${g.white || '?'} (W)${arState.res ? ' · ' + (g.result || 'no result') : ''}${g.has_sgf ? '' : ' · not downloaded yet'}`;
   if (g.has_sgf) c.onclick = (ev) => { ev.stopPropagation(); arOpenGame(g, null); };
   return c;
 }
@@ -719,7 +744,7 @@ function arRenderEdition(box, d) {
   const dates = [e.from, e.to].filter(Boolean);
   box.appendChild(arEl('div', 'facts', [e.open ? '● In progress' : 'Finished', `${e.games} games · ${e.sgf} with SGF`,
     dates.length === 2 && dates[0] !== dates[1] ? `${dates[0]} – ${dates[1]}` : (dates[0] || '')].filter(Boolean).join(' · ')));
-  const champ = arChampText(d.champion, t.team, null);
+  const champ = arState.res ? arChampText(d.champion, t.team, null) : '';
   if (champ) box.appendChild(arEl('div', 'facts champ', (d.champion && !d.champion.open && d.champion.id != null ? '🏆 ' : '') + champ));
   const links = arEl('div', 'fv-links');
   const ch = arEl('span', 'lnk', 'Champions');
@@ -762,15 +787,15 @@ function arRenderEdition(box, d) {
 
 function arRenderSeries(sec, games) {
   const sc = arSeries(games);
-  if (sc.length >= 2) sec.appendChild(arEl('div', 'fv-score', `${sc[0].name} ${sc[0].n} – ${sc[1].n} ${sc[1].name}`));
+  if (arState.res && sc.length >= 2) sec.appendChild(arEl('div', 'fv-score', `${sc[0].name} ${sc[0].n} – ${sc[1].n} ${sc[1].name}`));
   const tb = arEl('div', 'fv-list');
   games.forEach((g, i) => {
     const row = arEl('div', 'fv-g');
     row.appendChild(arEl('span', 'd', g.date || '—'));
     row.appendChild(arEl('span', 'k', g.ronda || String(i + 1)));
-    const w = arWinnerName(g);
+    const w = arState.res ? arWinnerName(g) : null;
     row.appendChild(arGameCell(g, w ? `${w} wins` : `${g.black || '?'} – ${g.white || '?'}`, 'w'));
-    row.appendChild(arEl('span', 'r', g.result || ''));
+    row.appendChild(arEl('span', 'r', arState.res ? g.result || '' : ''));
     tb.appendChild(row);
   });
   sec.appendChild(tb);
@@ -783,10 +808,10 @@ function arRenderRounds(sec, rounds) {
     for (const g of gs) {
       const row = arEl('div', 'fv-g');
       row.appendChild(arEl('span', 'd', g.date || '—'));
-      const w = arWinnerName(g);
-      const l = w === null ? null : (g.winner_id === g.black_id ? g.white : g.black);
-      row.appendChild(arGameCell(g, w ? `${w} ▸ ${l}` : `${g.black || '?'} – ${g.white || '?'}`, 'p'));
-      row.appendChild(arEl('span', 'r', g.result || ''));
+      const w = arState.res && arWinnerName(g) ? (g.winner_id === g.black_id ? 'b' : 'w') : null;
+      const names = arBW({ black: g.black || '?', white: g.white || '?' });
+      row.appendChild(arGameCell(g, arPlayersEl('', w === 'w' ? names.reverse() : names, w, w ? ' ▸ ' : ' – '), 'p'));
+      row.appendChild(arEl('span', 'r', arState.res ? g.result || '' : ''));
       tb.appendChild(row);
     }
     sec.appendChild(tb);
@@ -794,14 +819,14 @@ function arRenderRounds(sec, rounds) {
 }
 
 function arRenderLeague(sec, games) {
-  const { players, cells } = arCrossTable(games);
+  const { players, cells } = arCrossTable(games, !arState.res);
   const wrap = arEl('div', 'fv-scroll');
   const tbl = arEl('table', 'fv-cross');
   const head = arEl('tr');
   head.appendChild(arEl('th', '', ''));
   head.appendChild(arEl('th', 'nm', ''));
   players.forEach((_, i) => head.appendChild(arEl('th', '', String(i + 1))));
-  head.appendChild(arEl('th', '', 'W–L'));
+  if (arState.res) head.appendChild(arEl('th', '', 'W–L'));
   tbl.appendChild(head);
   players.forEach((p, i) => {
     const tr = arEl('tr');
@@ -814,12 +839,12 @@ function arRenderLeague(sec, games) {
       for (const c of (i === j ? [] : cells[p.id + ',' + q.id] || [])) td.appendChild(arGameCell(c.g, c.mark === 'win' ? '○' : c.mark === 'loss' ? '●' : '·', c.mark));
       tr.appendChild(td);
     });
-    tr.appendChild(arEl('td', 'wl', `${p.w}–${p.l}`));
+    if (arState.res) tr.appendChild(arEl('td', 'wl', `${p.w}–${p.l}`));
     tbl.appendChild(tr);
   });
   wrap.appendChild(tbl);
   sec.appendChild(wrap);
-  sec.appendChild(arEl('div', 'fv-note', '○ win · ● loss (for the player in the row). Tap a mark to open the game.'));
+  sec.appendChild(arEl('div', 'fv-note', (arState.res ? '○ win · ● loss (for the player in the row). ' : '') + 'Tap a mark to open the game.'));
 }
 
 function arRenderAgenda(box, d) {
@@ -848,7 +873,8 @@ function arRenderAgenda(box, d) {
 function arRenderChampions(box, d) {
   box.appendChild(arEl('h2', '', `${d.tournament.name} · champions`));
   if (d.tournament.team) { box.appendChild(arEl('div', 'msg', 'Team league: no individual champion')); return; }
-  if (d.titles.length) {
+  if (!arState.res) box.appendChild(arEl('div', 'facts', 'Results hidden'));
+  if (arState.res && d.titles.length) {
     const t = arEl('div', 'fv-titles');
     for (const x of d.titles.slice(0, 12)) t.appendChild(arEl('span', 'chip', `${x.name} ×${x.n}`));
     box.appendChild(t);
@@ -858,7 +884,7 @@ function arRenderChampions(box, d) {
     const row = arEl('div', 'fv-g lnk-row');
     row.appendChild(arEl('span', 'k', r.edition));
     row.appendChild(arEl('span', 'd', (r.to || r.from || '').slice(0, 4)));
-    const c = r.champion;
+    const c = arState.res ? r.champion : null;
     const txt = r.open ? ('● ' + (arChampText(c, false, null) || 'in progress')) : (c && c.id != null ? c.name : '—');
     const nm = arEl('span', 'p' + (c && c.source === 'ultima' ? ' guess' : ''), txt);
     if (c && c.source === 'ultima') nm.title = 'Guessed from the last game (no title match or final in our data)';
@@ -921,6 +947,16 @@ async function arAuditDetail(c, det) {
   } catch (e) { det.textContent = 'KO: ' + e.message; }
 }
 
+// check «Result»: repinta lo que esté a la vista con los datos ya cargados (la vista del centro se vuelve a pedir)
+function arApplyResults() {
+  gmHideResult = !arState.res;
+  const box = document.getElementById('list'), keep = box.scrollTop;
+  if (arGames.length) { arRenderList(false); box.scrollTop = keep; }
+  if (arFollow) arRenderFollow();
+  anRenderInfo();
+  if (arViewVisible && arState.fv && arState.fv.k !== 'audit') arOpenView(arState.fv, false);
+}
+
 function arInit() {
   bsApply('archive');   // estilo del tablero del archivo (⚙ de la app, «Apply to: Archive»); js/board_style.js
   arLoadState();
@@ -931,6 +967,9 @@ function arInit() {
   document.getElementById('tree-filter').addEventListener('input', arRenderTree);
   document.getElementById('tree-fol').checked = arState.fol;
   document.getElementById('tree-fol').addEventListener('change', (e) => { arState.fol = e.target.checked; arSaveState(); arRenderTree(); });
+  gmHideResult = !arState.res;
+  document.getElementById('show-res').checked = arState.res;
+  document.getElementById('show-res').addEventListener('change', (e) => { arState.res = e.target.checked; arSaveState(); arApplyResults(); });
   for (const b of document.querySelectorAll('#tabs .tab')) b.onclick = () => { arState.tab = b.dataset.tab; arSaveState(); arApplyTab(); };
   document.getElementById('f-color').addEventListener('change', (e) => { arState.color = e.target.value; arSaveState(); arReloadList(); });
   for (const id of ['f-y1', 'f-y2']) {

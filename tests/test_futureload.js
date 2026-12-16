@@ -54,13 +54,14 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
     'renderFutureLoad', 'renderGlobalPending',
     'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity', 'refreshReviewMaturity',   // TVREQ-77
     'sourceGroupRank', 'sortSourcesByGroup', 'isRunFromReviewSource',
-    'diffLabel', 'runItemCounts', 'localGetLastRunStatsAll', 'localRunCandidates', 'rvRunButton', 'localSourceRunDoneToday', 'runCandidateTitle', 'launchChapterRun'];   // Run desde Review: orden de filas (fuentes 'a'/'b' sin grupo → sin ▶)
+    'diffLabel', 'runItemCounts', 'localGetLastRunStatsAll', 'localRunCandidates', 'rvRunButton', 'localSourceRunDoneToday', 'runCandidateTitle', 'launchChapterRun', 'launchSourceReview'];   // Run desde Review: orden de filas (fuentes 'a'/'b' sin grupo → sin ▶)
   vm.runInContext(names.map(n => (src.includes('async function ' + n + '(') ? 'async ' : '') + fnSource(n)).join('\n\n'), ctx);
   vm.runInContext(src.match(/const SOURCE_GROUPS = \[[\s\S]*?\n\s*\];/)[0], ctx);
   vm.runInContext(src.match(/const CH_HAS_VISIBLE = [^\n]*/)[0], ctx);
   // Globales de la página (en la página son let; aquí var para poder cambiarlas desde el test).
   vm.runInContext(`var PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a', rvTrivial = false;
-    function changeSource(src, opts) { changeSourceCalls.push(src); }
+    async function changeSource(src, opts) { changeSourceCalls.push(src); await null; currentSource = src; }
+    var sourceReviewStarting = false, reviewCalls = []; async function startReview() { reviewCalls.push(currentSource + '|' + document.getElementById('rv-col').value); await null; }
     var startRunCalls = []; function startRun(o) { startRunCalls.push(o); }`, ctx);
   const run = c => vm.runInContext(c, ctx);
   ctx.createSchema();
@@ -176,11 +177,11 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   ctx.renderGlobalPending();
   const rowNames = () => [...rows()].map(r => r.children[0].textContent);
   check('Run desde Review: filas All, puras, lecciones y sin grupo', J(rowNames()) === J(['All', 'tsumego_hero', 'guo_juan', 'a', 'b']), J(rowNames()));
-  const thRow = rows()[1], btn = thRow.children[1].children && thRow.children[1].children[0];
+  const thRow = rows()[1], btn = thRow.children[1];
   check('Run desde Review: la fuente pura con candidato lleva ▶ con tooltip y conserva el contador',
     btn && btn.textContent === '▶ 1' && btn.title === '1 capítulo por trabajar (1 sin intentar · 0 flojos)\nSiguiente: Col TH · TH1 · 17k · sin intentar' &&   // RC1: ▶ N
-    thRow.children[1].children[1].textContent === '✓ done', btn && btn.title);
-  check('Run desde Review: una fuente de lecciones no lleva ▶', rows()[2].children[1].textContent === '✓ done' && !(rows()[2].children[1].children || []).length);
+    thRow.children[2].textContent === '✓ done', btn && btn.title);
+  check('Run desde Review: una fuente de lecciones no lleva ▶', rows()[2].children[1].textContent === '✓ done' && rows()[2].children.length === 2);
   ((btn && btn.listeners.click) || []).forEach(f => f({ stopPropagation() { } }));
   await new Promise(r => setTimeout(r, 0));
   check('Run desde Review: ▶ cambia de fuente y lanza el Run del capítulo',
@@ -188,12 +189,27 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   run(`dbExec("INSERT INTO runs (id,source,set_id,chapter_id,type,status,total,done,started_at,closed_at) VALUES (900,'tsumego_hero',5,10,'chapter','closed',1,1,'2026-01-01T00:00:00Z',?)", [new Date().toISOString()])`);
   run(`dbExec("INSERT INTO run_items (run_id,source,problem_id,order_in_run,result) VALUES (900,'tsumego_hero','t1',0,'wrong')", [])`);
   ctx.renderGlobalPending();
-  const doneBtn = rows()[1].children[1].children && rows()[1].children[1].children[0];
+  const doneBtn = rows()[1].children[1];
   check('Run desde Review: tras un Run completado hoy (aunque flojo) el ▶ queda atenuado e inactivo, con tooltip',
     !!doneBtn && doneBtn.textContent === '▶ 1' && doneBtn.title === 'Run de hoy hecho · 1 capítulo por trabajar (0 sin intentar · 1 flojo)' && doneBtn.style.opacity === '.4' && !(doneBtn.listeners.click || []).length && doneBtn.attrs['aria-disabled'] === 'true'
-    && rows()[1].children[1].children[1].textContent === '✓ done', doneBtn && doneBtn.title);
+    && rows()[1].children[2].textContent === '✓ done', doneBtn && doneBtn.title);
   run(`startRunCalls.length = 0`); ((doneBtn && doneBtn.listeners.click) || []).forEach(f => f({ stopPropagation() { } }));
   check('Run desde Review: pulsar el ▶ atenuado no lanza nada', run('startRunCalls.length') === 0);
+
+  // ── «N pending»: columnas alineadas y lanza el review de esa fuente ──
+  const cells3 = () => [...rows()].map(r => r.children[r.children.length - 1]);
+  check('Columnas: todos los contadores en la 3.ª y el ▶ en la 2.ª', cells3().length === 5 && cells3().every(c => c.style['grid-column'] === '3') && rows()[1].children[1].style['grid-column'] === '2');
+  const tap = async (c, times = 1) => { for (let i = 0; i < times; i++) (c.listeners.click || []).forEach(f => f({ stopPropagation() { } })); await new Promise(r => setTimeout(r, 5)); };
+  run(`currentSource = 'a'; rvFutureLoadAll = false; changeSourceCalls.length = 0`); byId['rv-col'].value = '1';
+  ctx.renderGlobalPending();
+  check('(no vacío) b tiene pendientes y tsumego_hero no', /pending/.test(cells3()[4].textContent) && cells3()[1].textContent === '✓ done');
+  await tap(cells3()[4], 2);
+  check('Tocar «N pending» de otra fuente: la selecciona y empieza UN review de ella, sin filtro de colección', J(ctx.changeSourceCalls) === J(['b']) && J(run('reviewCalls')) === J(['b|']), J(run('reviewCalls')));
+  run(`reviewCalls.length = 0; changeSourceCalls.length = 0; currentSource = 'a'; rvFutureLoadAll = true`); byId['rv-col'].value = '1'; ctx.renderGlobalPending();
+  await tap(cells3()[3]);
+  check('Tocar «N pending» de la fuente actual: review completo sin cambiar de fuente', J(run('reviewCalls')) === J(['a|']) && !ctx.changeSourceCalls.length && run('rvFutureLoadAll') === false);
+  run(`reviewCalls.length = 0`); await tap(cells3()[1]); await tap(cells3()[0]);
+  check('«✓ done» y el total de All no lanzan nada', run('reviewCalls.length') === 0);
 
   // ── cableado en la página ──
   check('changeSource resetea rvFutureLoadAll (también desde el desplegable)', /rvFutureLoadAll = false/.test(fnSource('changeSource')));
