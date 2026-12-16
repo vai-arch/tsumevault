@@ -228,6 +228,14 @@ function arNowRows(tournaments, hide) {
   return out;
 }
 
+// etiqueta de la edición para «Now»: «52nd», «2026-2027» tal cual; un número suelto («31») → «31st»
+function arEdLabel(l) {
+  const v = String(l == null ? '' : l).trim();
+  if (!/^\d+$/.test(v)) return v;
+  const n = +v, t = n % 100;
+  return v + (t >= 11 && t <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
+}
+
 const AR_NOW_GROUPS = ['Title matches & finals', 'Semifinals & quarterfinals', 'Main stage & leagues', 'Final preliminaries', 'Preliminaries'];
 
 // «2027-01-13» → «Jan 13» (la página está en inglés)
@@ -898,10 +906,12 @@ function arRenderNow(box) {
     const g = Math.min(Math.max(x.rank, 0), AR_NOW_GROUPS.length - 1);
     if (g !== grp) { grp = g; box.appendChild(arEl('div', 'fv-rh', AR_NOW_GROUPS[g])); }
     const row = arEl('div', 'fv-g lnk-row now-row');
-    row.appendChild(arEl('span', 'k', x.name));
+    const k = arEl('span', 'k', x.name + ' ');
+    k.appendChild(arEl('span', 'ed', arEdLabel(x.edition)));
+    row.appendChild(k);
     row.appendChild(arEl('span', 'p', x.state));
     row.appendChild(arEl('span', 'r', x.next ? '▸ ' + x.next : (x.last ? 'last ' + arShortDate(x.last) : '')));
-    row.title = `${x.edition} · ${x.sgf}`;
+    row.title = `${x.name} ${arEdLabel(x.edition)} · ${x.sgf}`;
     row.onclick = () => arOpenView({ k: 'edition', id: x.id }, false);
     box.appendChild(row);
   }
