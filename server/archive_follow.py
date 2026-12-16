@@ -621,7 +621,37 @@ def handle_audit(qs):
     return rep
 
 
+NEW_DAYS = 14
+
+
+def handle_new(qs):
+    """/archive/new[?days=14]: las partidas visibles que han conseguido su SGF en los últimos días (sgf_since de
+    kifu_build), de la más reciente a la más antigua; como mucho 600."""
+    try:
+        days = max(1, min(90, int(aa._one(qs, "days") or NEW_DAYS)))
+    except ValueError:
+        days = NEW_DAYS
+    since = (_today() - datetime.timedelta(days=days)).isoformat()
+    con = aa._connect()
+    try:
+        cols = {r[1] for r in con.execute("PRAGMA table_info(ar_games)")}
+        if "sgf_since" not in cols:
+            return {"ready": False, "days": days, "games": []}
+        have = aa.sgf_ids()
+        out = []
+        for r in con.execute(f"""SELECT {aa._GAME_COLS}, g.nivel, g.ronda, g.sgf_since {aa._GAME_FROM}
+                                 WHERE g.visible = 1 AND g.sgf_since >= ? ORDER BY g.sgf_since DESC, g.date DESC, g.id LIMIT 600""", (since,)):
+            d = dict(r)
+            d["has_sgf"] = d["id"] in have
+            out.append(d)
+        total = con.execute("SELECT COUNT(*) FROM ar_games WHERE visible = 1 AND sgf_since >= ?", (since,)).fetchone()[0]
+        return {"ready": True, "days": days, "total": total, "games": out}
+    finally:
+        con.close()
+
+
 ROUTES = {
+    "/archive/new": handle_new,
     "/archive/follow": handle_follow,
     "/archive/edition": handle_edition,
     "/archive/champions": handle_champions,

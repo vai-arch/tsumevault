@@ -23,7 +23,7 @@ RAW = os.path.join(DATA, "raw")
 REPO = os.environ.get("KIFU_REPO", os.path.dirname(HERE))      # raíz del repo: allí estaba el antiguo archive/sgf/
 DB = os.path.join(DATA, "archive.db")
 LISTS = os.path.join(DATA, "lists")
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE ar_meta (key TEXT PRIMARY KEY, value TEXT);
@@ -80,6 +80,7 @@ CREATE TABLE ar_games (
   sgf_path TEXT,                                                    -- <torneo>/<edición>/<id>.sgf (relativo a lists/ y al sgf/ del servidor); NULL si está oculta
   visible INTEGER NOT NULL DEFAULT 1,                               -- 0 = de un torneo 'otros' o duplicada (duplicados.txt): no se muestra
   first_seen TEXT NOT NULL,                                         -- se conserva entre reconstrucciones
+  sgf_since TEXT,                                                   -- cuándo llegó su SGF (vista «New»); NULL = sin SGF o desde antes de saberlo
   nivel TEXT,                                                       -- titulo | principal | preliminar final | preliminar (catalogo.py)
   fuente TEXT,                                                      -- de dónde sale la partida: kifumaster | gte | kifubara
   kifubara TEXT,                                                    -- uuid de kifubara, si la tiene
@@ -263,6 +264,32 @@ def read_csv(name):
         return list(csv.reader(io.StringIO(f.read())))
 
 
+def read_sgf_ledgers():
+    """id → cuándo se bajó o copió su SGF, de los registros de cada fuente (kifubara, GtE, PlayGo, GoGoD, Brouwer).
+    Si hay varios, el primero."""
+    out = {}
+    def put(gid, when):
+        gid = (gid or "").strip().lower()
+        if len(gid) == 32 and when and (gid not in out or when < out[gid]):
+            out[gid] = when
+    for rel in (os.path.join("kifubara", "descargas.tsv"), os.path.join("gte", "descargas.tsv"), os.path.join("playgo", "descargas.tsv")):
+        p = os.path.join(DATA, rel)
+        if os.path.exists(p):
+            for line in open(p, encoding="utf-8", errors="replace"):
+                f = line.rstrip("\n").split("\t")
+                if len(f) >= 4 and f[3] == "ok" and re.match(r"\d{4}-\d{2}-\d{2}", f[0]):
+                    put(f[1], f[0][:19])
+    for name in ("gogod_origen.txt", "aeb_origen.txt"):
+        p = os.path.join(DATA, name)
+        if os.path.exists(p):
+            for line in open(p, encoding="utf-8", errors="replace"):
+                f = line.rstrip("\n").split("\t")
+                m = re.match(r"(\d{4}-\d{2}-\d{2})[_T ]?(\d{2}):?(\d{2}):?(\d{2})?", f[2]) if len(f) >= 3 else None
+                if m:
+                    put(f[0], f"{m.group(1)}T{m.group(2)}:{m.group(3)}:{m.group(4) or '00'}")
+    return out
+
+
 def main():
     os.makedirs(os.path.join(DATA, "logs"), exist_ok=True)
     warnings = []
@@ -277,19 +304,38 @@ def main():
     print(f"Leído: seo/g {ng} ficheros ({len(g)} partidas), seo/te {nte} ({len(te)} eventos), "
           f"seo/t {nt} ({len(t)} torneos), seo/ts {nts} ({len(ts)} ediciones)")
 
-    # first_seen de la base anterior, para no perderlo al reconstruir
-    first_seen = {}
+    # first_seen y sgf_since de la base anterior, para no perderlos al reconstruir
+    first_seen, old_has, old_since = {}, None, {}
     if os.path.exists(DB):
         old = None
         try:   # ojo: usar connect() como gestor de contexto NO cierra la conexión, y en Windows un fichero abierto no se puede sustituir
             old = sqlite3.connect(DB)
             first_seen = dict(old.execute("SELECT id, first_seen FROM ar_games"))
+            old_has = dict(old.execute("SELECT id, has_sgf FROM ar_games"))
+            try:
+                old_since = {k: v for k, v in old.execute("SELECT id, sgf_since FROM ar_games WHERE sgf_since IS NOT NULL")}
+            except sqlite3.Error:
+                pass                                   # base de antes de sgf_since (esquema 8)
         except sqlite3.Error:
             pass
         finally:
             if old is not None:
                 old.close()
     now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    ledger_since = read_sgf_ledgers()
+
+    def sgf_since(gid, has):
+        """Cuándo llegó el SGF: lo que ya se sabía; si no, la fecha de su descarga en los registros; si no, ahora si
+        antes no lo tenía (acaba de llegar); si ya lo tenía antes de que se guardara esto, no se sabe (NULL)."""
+        if not has:
+            return None
+        if old_since.get(gid):
+            return old_since[gid]
+        if ledger_since.get(gid):
+            return ledger_since[gid]
+        if old_has is not None and not old_has.get(gid):
+            return now
+        return None
 
     tmp = DB + ".tmp"
     if os.path.exists(tmp):
@@ -552,10 +598,11 @@ def main():
             has = True                                 # oculta: el SGF cuenta, pero no se mueve
         n_sgf += has
         con.execute("INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, result_text, edition_id, section_id, "
-                    "phase, ord, has_sgf, sgf_path, visible, first_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "phase, ord, has_sgf, sgf_path, visible, first_seen, sgf_since) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (gid, gm.get("event_name"), gm.get("date"), pid(gm.get("b")), pid(gm.get("w")), gm.get("result"),
                      gm.get("result_text"), gm.get("edition_id"), gm.get("section_id"), gm.get("phase"), gm.get("ord"),
-                     int(has), rel, int(gm.get("edition_id") not in hidden_ed and gid not in dups and gid not in hidden_corr), first_seen.get(gid, now)))
+                     int(has), rel, int(gm.get("edition_id") not in hidden_ed and gid not in dups and gid not in hidden_corr),
+                     first_seen.get(gid, now), sgf_since(gid, has)))
     for src, rel in moved:
         print(f"  movido: {src} → lists/{rel}")
     # ediciones que se quedan sin partidas porque correcciones.txt se las llevó todas (la «38th» de una sola partida

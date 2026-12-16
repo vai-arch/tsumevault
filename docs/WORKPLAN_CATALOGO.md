@@ -260,6 +260,13 @@ nuevas (KBL 2026-2027 incluida), 45 de GtE sin ganador o sin fecha se saltan; 0 
 Niveles de las visibles: título 2.504, principal 98.117, preliminar final 623, preliminar 16.792.
 Tests: `tests/test_catalogo.py` (15).
 
+### «New» (16-dic, rama `archivo-nuevas`)
+
+Botón **New** en Following: las partidas que han conseguido su SGF en los últimos 14 días, agrupadas por el día en
+que llegó (`/archive/new?days=N`). `kifu_build` guarda `ar_games.sgf_since` (esquema 9): se conserva entre
+reconstrucciones; si no se sabía, la fecha de su descarga en los registros (kifubara, GtE, PlayGo, GoGoD, Brouwer); si
+no, la del catálogo en el que apareció el SGF. Lo que ya tenía SGF antes de esto y no está en ningún registro: NULL.
+
 ### Resumen «Now» (16-dic, rama `archivo-ahora`)
 
 Botón **Now** en Following: solo los torneos seguidos en juego, una línea cada uno (torneo · fase · próxima partida),

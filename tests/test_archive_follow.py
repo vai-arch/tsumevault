@@ -173,11 +173,24 @@ con.execute("UPDATE ar_tournaments SET gte_campeon = 'Shibano', gte_campeon_id =
 check("C1: campeón distinto del de GtE → ERROR", [c for c in af.handle_audit({"skip_integrity": ["1"], "check": ["C1"]})["checks"]][0]["count"] == 1)
 check("?summary=1 vacía los ejemplos", all(not c["examples"] for c in af.handle_audit({"skip_integrity": ["1"], "summary": ["1"]})["checks"]))
 check("rutas registradas en archive_api", {"/archive/follow", "/archive/edition", "/archive/champions", "/archive/audit", "/archive/agenda"} <= set(aa.GET_ROUTES))
+# ── «New»: partidas que han conseguido su SGF en los últimos días ──
+con.execute("UPDATE ar_games SET sgf_since = ? WHERE id = ?", (D(1) + "T10:00:00", f"{1:032x}"))
+con.execute("UPDATE ar_games SET sgf_since = ? WHERE id = ?", (D(20) + "T10:00:00", f"{2:032x}"))
+con.execute("UPDATE ar_games SET sgf_since = ?, visible = 0 WHERE id = ?", (D(2) + "T10:00:00", f"{3:032x}"))
+con.commit()
+nw = af.handle_new({})
+check("New: solo las de los últimos 14 días y visibles, con has_sgf del disco", nw["ready"] and nw["total"] == 1
+      and [g["id"] for g in nw["games"]] == [f"{1:032x}"] and nw["games"][0]["has_sgf"] and nw["games"][0]["sgf_since"].startswith(D(1)), nw)
+nw30 = af.handle_new({"days": ["30"]})
+check("New ?days=30: también la de hace 20 días, la más reciente primero", [g["id"] for g in nw30["games"]] == [f"{1:032x}", f"{2:032x}"], nw30)
+check("New: ?days raro → 14", af.handle_new({"days": ["x"]})["days"] == 14)
+check("ruta /archive/new registrada", "/archive/new" in aa.GET_ROUTES)
 # catálogo viejo (sin columnas de seguimiento): no rompe
 old = os.path.join(TMP, "old"); os.makedirs(old)
 c2_ = sqlite3.connect(os.path.join(old, "archive.db"))
 c2_.executescript("CREATE TABLE ar_tournaments (slug TEXT, name TEXT, kind TEXT); CREATE TABLE ar_games (id TEXT); CREATE TABLE ar_meta (key TEXT, value TEXT);"); c2_.commit(); c2_.close()
 aa.ARCHIVE_DIR = old
+check("catálogo sin sgf_since: New dice que no está listo", af.handle_new({})["ready"] is False)
 check("catálogo sin esquema 7: follow vacío y A3 en la auditoría", af.handle_follow({}) == {"ready": False, "tournaments": [], "recent": []}
       and {c["id"]: c for c in af.handle_audit({"skip_integrity": ["1"]})["checks"]}["A3"]["severity"] == "ERROR")
 print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))

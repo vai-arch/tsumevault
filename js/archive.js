@@ -46,6 +46,7 @@ function arSanitizeView(v) {
   if (v.k === 'audit') return { k: 'audit' };
   if (v.k === 'agenda') return { k: 'agenda' };
   if (v.k === 'now') return { k: 'now' };
+  if (v.k === 'new') return { k: 'new' };
   return null;
 }
 
@@ -651,6 +652,9 @@ function arRenderFollow(offline) {
   const audit = arEl('button', 'hdr-btn', 'Audit');
   audit.title = 'Consistency checks: champions, results, duplicates, missing SGF';
   audit.onclick = () => arOpenView({ k: 'audit' }, true);
+  const nw = arEl('button', 'hdr-btn', 'New');
+  nw.title = 'Games whose SGF arrived in the last days';
+  nw.onclick = () => arOpenView({ k: 'new' }, true);
   const now = arEl('button', 'hdr-btn', 'Now');
   now.title = 'Summary: followed tournaments in progress and their current stage';
   now.onclick = () => arOpenView({ k: 'now' }, true);
@@ -661,7 +665,7 @@ function arRenderFollow(offline) {
   again.title = 'Reload';
   again.onclick = () => { arFollow = null; arLoadFollow(); };
   head.appendChild(arEl('span', 'grow'));
-  head.appendChild(now); head.appendChild(agenda); head.appendChild(audit); head.appendChild(again);
+  head.appendChild(now); head.appendChild(nw); head.appendChild(agenda); head.appendChild(audit); head.appendChild(again);
   box.appendChild(head);
   const body = arEl('div', 'fw-body');
   box.appendChild(body);
@@ -730,14 +734,16 @@ async function arOpenView(fv, jump) {
       box.scrollTop = 0;
       return;
     }
-    const path = fv.k === 'edition' ? '/archive/edition?id=' + fv.id : fv.k === 'agenda' ? '/archive/agenda' : '/archive/champions?tournament=' + encodeURIComponent(fv.t);
+    const path = fv.k === 'edition' ? '/archive/edition?id=' + fv.id : fv.k === 'agenda' ? '/archive/agenda' : fv.k === 'new' ? '/archive/new'
+      : '/archive/champions?tournament=' + encodeURIComponent(fv.t);
     const { data } = await arFetchJson(path);
     if (seq !== arViewSeq) return;
     box.innerHTML = '';
     arViewTop(box);
     if (data.ready === false) { box.appendChild(arEl('div', 'msg', 'The catalogue on the server is old: run kifu_build and _subir_archivo')); return; }
     if (data.error) { box.appendChild(arEl('div', 'msg', 'Not found')); return; }
-    if (fv.k === 'edition') arRenderEdition(box, data); else if (fv.k === 'agenda') arRenderAgenda(box, data); else arRenderChampions(box, data);
+    if (fv.k === 'edition') arRenderEdition(box, data); else if (fv.k === 'agenda') arRenderAgenda(box, data);
+    else if (fv.k === 'new') arRenderNew(box, data); else arRenderChampions(box, data);
     box.scrollTop = 0;
   } catch (err) {
     if (seq !== arViewSeq) return;
@@ -894,6 +900,40 @@ function arRenderLeague(sec, games) {
   wrap.appendChild(tbl);
   sec.appendChild(wrap);
   sec.appendChild(arEl('div', 'fv-note', (arState.res ? '○ win · ● loss (for the player in the row). ' : '') + 'Tap a mark to open the game.'));
+}
+
+// «New»: partidas que han conseguido su SGF en los últimos días, agrupadas por el día en que llegó
+function arNewDays(games) {
+  const out = [];
+  for (const g of games || []) {
+    const day = String(g.sgf_since || '').slice(0, 10);
+    if (!out.length || out[out.length - 1].day !== day) out.push({ day, games: [] });
+    out[out.length - 1].games.push(g);
+  }
+  return out;
+}
+
+function arRenderNew(box, d) {
+  box.appendChild(arEl('h2', '', 'New'));
+  const n = d.total || 0, shown = (d.games || []).length;
+  box.appendChild(arEl('div', 'facts', `${n} game${n === 1 ? '' : 's'} got their SGF in the last ${d.days} days`
+    + (shown < n ? ` · showing the latest ${shown}` : '')));
+  if (!shown) { box.appendChild(arEl('div', 'msg', 'Nothing new')); return; }
+  for (const grp of arNewDays(d.games)) {
+    box.appendChild(arEl('div', 'fv-rh', `${arShortDate(grp.day)} · ${grp.games.length}`));
+    for (const g of grp.games) {
+      const p = arRowParts(g, { global: true, phaseChosen: true, hide: !arState.res });
+      const row = arEl('div', 'g-row ' + (g.has_sgf ? 'has' : 'no'));
+      row.appendChild(arEl('span', 'd', p.date));
+      row.appendChild(arPlayersEl('p', arBW(p), p.win));
+      row.appendChild(arEl('span', 'r', p.result));
+      row.appendChild(arEl('span', 'x', [g.tournament_name, g.edition, g.ronda || AR_NIVEL[g.nivel] || ''].filter(Boolean).join(' · ')));
+      row.title = p.title;
+      row.style.cursor = 'pointer';
+      row.onclick = () => g.has_sgf ? arOpenGame(g, row) : arOpenView({ k: 'edition', id: g.edition_id }, true);
+      box.appendChild(row);
+    }
+  }
 }
 
 function arRenderNow(box) {

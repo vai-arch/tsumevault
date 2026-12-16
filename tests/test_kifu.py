@@ -254,6 +254,27 @@ try:
     db = sqlite3.connect(os.path.join(DATA, "archive.db"))
     check("reconstruir conserva first_seen y no cuenta nuevas", rc == 0 and dict(db.execute("SELECT id, first_seen FROM ar_games")) == fs and "nuevas: 0" in out, out[-300:])
     check("reconstruir no borra los SGF de las carpetas", os.path.exists(os.path.join(L52, M[0] + ".sgf")) and os.path.exists(os.path.join(L52, M[1] + ".sgf")) and "sgf_movidos: 0" in out)
+    since = lambda gid: db.execute("SELECT sgf_since FROM ar_games WHERE id=?", (gid,)).fetchone()[0]
+    check("sgf_since: las que ya tenían SGF desde el primer catálogo, sin fecha (no se sabe)", since(M[0]) is None and since(M[1]) is None and since(M[2]) is None)
+    db.close()
+    # llega un SGF nuevo (M[2]); otro (M[3]) llega con su descarga en un registro; y M[4], copiado de GoGoD
+    open(os.path.join(L52, M[2] + ".sgf"), "w").write("(;GM[1])")
+    open(os.path.join(L52, M[3] + ".sgf"), "w").write("(;GM[1])")
+    open(os.path.join(L52, M[4] + ".sgf"), "w").write("(;GM[1])")
+    os.makedirs(os.path.join(DATA, "playgo"), exist_ok=True)
+    open(os.path.join(DATA, "playgo", "descargas.tsv"), "w", encoding="utf-8").write(
+        f"cuando\tid\tgame_key\testado\n2026-12-10T08:00:00\t{M[3]}\tk\tok\n2026-12-11T08:00:00\t{M[5]}\tk\thttp 404\n")
+    open(os.path.join(DATA, "gogod_origen.txt"), "a", encoding="utf-8").write(f"{M[4]}\t1970-00-00h\t2026-12-16_163738\n")
+    rc, out = build()
+    db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    check("sgf_since: la que acaba de llegar, con la fecha de este catálogo", rc == 0 and (since(M[2]) or "")[:4] >= "2026" and since(M[2]) == db.execute("SELECT value FROM ar_meta WHERE key='built_at'").fetchone()[0])
+    check("sgf_since: la del registro de PlayGo, con su fecha; la de GoGoD, con la de origen", since(M[3]) == "2026-12-10T08:00:00" and since(M[4]) == "2026-12-16T16:37:38", (since(M[3]), since(M[4])))
+    check("sgf_since: la que no tiene SGF, nada (aunque el registro la nombre sin ok)", since(M[5]) is None)
+    first = since(M[2])
+    db.close()
+    rc, out = build()
+    db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    check("sgf_since: se conserva al reconstruir", since(M[2]) == first and since(M[3]) == "2026-12-10T08:00:00")
     db.close()
 
     # ── 6. promocionar torneos de otros eventos ──

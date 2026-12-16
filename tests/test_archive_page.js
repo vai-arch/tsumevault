@@ -125,6 +125,9 @@ check('Now: liga por equipos sin marcador', nr[2].state === 'League', nr[2].stat
 const nh = R(`arNowRows([{ name: 'Meijin', team: false, current: null, also: { id: 2, label: '52nd', sgf: 4, games: 4, score: '2–1', leader: { name: 'Shibano' }, phase: { text: 'Title match', rank: 0 } } }], true)`);
 check('Now: con resultados ocultos, sin marcador ni líder', nh[0].state === 'Title match', nh[0].state);
 check('Now: etiqueta de edición', R(`[arEdLabel('52nd'), arEdLabel('31'), arEdLabel('2026-2027'), arEdLabel(12), arEdLabel('2'), arEdLabel(null)].join('|')`) === '52nd|31st|2026-2027|12th|2nd|', R(`[arEdLabel('31'), arEdLabel(12)].join('|')`));
+check('New: vista guardable', R(`JSON.stringify(arSanitizeView({ k: 'new' }))`) === '{"k":"new"}');
+const nd = R(`arNewDays([{ id: 'a', sgf_since: '2026-12-16T05:40:00' }, { id: 'b', sgf_since: '2026-12-16T05:39:00' }, { id: 'c', sgf_since: '2026-12-15T21:10:00' }])`);
+check('New: agrupadas por el día en que llegó el SGF', nd.map(x => x.day + ':' + x.games.map(g => g.id).join('')).join(' ') === '2026-12-16:ab 2026-12-15:c', J(nd));
 check('Now: vista guardable', R(`JSON.stringify(arSanitizeView({ k: 'now' }))`) === '{"k":"now"}');
 const ad = R(`arAgendaDays([{date:'2026-12-14',name:'a'},{date:'2026-12-15',name:'b'},{date:'2026-12-15',name:'c'},{date:'2027-01-13',name:'d'}], '2026-12-15')`);
 check('agenda: por días, pasado/hoy/futuro', eq(ad.map(x => [x.date, x.when, x.events.length]), [['2026-12-14', 'past', 1], ['2026-12-15', 'today', 2], ['2027-01-13', 'future', 1]]));
