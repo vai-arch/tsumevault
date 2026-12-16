@@ -852,6 +852,12 @@ try:
     check("SV1: sin Origin (script propio) no exige cabecera → 200", st == 200, f"st={st}")
     st, _, _ = req("/sync/player_state", "POST", {"ops": []}, origin=GH)
     check("SV1: /sync/player_state (lecciones) exento → no 426", st != 426, f"st={st}")
+    _hoy = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+    st, body, _ = req("/sync/player_state", "POST", {"ops": [
+        {"kind": "studied", "id": 901, "value": True, "t": _hoy}, {"kind": "studied", "id": 902, "value": True, "t": "2026-01-01T10:00:00Z"},
+        {"kind": "studied", "id": 903, "value": False, "t": _hoy}, {"kind": "recorded", "id": 904, "value": True, "t": _hoy}]})
+    check("player_state: studied_recent solo trae los Done de ayer u hoy, con su fecha",
+          st == 200 and body.get("studied_recent") == {"901": _hoy} and body.get("studied") == [901, 902] and body.get("recorded") == [904], f"{body}")
     st, _, _ = req("/ai/analysis_status", "POST", {"uuids": []}, origin=GH)
     check("SV1: /ai/* exento → 200", st == 200, f"st={st}")
     _r = urllib.request.Request(BASE + "/sync/push", method="OPTIONS", headers={"Origin": GH})

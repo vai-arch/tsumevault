@@ -5853,6 +5853,9 @@
     let llCourses = null;    // Map "coleccion\u0000capitulo" -> {type, course, ids:[lessonId]}
     let llGroups = null;     // Map lessonId -> grupo {type, course, name, ids:[lessonId]} (guo_juan)
     let llStudied = null;    // Set de lessonId estudiados
+    let llRecent = {};       // lessonId -> ISO de los marcados Done desde ayer (servidor)
+    let llTypes = null;      // Map lessonId -> typeName (de qué fuente es un clip)
+    let llOrder = null;      // Map lessonId -> posición: por nombre de clip y, a igual nombre, la del catálogo
     let llLoading = null;
     function llBuildCourses(rows) {
       const m = new Map();
@@ -5875,6 +5878,11 @@
         byId.set(Number(r.lessonId), g);
       }
       return byId;
+    }
+    function llBuildOrder(rows) {
+      const l = (rows || []).filter(Boolean).map((r, i) => ({ id: Number(r.lessonId), name: r.lessonName || '', i }));
+      l.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.i - b.i);
+      return new Map(l.map((x, i) => [x.id, i]));
     }
     function llLessonIds(sgfPaths) {   // lessonId de cada ruta, sin repetir, en orden
       const out = [];
@@ -5911,11 +5919,15 @@
             const rows = ((await r.json()) || {}).rows;
             llCourses = llBuildCourses(rows);
             llGroups = llBuildGroups(rows);
+            llTypes = new Map((rows || []).filter(Boolean).map(r => [Number(r.lessonId), r.typeName || '']));
+            llOrder = llBuildOrder(rows);
           }
           if (!llStudied || refreshStudied) {
             const r = await fetch(LL_STATE_URL, { cache: 'no-cache' });
             if (!r.ok) return;
-            llStudied = new Set((((await r.json()) || {}).studied || []).map(Number));
+            const d = (await r.json()) || {};
+            llStudied = new Set((d.studied || []).map(Number));
+            llRecent = d.studied_recent || {};
           }
         } catch (e) { }
       })();
@@ -5935,9 +5947,61 @@
         else { a.removeAttribute('href'); a.title = ''; }
       }
     }
-    // Al volver a la app (p. ej. tras marcar Done en la pestaña de lecciones) se refrescan los glifos.
+    // ── Lección desde Review: 📖 N en la fila de las fuentes de lecciones ──
+    // Lecciones sin terminar (algún clip sin Done) de los capítulos con mostrar=1 y problemas visibles;
+    // los trozos "(i/n)" de guo_juan son una sola. Orden: menor nivel (sin dificultad, al final), dentro del
+    // nivel primero las empezadas, y luego diff_avg y nombre. next = primer clip sin Done.
+    function localLessonCandidates(source) {
+      if (!llCourses || !llStudied) return [];
+      const chaps = dbQuery(`
+        SELECT chapters.id, chapters.name, chapters.diff_avg, c.name AS collection_name
+        FROM chapters LEFT JOIN collections c ON c.source = chapters.source AND c.set_id = chapters.set_id
+        WHERE chapters.source = ? AND chapters.mostrar = 1 AND ${CH_HAS_VISIBLE}`, [source]);
+      const paths = new Map();
+      if (source === LL_LESSON_SOURCE) for (const r of dbQuery('SELECT chapter_id, sgf_path FROM problems WHERE source=?', [source])) {
+        if (!paths.has(r.chapter_id)) paths.set(r.chapter_id, []);
+        paths.get(r.chapter_id).push(r.sgf_path);
+      }
+      const by = new Map();   // curso o grupo -> candidata
+      for (const ch of chaps) {
+        const g = source === LL_LESSON_SOURCE ? llLessonIds(paths.get(ch.id)).map(id => llGroups.get(id)).find(Boolean)
+          : llCourses.get((ch.collection_name || '') + '\u0000' + (ch.name || ''));
+        if (!g) continue;
+        const done = g.ids.filter(id => llStudied.has(id)).length;
+        if (done >= g.ids.length) continue;
+        const prev = by.get(g);
+        if (prev) { if (ch.diff_avg != null && (prev.diff_avg == null || ch.diff_avg < prev.diff_avg)) prev.diff_avg = ch.diff_avg; continue; }
+        const next = g.ids.filter(id => !llStudied.has(id)).sort((a, b) => llOrder.get(a) - llOrder.get(b))[0];
+        by.set(g, { course: g.course, name: g.name || '', diff_avg: ch.diff_avg, done, total: g.ids.length, next });
+      }
+      const lvl = (c) => Math.round(c.diff_avg / 100);
+      return [...by.values()].sort((a, b) =>
+        (a.diff_avg == null) - (b.diff_avg == null) || (a.diff_avg == null ? 0 : lvl(a) - lvl(b))
+        || (a.done === 0) - (b.done === 0) || (a.diff_avg ?? 0) - (b.diff_avg ?? 0)
+        || a.course.localeCompare(b.course, undefined, { numeric: true }) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    }
+    // Límite diario: algún clip de la fuente marcado Done hoy (día local), desde cualquier dispositivo.
+    function llSourceStudiedToday(source, today = localDateStr()) {
+      if (!llTypes) return false;
+      const types = new Set([...llCourses.values()].map(c => c.type));   // tipos de los cursos de awesome_lessons
+      return Object.entries(llRecent).some(([id, t]) => llTypes.has(Number(id)) && types.has(llTypes.get(Number(id))) === (source === LL_SOURCE)
+        && localDateStr(new Date(t)) === today);
+    }
+    function rvLessonButton(cands, doneToday) {   // mismos estados que rvRunButton
+      const n = cands.length;
+      if (!n && !doneToday) return null;
+      const started = cands.filter(c => c.done > 0).length;
+      const left = n ? `${n} ${n === 1 ? 'lección' : 'lecciones'} por estudiar (${started} empezada${started === 1 ? '' : 's'} · ${n - started} sin empezar)` : '';
+      const text = n ? `📖 ${n}` : '📖';
+      if (doneToday) return { text, cand: null, title: 'Lección de hoy hecha' + (n ? ' · ' + left : '') };
+      const c = cands[0];
+      return { text, cand: c, title: `${left}\nSiguiente: ${[c.course, c.name].filter(Boolean).join(' · ')} · ${diffLabel(c.diff_avg)} · ${c.done}/${c.total}` };
+    }
+    function launchLesson(c) { window.open('player?id=' + c.next, '_blank', 'noopener'); }
+    function rvRefreshLessons() { llLoad(true).then(() => renderGlobalPending()); }
+    // Al volver a la app (p. ej. tras marcar Done en la pestaña de lecciones) se refrescan los glifos y el 📖 de Review.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && llCourses) llLoad(true).then(() => llPaint());
+      if (document.visibilityState === 'visible' && llCourses) llLoad(true).then(() => { llPaint(); renderGlobalPending(); });
     });
     async function renderChapterList(col, chapDiv) {
       chapDiv.innerHTML = `<div style="padding:8px 24px;font-family:var(--mono);font-size:8px;color:var(--dim2)">Loading…</div>`;
@@ -6735,7 +6799,9 @@
         // que no muestra ▶). Sin `disabled`: asi el tooltip sigue saliendo al pasar el S Pen.
         // RC1: el boton lleva cuantos capitulos quedan por trabajar (▶ N).
         const pure = isRunFromReviewSource(source);
-        const rb = pure ? rvRunButton(localRunCandidates(source), localSourceRunDoneToday(source)) : null;
+        const lesson = LL_SOURCES.has(source);   // fuentes de lecciones: 📖 siguiente lección, con las mismas reglas
+        const rb = pure ? rvRunButton(localRunCandidates(source), localSourceRunDoneToday(source))
+          : lesson ? rvLessonButton(localLessonCandidates(source), llSourceStudiedToday(source)) : null;
         const cand = rb && rb.cand;
         if (rb) {
           const runBtn = document.createElement('button');
@@ -6743,7 +6809,7 @@
           runBtn.textContent = rb.text;
           runBtn.title = rb.title;
           runBtn.style.cssText = `grid-column:2;background:transparent;border:1px solid var(--border2);color:${cand ? 'var(--gold)' : 'var(--dim2)'};cursor:${cand ? 'pointer' : 'default'};font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;${cand ? '' : 'opacity:.4;'}`;
-          if (cand) runBtn.addEventListener('click', e => { e.stopPropagation(); launchChapterRun(cand); });
+          if (cand) runBtn.addEventListener('click', e => { e.stopPropagation(); if (lesson) launchLesson(cand); else launchChapterRun(cand); });
           else runBtn.setAttribute('aria-disabled', 'true');
           row.appendChild(runBtn);
         }
@@ -10215,7 +10281,7 @@
       if (name === 'focus') renderFocusTab(); if (name === 'collections') refreshCollectionStats(); // FC3/FC5
       // F6: refrescar pendientes al entrar en review (cubre runs normales u
       // otros flujos que tocaron SM-2 fuera de la pestana).
-      if (name === 'review') { renderGlobalPending(); refreshReviewMaturity(); }
+      if (name === 'review') { renderGlobalPending(); refreshReviewMaturity(); rvRefreshLessons(); }
     }));
 
     // ══ RESPONSIVE ══

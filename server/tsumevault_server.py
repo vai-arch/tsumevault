@@ -2239,12 +2239,19 @@ def _player_state_save(data):
 
 
 def handle_get_player_state(qs):
-    """Devuelve {studied:[ids], recorded:[ids]} con las lecciones marcadas."""
+    """Devuelve {studied:[ids], recorded:[ids]} con las lecciones marcadas, y
+    studied_recent {id: ISO}: las marcadas desde ayer (UTC), para que la app sepa
+    si hoy (día local del cliente) ya se ha estudiado algo."""
     data = _player_state_load()
-    return {
+    out = {
         k: sorted(int(i) for i, e in data[k].items() if e.get("v"))
         for k in PLAYER_STATE_KINDS
     }
+    since = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+    out["studied_recent"] = {
+        i: e["t"] for i, e in data["studied"].items() if e.get("v") and e.get("t", "")[:10] >= since
+    }
+    return out
 
 
 def handle_post_player_state(body):

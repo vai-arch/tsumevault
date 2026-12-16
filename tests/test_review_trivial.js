@@ -60,7 +60,7 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   vm.runInContext(names.map(n => (src.includes('async function ' + n + '(') ? 'async ' : '') + fnSource(n)).join('\n\n'), ctx);
   vm.runInContext(src.match(/const SOURCE_GROUPS = \[[\s\S]*?\n\s*\];/)[0], ctx);
   vm.runInContext(src.match(/const CH_HAS_VISIBLE = [^\n]*/)[0], ctx);
-  vm.runInContext(`var PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
+  vm.runInContext(`var LL_SOURCES = new Set(), PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
     var TRIV_MIN = 3, TRIV_SECS = 5, TRIV_WEEKS = 4, rvTrivial = false;
     function changeSource(src, opts) { changeSourceCalls.push(src); }
     function startRun(o) { }`, ctx);

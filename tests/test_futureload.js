@@ -61,6 +61,7 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   // Globales de la página (en la página son let; aquí var para poder cambiarlas desde el test).
   vm.runInContext(`var PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a', rvTrivial = false;
     async function changeSource(src, opts) { changeSourceCalls.push(src); await null; currentSource = src; }
+    var LL_SOURCES = new Set(['awesome_lessons', 'guo_juan']); function localLessonCandidates() { return []; } function llSourceStudiedToday() { return false; } function rvLessonButton() { return null; }   // 📖: tests/test_review_lesson.js
     var sourceReviewStarting = false, reviewCalls = []; async function startReview() { reviewCalls.push(currentSource + '|' + document.getElementById('rv-col').value); await null; }
     var startRunCalls = []; function startRun(o) { startRunCalls.push(o); }`, ctx);
   const run = c => vm.runInContext(c, ctx);
