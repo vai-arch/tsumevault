@@ -33,18 +33,18 @@ class El {
   check('el service worker guarda js/game_stats.js', rd('sw.js').includes("'/tsumevault/js/game_stats.js'"));
 
   // ── de la partida a los números ──
-  const M = (o) => Object.assign({ n: 60, acc: 50, loss: [1, 2, 3], cnt: [25, 25, 10], bl: 3 }, o), sg = (n, tt) => '(;SZ[19]' + Array.from({ length: n }, (_, i) => `;${'BW'[i % 2]}[aa]${tt && i % 2 === 0 ? `TT[${tt}]` : ''}`).join('') + ')';
+  const M = (o) => Object.assign({ n: 60, acc: 50, all: 1.8, loss: [1, 2, 3], cnt: [25, 25, 10], bl: 3 }, o), sg = (n, tt) => '(;SZ[19]' + Array.from({ length: n }, (_, i) => `;${'BW'[i % 2]}[aa]${tt && i % 2 === 0 ? `TT[${tt}]` : ''}`).join('') + ')';
   ctx.__ai = [{ uuid: 'a', played_at: '2026-12-01', ai_level: 'katago:rank_8k', my_color: 'B', handicap: 0, sgf: sg(120, 6) }, { uuid: 'h', played_at: '2026-12-02', ai_level: 'human:local', my_color: 'B', handicap: 0, sgf: sg(120) },
     { uuid: 'b', played_at: '2026-12-03', ai_level: 'gnugo:10', my_color: 'W', handicap: -3, sgf: sg(120) }];
   ctx.__m = { a: M(), h: M() };
   let r = run('gsFromAi(__ai, __m)');
-  check('IA: números, segundos míos y sin las de otra persona', J(r[0]) === J({ id: 'a', at: '2026-12-01', even: true, moves: 120, pc: true, acc: 50, l0: 1, l1: 2, l2: 3, bl: 5, s: 6 }) && r.length === 2, J(r));
-  check('sin análisis del PC ni tiempos: vacío, no cero; handicap dado', J(r[1]) === J({ id: 'b', at: '2026-12-03', even: false, moves: 120, pc: false, acc: null, l0: null, l1: null, l2: null, bl: null, s: null }), J(r[1]));
+  check('IA: números, segundos míos y sin las de otra persona', J(r[0]) === J({ id: 'a', at: '2026-12-01', even: true, moves: 120, pc: true, acc: 50, la: 1.8, l0: 1, l1: 2, l2: 3, bl: 5, s: 6 }) && r.length === 2, J(r));
+  check('sin análisis del PC ni tiempos: vacío, no cero; handicap dado', J(r[1]) === J({ id: 'b', at: '2026-12-03', even: false, moves: 120, pc: false, acc: null, la: null, l0: null, l1: null, l2: null, bl: null, s: null }), J(r[1]));
   ctx.__fx = [{ id: 'fox:1', played_at: 'x', handicap: 1, moves: 200, duration_s: 1500 }, { id: 'fox:2', played_at: 'x', handicap: 2, moves: 200, duration_s: null }]; ctx.__m2 = { 'fox:1': M({ cnt: [25, 47, 9] }) };
   r = run('gsFromServer(__fx, __m2)');
   check('Fox: handicap 1 es igualada, 2 no; segundos entre todas las jugadas', r[0].even && !r[1].even && r[0].s === 7.5 && r[1].s === null, J(r));
   check('una fase con menos de 10 jugadas mías no cuenta', r[0].l1 === 2 && r[0].l2 === null);
-  const E = (i, o) => Object.assign({ id: 'p' + i, at: '2026-11-' + String(i).padStart(2, '0'), even: i % 2 === 0, moves: 200, pc: true, acc: 50, l0: 1, l1: 1, l2: 1, bl: 4, s: 5 }, o);
+  const E = (i, o) => Object.assign({ id: 'p' + i, at: '2026-11-' + String(i).padStart(2, '0'), even: i % 2 === 0, moves: 200, pc: true, acc: 50, la: 1, l0: 1, l1: 1, l2: 1, bl: 4, s: 5 }, o);
   ctx.__e = [E(3), E(1), E(2), E(4, { moves: 49 }), E(5, { moves: 50 })];
   const ids = (f) => run(`gsPick(__e, '${f}')`).map(e => e.id).join();
   check('de antigua a reciente, sin las de menos de 50 jugadas, y filtros', ids('all') === 'p1,p2,p3,p5' && ids('even') === 'p2' && ids('hc') === 'p1,p3,p5', [ids('all'), ids('even'), ids('hc')]);
@@ -64,18 +64,37 @@ class El {
   const tk = (a, b) => J(run(`gsTicks(${a}, ${b})`));
   check('eje con números redondos que abarcan los datos', tk(37, 62) === '[30,40,50,60,70]' && tk(0.4, 2.3) === '[0,0.5,1,1.5,2,2.5]' && tk(5, 5) === '[4,4.5,5,5.5,6]' && tk(0, 4) === '[0,1,2,3,4]', [tk(37, 62), tk(0.4, 2.3), tk(5, 5), tk(0, 4)]);
 
+  // ── nivel parecido (docs/REFERENCIA_NIVELES.md) ──
+  const md = rd('docs/REFERENCIA_NIVELES.md').split('## Media\n')[0].split('\n').filter(l => /^\| (\d+[kd]|Pro|Top pro) /.test(l)).map(l => l.split('|').slice(2, 6).map(x => +x.trim().replace(',', '.')));
+  const ref = run('GS_REF'), K = ['la', 'l0', 'l1', 'l2'];
+  check('la tabla del código es la del documento, y siempre baja', md.length === 26 && run('GS_RANKS.length') === 26 && K.every((k, j) => ref[k].length === 26 && ref[k].every((v, i) => Math.abs(v - md[i][j]) < 0.0051 && (!i || v <= ref[k][i - 1]))));
+  const pos = (id, x) => run(`gsRankPos('${id}', ${x})`), nm = (id, x) => run(`gsRankName(gsRankPos('${id}', ${x}))`);
+  check('posición: exacta, entre dos, tramo plano por su centro y fuera', pos('l0', 2.37) === 0 && Math.abs(pos('l0', 2.275) - 0.5) < 1e-9 && pos('la', 3.62) === 3.5 && pos('la', 9) === -1 && pos('la', 0.1) === 26);
+  check('nombres', nm('l0', 1.85) === '12k' && nm('l2', 4.63) === '14k' && nm('la', 0.8) === '9d' && nm('la', 0.57) === 'pro' && nm('la', 9) === 'menos de 15k' && nm('la', 0.1) === 'élite', [nm('l0', 1.85), nm('l2', 4.63), nm('la', 0.8)]);
+  const lv = (v, o) => { ctx.__l = v.map((x, i) => E(i + 1, Object.assign({ l0: x }, o))); return run("gsLevel(__l, 'l0')"); };
+  check('mediana, no media: una partida desastrosa no hunde el nivel', lv([1.85, 1.85, 1.85, 1.85, 1.85, 1.85, 9]).name === '12k');
+  r = lv([1.5, 1.7, 1.85, 2.0, 2.2]); check('con su margen a cada lado', r.name === '12k' && r.lo === '13k' && r.hi === '9k' && r.n === 5, J(r));
+  check('menos de 5: no se dice', lv([1.85, 1.85, 1.85, 1.85]).name === null); check('las de menos de 100 jugadas no valen', lv(seq(8, () => 1.85), { moves: 99 }).n === 0);
+  check('números de antes del cambio de cortes: no se comparan', lv(seq(8, () => 1.85), { la: null }).n === 0);
+  r = lv([...seq(5, () => 2.37), ...seq(10, () => 1.21)]); check('solo las 10 últimas', r.n === 10 && r.name === '1k', J(r));
+
   // ── pintura ──
   const list = seq(24, i => E(i + 1, { acc: i < 14 ? 40 + i % 3 : 55 + i % 3, l0: i < 14 ? 1 + i % 2 / 10 : 2 + i % 2 / 10, l1: i % 5, s: i < 14 ? 5 + i % 2 / 10 : 9 + i % 2 / 10, even: true })); ctx.__list = list; ctx.__cards = list.map(e => ({ id: e.id }));
   const paint = (shared = false, l = '__list') => { root = new El('div'); ctx.__root = root; run(`gsRender(__root, ${l}, __cards, ${shared})`); return root; };
   const row = (id) => root.all(e => e.dataset.gsRow === id)[0], cell = (id, k) => row(id).children[k];
   paint();
-  check('medias: cabecera, seis filas y cuántas partidas', root.textContent.includes('RendimientoTodasIgualadasHandicapGráficaÚltimas 10AntesCambio') && root.all(e => e.dataset.gsRow).length === 6 && root.textContent.endsWith('24 partidas, 24 con el análisis del PC (✓✓)'), root.textContent);
+  check('medias: cabecera, siete filas y cuántas partidas', root.textContent.includes('RendimientoTodasIgualadasHandicapGráficaÚltimas 10AntesCambio') && root.all(e => e.dataset.gsRow).length === 7 && root.textContent.endsWith('24 partidas, 24 con el análisis del PC (✓✓)'), root.textContent);
   check('Accuracy que sube: verde', cell('acc', 3).textContent.startsWith('+15') && cell('acc', 3).style.cssText.includes('--ok-bright') && cell('acc', 3).title === 'Mejora clara', cell('acc', 3).textContent);
   check('perder más puntos: rojo', cell('l0', 3).textContent === '+1.00' && cell('l0', 3).style.cssText.includes('--accent'));
   check('cambio pequeño: gris', cell('l1', 3).style.cssText.includes('--dim2') && cell('l1', 3).title.startsWith('Dentro de lo que'));
   check('sin cambio: =', cell('l2', 3).textContent === '=');
   check('los segundos nunca llevan color', cell('s', 3).textContent === '+4.0' && cell('s', 3).style.cssText.includes('--dim2'), cell('s', 3).textContent);
-  check('en Fox se avisa de que los segundos son de los dos', paint(true) && cell('s', 0).textContent === 'Segundos por jugada (los dos)' && row('s').title.includes('del rival'));
+  check('en Fox se avisa de que los segundos son de los dos', paint(true) && cell('s', 0).textContent === 'Segundos (los dos)' && row('s').title.includes('del rival'));
+  const LV = (id) => root.all(e => e.dataset.gsLevel === id)[0].children.map(c => c.textContent).join('|');
+  paint(false); check('contra la IA no sale el nivel', !root.all(e => e.id === 'gs-levels').length);
+  ctx.__lvl = seq(10, i => E(i + 1, { la: 3.4 + i / 20, l0: 1.85, l1: null, l2: i < 3 ? 4 : null })); paint(true, '__lvl');
+  check('nivel por fase, con margen o lo que falta', LV('la').startsWith('Toda la partida|12k|entre 1') && LV('l0') === 'Apertura|12k|10 partidas' && LV('l1') === 'Medio juego|–|faltan partidas (0 de 5)' && LV('l2') === 'Final|–|faltan partidas (3 de 5)', [LV('la'), LV('l0'), LV('l1'), LV('l2')].join(' // '));
+  paint(true);
   row('l1').on.click();
   const pref = () => JSON.parse(store.play_stats_rend);
   check('tocar una fila abre su gráfica y se recuerda', pref().view === 'chart' && pref().metric === 'l1' && root.all(e => e.tag === 'circle').length === 24 && root.all(e => e.tag === 'polyline')[0].at.points.split(' ').length === 20);
@@ -84,7 +103,7 @@ class El {
   check('tocar cerca de un punto dice qué partida es', info().textContent.startsWith('2026-11-06: 0.00 · media'), info().textContent);
   info().all(e => e.tag === 'button')[0].on.click(); check('y la abre', J(opened) === '["p6"]');
   const sel = root.all(e => e.id === 'gs-metric')[0]; sel.value = 'bl'; sel.on.change(); check('cambiar de métrica', pref().metric === 'bl' && info().textContent.includes('mejor cuanto más bajo'));
-  root.all(e => e.id === 'gs-view')[0].on.click(); check('el botón vuelve a las medias', pref().view === 'avg' && root.all(e => e.dataset.gsRow).length === 6);
+  root.all(e => e.id === 'gs-view')[0].on.click(); check('el botón vuelve a las medias', pref().view === 'avg' && root.all(e => e.dataset.gsRow).length === 7);
   root.all(e => e.tag === 'button' && e.textContent === 'Handicap')[0].on.click(); check('filtro sin partidas: lo dice y no falla', pref().filter === 'hc' && root.textContent.includes('Aún no hay partidas analizadas en el PC') && root.textContent.includes('0 partidas'));
   root.all(e => e.id === 'gs-view')[0].on.click(); check('gráfica sin datos', root.textContent.includes('Aún no hay partidas con este dato'));
   store.play_stats_rend = J({ view: 'chart', metric: 'acc' }); ctx.__one = [E(1)]; paint(false, '__one'); check('una sola partida: un punto, sin línea', root.all(e => e.tag === 'circle').length === 1 && root.all(e => e.tag === 'polyline').length === 0 && !/NaN/.test(J(root.all(e => e.tag === 'circle')[0].at)));

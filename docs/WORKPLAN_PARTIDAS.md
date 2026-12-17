@@ -1,6 +1,6 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic y desplegado el mismo día; primera partida subida desde el PC de casa. Bloque 4 (estadísticas) aprobado, programado y probado el 17-dic (rama `estadisticas`); pendiente de desplegar.**
+Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic y desplegado el mismo día; primera partida subida desde el PC de casa. Bloque 4 (estadísticas) aprobado, programado y probado el 17-dic y desplegado el mismo día. Nivel por fase (10.6) programado y probado el 17-dic (rama `nivel-por-fase`); pendiente de desplegar.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
@@ -8,7 +8,7 @@ Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 | **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Hecho |
 | 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Desplegado; pendiente de probar (sección 8) |
 | 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Desplegado; primera pasada completa en marcha (sección 9) |
-| 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Programado y probado; pendiente de desplegar (sección 10) |
+| 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Desplegado; nivel por fase pendiente de desplegar (10.6) |
 
 Los requisitos completos están en Notion (TVREQ-46).
 
@@ -253,7 +253,7 @@ Un bloque plegable «Rendimiento», el mismo en la página de la IA y en la de F
 | Métrica | Cómo se calcula |
 |---|---|
 | Accuracy | Fórmula de KaTrain 1.21 (`game_report`): 100 × 0,75^(pérdida media ponderada). Pesan más las jugadas difíciles |
-| Puntos perdidos por jugada: apertura, medio juego, final | Media de mis jugadas 1–50, 51–144 y desde la 145 (cortes de KaTrain) |
+| Puntos perdidos por jugada: apertura, medio juego, final | Media de mis jugadas 1–60, 61–150 y desde la 151, con un tope de 30 puntos por jugada (los de la referencia de 10.6; antes, los cortes de KaTrain) |
 | Errores graves | Jugadas mías que pierden 12 puntos o más, por cada 100 |
 | Segundos por jugada | IA: lo que pensé yo en cada una. Fox: duración entre jugadas, de los dos, porque Fox no da más; se indica |
 
@@ -291,3 +291,14 @@ La Accuracy y el resto, contra la propia función de KaTrain con los mismos dato
 | La Accuracy no coincide con la que enseña KaTrain | Misma fórmula, pero depende del modelo y las visitas. Sirve para compararse con uno mismo |
 | Partidas ya decididas: se pierden puntos sin importancia | Entran. Si distorsionan, se pueden excluir después sin repetir análisis |
 | Rivales de nivel distinto | Cada servidor va aparte; la IA mezcla niveles. Se revisa con los datos delante |
+
+### 10.6 Nivel por fase (pedido por Victor el 17-dic)
+
+En la página de Fox, bajo las medias: a qué rango de Fox se parecen los puntos que pierdo, en toda la partida y en cada fase por separado (puedo ser 12k en apertura y 14k en el final).
+
+- **Referencia:** GoRankData, copiada en `docs/REFERENCIA_NIVELES.md` con su método y sus límites. La copia no se actualiza sola.
+- **Cálculo:** mediana de mis últimas 10 partidas de 100 jugadas o más, buscada en la tabla de medianas por rango de esa fase, interpolando entre rangos.
+- **Margen:** un error típico de la mediana a cada lado. Entre 10k y 1k las pérdidas cambian poco, así que el margen es ancho. Con menos de 5 partidas no se dice nivel.
+- **Para comparar lo mismo:** fases 1–60, 61–150 y 151 en adelante, y tope de 30 puntos por jugada. Sube `METRICS_VERSION` a 2: el servidor rehace los números al arrancar, sin analizar nada otra vez.
+- **La Accuracy no tiene nivel:** la de GoRankData se calcula de otra forma y no es comparable con la de KaTrain.
+- **Contra la IA no sale:** elijo yo el rival y muchas partidas están decididas pronto, así que saldría un nivel demasiado bueno.

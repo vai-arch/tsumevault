@@ -35,17 +35,19 @@ def partida(seed, n):
 
 
 # Accuracy y mean_ptloss por tramos que da game_report de KaTrain con estas partidas
-KATRAIN = {(1, 260, "B"): (48.2, [3.436, 2.057, 2.077]), (1, 260, "W"): (42.0, [3.095, 2.83, 2.515]), (2, 120, "B"): (40.3, [2.535, 3.108, None]),
-           (2, 120, "W"): (50.4, [2.102, 2.347, None]), (3, 40, "B"): (57.9, [1.733, None, None]), (3, 40, "W"): (46.8, [2.418, None, None])}
+KATRAIN = {(1, 260, "B"): (48.2, [3.157, 2.095, 2.074]), (1, 260, "W"): (42.0, [3.571, 2.364, 2.595]), (2, 120, "B"): (40.3, [2.531, 3.208, None]),
+           (2, 120, "W"): (50.4, [2.073, 2.417, None]), (3, 40, "B"): (57.9, [1.733, None, None]), (3, 40, "W"): (46.8, [2.418, None, None])}
 for (seed, n, c), (acc, loss) in KATRAIN.items():
     m = A.game_metrics(A.PcAnalysis(*partida(seed, n)), c)
     check(f"igual que KaTrain: partida {seed}, {'negras' if c == 'B' else 'blancas'}", (m["acc"], m["loss"]) == (acc, loss), m)
 T = lambda *ls: [{"l": x, "c": [["Q16", 1, .5, (1 if i % 2 else -1) * x, 1.0, ""]]} for i, x in enumerate(ls)]
 P = lambda n: {"rules": "chinese", "komi": "7.5", "handicap_stones": [], "moves": [("BW"[i % 2], "A1") for i in range(n)]}
 check("error grave: 12 puntos a un decimal, como en la app", [A.game_metrics(A.PcAnalysis(P(1), T(0, x)), "B")["bl"] for x in (11.94, 11.96, 12)] == [0, 1, 1])
-m = A.game_metrics(A.PcAnalysis(P(146), T(*[0] * 147)), "B")
-check("cortes: hasta la 50, hasta la 144 y desde la 145", m["cnt"] == [25, 47, 1] and A.game_metrics(A.PcAnalysis(P(146), T(*[0] * 147)), "W")["cnt"] == [25, 47, 1] and m["acc"] == 100.0, m)
+m = A.game_metrics(A.PcAnalysis(P(152), T(*[0] * 153)), "B")
+check("cortes: hasta la 60, hasta la 150 y desde la 151", m["cnt"] == [30, 45, 1] and A.game_metrics(A.PcAnalysis(P(152), T(*[0] * 153)), "W")["cnt"] == [30, 45, 1] and m["acc"] == 100.0, m)
 check("una jugada que mejora no resta pérdida", A.game_metrics(A.PcAnalysis(P(3), T(0, -5, -5, -5)), "B")["loss"][0] == 0)
+m = A.game_metrics(A.PcAnalysis(P(3), T(0, 80, 80, 90)), "B")
+check("tope de 30 por jugada en las medias, no en la Accuracy", m["loss"][0] == m["all"] == 20 and m["acc"] == 0.0 and m["bl"] == 1, m)
 check("sin jugadas mías: nada", A.game_metrics(A.PcAnalysis(P(1), T(0, 0)), "W") is None)
 
 # ── servidor ──

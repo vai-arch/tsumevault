@@ -863,14 +863,15 @@ class PcAnalysis:
 
 
 # ── ES: estadísticas por partida (WORKPLAN_PARTIDAS.md, sección 10) ──────────────
-METRICS_VERSION = 1                 # súbelo si cambia algún cálculo: el servidor los rehace al arrancar
-METRICS_PHASES = (51, 145)          # medio juego desde la 51 y final desde la 145 (14 % y 40 % del tablero, como KaTrain)
+METRICS_VERSION = 2                 # súbelo si cambia algún cálculo: el servidor los rehace al arrancar
+METRICS_PHASES = (61, 151)          # medio juego desde la 61 y final desde la 151, como docs/REFERENCIA_NIVELES.md
+METRICS_CAP = 30                    # tope por jugada en las medias de pérdida, también como allí (la Accuracy va sin tope, como KaTrain)
 METRICS_BLUNDER = 12                # error grave, como en la app
 
 
 def game_metrics(pc, mine):
     """Números de mis jugadas (mine = 'B'|'W') a partir del análisis del PC: {'n': jugadas mías, 'acc': Accuracy,
-    'loss': [apertura, medio juego, final] (puntos perdidos por jugada; None sin jugadas), 'cnt': jugadas mías en
+    'all': puntos perdidos por jugada en toda la partida, 'loss': [apertura, medio juego, final] (None sin jugadas), 'cnt': jugadas mías en
     cada fase, 'bl': errores graves}. La Accuracy es la de KaTrain 1.21 (core/ai.py, game_report)."""
     moves, sg = pc.pos["moves"], 1 if mine == "W" else -1
     phase, blunders, num, den = ([], [], []), 0, 0.0, 0.0
@@ -879,7 +880,7 @@ def game_metrics(pc, mine):
             continue
         root = sg * pc.turns[i]["l"]
         loss = max(0.0, root - sg * pc.turns[i + 1]["l"])
-        phase[sum(i + 1 >= p for p in METRICS_PHASES)].append(loss)
+        phase[sum(i + 1 >= p for p in METRICS_PHASES)].append(min(METRICS_CAP, loss))
         blunders += round(loss, 1) >= METRICS_BLUNDER
         prior = sum(c[4] for c in pc.turns[i]["c"])
         hard = min(1.0, sum(max(root - c[3], 0) * c[4] for c in pc.turns[i]["c"]) / (prior or 1e-6))   # lo que se arriesga en la posición
@@ -888,7 +889,7 @@ def game_metrics(pc, mine):
     n = sum(map(len, phase))
     if not n:
         return None
-    return {"n": n, "acc": round(100 * 0.75 ** (num / den), 1), "loss": [round(sum(p) / len(p), 3) if p else None for p in phase],
+    return {"n": n, "acc": round(100 * 0.75 ** (num / den), 1), "all": round(sum(map(sum, phase)) / n, 3), "loss": [round(sum(p) / len(p), 3) if p else None for p in phase],
             "cnt": [len(p) for p in phase], "bl": blunders}
 
 
