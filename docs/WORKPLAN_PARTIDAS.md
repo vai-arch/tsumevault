@@ -1,12 +1,12 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) planificado el 17-dic, pendiente de la aprobación de Victor; sin código todavía.**
+Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic (ramas `repaso-servidor` → `repaso-app`); pendiente de desplegar.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
 |---|---|---|
 | **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Hecho |
-| 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Plan en la sección 8 |
+| 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Programado y probado; pendiente de desplegar (sección 8) |
 | 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Requisitos cerrados |
 | 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Requisitos cerrados |
 

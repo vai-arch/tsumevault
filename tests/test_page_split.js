@@ -12,16 +12,16 @@ function check(name, cond, extra) { N++; console.log((cond ? 'PASS ' : 'FAIL ') 
 
 const ROOT = path.join(__dirname, '..');
 const rd = f => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
-const html = rd('tsumevault.html'), core = rd('js/board_core.js'), ai = rd('js/ai_pure.js'), viewer = rd('js/game_viewer.js'), myGames = rd('js/my_games.js');
+const html = rd('tsumevault.html'), core = rd('js/board_core.js'), ai = rd('js/ai_pure.js'), viewer = rd('js/game_viewer.js'), myGames = rd('js/my_games.js'), reviewM = rd('js/review_mistakes.js');
 const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0];
 
 // 1. orden de carga
 const pos = t => html.indexOf(t);
 const tags = ['<script src="wgo/kifu.js"></script>', '<script src="js/board_core.js"></script>', '<script src="js/ai_pure.js"></script>',
-  '<script src="js/game_viewer.js"></script>', '<script src="js/my_games.js"></script>', '<script>\n'];
+  '<script src="js/game_viewer.js"></script>', '<script src="js/my_games.js"></script>', '<script src="js/review_mistakes.js"></script>', '<script>\n'];
 const ps = tags.map(pos);
-check('orden: WGo → board_core → ai_pure → game_viewer → my_games → script principal', ps.every(p => p >= 0) && ps.every((p, i) => i === 0 || p > ps[i - 1]), JSON.stringify(ps));
-check('cada <script src> nuevo aparece una sola vez', tags.slice(1, 5).every(t => html.split(t).length === 2));
+check('orden: WGo → board_core → ai_pure → game_viewer → my_games → review_mistakes → script principal', ps.every(p => p >= 0) && ps.every((p, i) => i === 0 || p > ps[i - 1]), JSON.stringify(ps));
+check('cada <script src> nuevo aparece una sola vez', tags.slice(1, 6).every(t => html.split(t).length === 2));
 
 // 2. marcas ↔ bloques
 let rec = null, err = null;
@@ -45,7 +45,7 @@ function decls(code, indent) {
   for (const m of code.matchAll(re)) { if (m[1]) s.add(m[1]); else lineNames(m[2].replace(/\/\/.*$/, '')).forEach(n => s.add(n)); }
   return s;
 }
-const D = { 'tsumevault.html': decls(inline, '    '), 'board_core.js': decls(core, ''), 'ai_pure.js': decls(ai, ''), 'game_viewer.js': decls(viewer, ''), 'my_games.js': decls(myGames, '') };
+const D = { 'tsumevault.html': decls(inline, '    '), 'board_core.js': decls(core, ''), 'ai_pure.js': decls(ai, ''), 'game_viewer.js': decls(viewer, ''), 'my_games.js': decls(myGames, ''), 'review_mistakes.js': decls(reviewM, '') };
 const all = Object.entries(D).flatMap(([f, s]) => [...s].map(n => [n, f]));
 const seen = {}, dups = [];
 for (const [n, f] of all) { if (seen[n] && seen[n] !== f) dups.push(`${n} (${seen[n]} y ${f})`); seen[n] = seen[n] || f; }
@@ -79,10 +79,10 @@ ctx.document = { createElement: () => el(), createElementNS: () => el(), getElem
 vm.createContext(ctx);
 for (const f of ['wgo.min.js', 'sgfparser.js', 'kifu.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, 'wgo', f), 'utf8'), ctx, { filename: f });
 const loadErr = {};
-for (const f of ['js/board_core.js', 'js/ai_pure.js', 'js/game_viewer.js', 'js/my_games.js']) {
+for (const f of ['js/board_core.js', 'js/ai_pure.js', 'js/game_viewer.js', 'js/my_games.js', 'js/review_mistakes.js']) {
   try { vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }); } catch (e) { loadErr[f] = e.message; }
 }
-check('board_core.js, ai_pure.js, game_viewer.js y my_games.js cargan en orden sin la página', Object.keys(loadErr).length === 0, JSON.stringify(loadErr));
+check('board_core.js, ai_pure.js, game_viewer.js, my_games.js y review_mistakes.js cargan en orden sin la página', Object.keys(loadErr).length === 0, JSON.stringify(loadErr));
 
 // 6. el núcleo real funciona: tablero, ajustes por defecto, URL de SGF, funciones puras
 const run = c => vm.runInContext(c, ctx);

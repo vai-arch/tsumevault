@@ -18,6 +18,7 @@ const STATIC_ASSETS = [
   '/tsumevault/js/ai_pure.js',
   '/tsumevault/js/game_viewer.js',
   '/tsumevault/js/my_games.js',
+  '/tsumevault/js/review_mistakes.js',
   '/tsumevault/js/archive.js',
   '/tsumevault/archive.html',
   '/tsumevault/audio/put01.mp3',

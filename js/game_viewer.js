@@ -20,6 +20,7 @@ async function gmOpenGame(gameRow) {
   gmStopTimer();
   gmActive = true;
   gmCurrentGame = gameRow;
+  gmShowMode();
   try {
     let sgf = gameRow.sgf;   // IA: partidas contra la IA traen el SGF como texto (ai_games.sgf)
     if (sgf == null) {
@@ -121,7 +122,10 @@ function gmRenderCurrentNode() {
   // Handler de click
   gmSetupBoardClick();
   anAfterRender(); // AN2
+  if (gmCurrentGame && gmCurrentGame.onRender) gmCurrentGame.onRender();   // RP5: el repaso pinta encima
 }
+// Controles del visor o, en un repaso de errores (gameRow.rv), los suyos.
+function gmShowMode() { const c = document.getElementById('gm-controls'); if (c) c.classList.toggle('rv', !!(gmCurrentGame && gmCurrentGame.rv)); }
 
 function gmSetupBoardClick() {
   if (!wgoBoard) return;

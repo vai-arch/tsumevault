@@ -48,8 +48,8 @@ class El {
   vm.createContext(ctx);
   const run = c => vm.runInContext(c, ctx);
   run('var WGo = { B: 1, W: -1, Board: { drawHandlers: {} } };');
-  for (const f of ['js/board_core.js', 'js/ai_pure.js', 'js/my_games.js']) vm.runInContext(rd(f), ctx, { filename: f });
-  run('var db = null, SQLDB = null, syncInProgress = false, aiAnSt = { timer: null }, aiStatusInfo = {}, aiStrengths = { a: 1 };');
+  for (const f of ['js/board_core.js', 'js/ai_pure.js', 'js/my_games.js', 'js/review_mistakes.js']) vm.runInContext(rd(f), ctx, { filename: f });
+  run('var db = null, SQLDB = null, syncInProgress = false, aiAnSt = { timer: null, map: {} }, aiStatusInfo = {}, aiStrengths = { a: 1 };');
   for (const s of ['function dbExec(', 'function dbQuery(', 'function dbQueryOne(', 'function createSchema(', 'function getSyncMeta(', 'function setSyncMeta(', 'function focusStamp(']) run(grab(s));
   run(`var syncs = 0, saves = 0, opened = null, deleted = [];
     function scheduleSaveDB() { saves++; } async function tryAutoSync() { syncs++; return true; } function aiStatsFetchStatus() {} function aiStatsPaintStatus() {}
@@ -95,7 +95,7 @@ class El {
   // ── fila ──
   const row = (o) => { ctx.__c = card(o); return run('mgHistoryRow(__c, (id) => deleted.push(id))'); };
   let r = row({}); const find = (e, t) => e.all().find(x => x.tag === 'button' && x.textContent === t);
-  check('fila: lleva el identificador para el ✓ y los tres botones', r.all().some(e => e.dataset.anUuid === 'fox:1') && find(r, '👁') && find(r, '⬇ SGF') && find(r, '🗑'));
+  check('fila: lleva el identificador para el ✓ y los tres botones', r.all().some(e => e.dataset.anUuid === 'fox:1') && find(r, '👁') && find(r, '⬇') && find(r, '🗑'));
   check('fila: la que no se analiza no pregunta y sale –', !row({ analyze: 0 }).all().some(e => e.dataset.anUuid) && row({ analyze: 0 }).textContent.includes('–'));
   find(r, '👁').on.click();
   check('👁: visor con mi color, estado y nombre', run('opened[0]') === 'games' && run('opened[1].persp') === 'B' && run('opened[1].uuid') === 'fox:1' && run('opened[1].noan') === '');

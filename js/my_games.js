@@ -66,7 +66,7 @@ function mgCardServer(g) {
 }
 
 // ── Histórico compartido. onDelete(id) borra y repinta la página. ──
-function mgHistoryRow(c, onDelete) {
+function mgHistoryRow(c, onDelete, rev) {   // rev: su repaso (game_reviews), si lo hay
   const when = mgDateText(c.at);
   const row = psEl('div', 'display:flex;align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--dim);flex-wrap:wrap;');
   if (c.tip) row.title = c.tip;
@@ -84,16 +84,28 @@ function mgHistoryRow(c, onDelete) {
   const an = psEl('span', 'min-width:14px;text-align:center;color:var(--ok-bright);');   // PA6: ✓ / ⏳
   if (c.status === 'poll') an.dataset.anUuid = c.id; else { an.textContent = '–'; an.title = c.noan; an.style.color = 'var(--dim2)'; }
   row.appendChild(an);
-  const btn = (text, title, fn) => { const b = psEl('button', null, text); b.className = 'chap-btn'; if (title) b.title = title; b.addEventListener('click', fn); row.appendChild(b); };
+  const btn = (text, title, fn) => { const b = psEl('button', null, text); b.className = 'chap-btn'; if (title) b.title = title; b.addEventListener('click', fn); row.appendChild(b); return b; };
+  if (c.persp && !c.noan) {   // RP6: repaso; oculto hasta saber que está analizada (mgPaintReviewBtns), salvo si ya se repasó
+    const b = btn(rvBtnText(rev), rvBtnTitle(rev), () => rvStart(c, b));
+    b.dataset.rvId = c.id;
+    if (rev) { b.dataset.rvDone = '1'; b.style.color = 'var(--ok-bright)'; } else b.style.display = 'none';
+  }
   btn('👁', 'Revisar la partida en el visor de Games', () => mgReview(c));
-  btn('⬇ SGF', '', () => mgDownload(c));
+  btn('⬇', 'Descargar el SGF', () => mgDownload(c));
   btn('🗑', 'Borrar del histórico', () => { if (confirm(c.delText)) onDelete(c.id); });
   return row;
 }
 function mgRenderHistory(body, cards, onDelete) {
   body.appendChild(psTitle(`Histórico (${cards.length})`));
   if (!cards.length) body.appendChild(psEl('div', 'font-family:var(--mono);font-size:10px;color:var(--dim2);', 'Todavía no hay partidas.'));
-  for (const c of cards) body.appendChild(mgHistoryRow(c, onDelete));
+  const revs = localReviews();
+  for (const c of cards) body.appendChild(mgHistoryRow(c, onDelete, revs[c.id]));
+}
+function mgPaintReviewBtns() {
+  document.querySelectorAll('#ai-stats-body [data-rv-id]').forEach(b => {
+    const s = aiAnSt.map[b.dataset.rvId];
+    b.style.display = b.dataset.rvDone || (s && s.state === 'done') ? '' : 'none';
+  });
 }
 function mgDownload(c) {
   const a = document.createElement('a');
@@ -105,15 +117,18 @@ function mgDownload(c) {
 // Revisar una partida en el visor de la pestaña Games (sin tocar sus colecciones).
 // back: adónde vuelve el botón ☰◀ (página, altura de la lista y partida).
 let psMark = null;   // partida marcada en el histórico al volver del visor
-function mgReview(c) {
+function mgReview(c) { return mgOpenViewer(c); }
+function mgOpenViewer(c, extra) {   // extra: lo que añade el repaso de errores
+  rvLeave();
   const back = { src: psSource(), scroll: document.getElementById('ai-stats-body').scrollTop, id: c.id };
   closePlayStats();
   switchTab('games');
   // AN2: gráfica desde mi punto de vista; PA6: uuid = estado del análisis; FP10: noan = sin análisis
-  gmOpenGame({ id: null, sgf: c.sgf, persp: c.persp, uuid: c.noan ? null : c.id, noan: c.noan, name: c.name, back });
+  return gmOpenGame(Object.assign({ id: null, sgf: c.sgf, persp: c.persp, uuid: c.noan || extra ? null : c.id, noan: c.noan, name: c.name, back }, extra));
 }
 function mgBackToList() {
   const b = gmCurrentGame && gmCurrentGame.back; if (!b) return;
+  rvLeave();
   lsSet(PS_SRC_KEY, b.src);
   switchTab('play'); switchToPanel();   // al cerrar la ventana se queda en Play
   openPlayStats(b);
