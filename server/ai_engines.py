@@ -573,6 +573,19 @@ def katago_graph(driver, eng, pos):
     return leads
 
 
+def katago_lead_after(eng, to_play, vertex):
+    """Ventaja para to_play tras jugar vertex en la posición ya puesta en el motor (búsqueda corta del rival)."""
+    ok, _ = eng.command(f"play {to_play} {vertex}")
+    if not ok:
+        raise AiError(400, f"illegal played move: {vertex}")
+    eng.must(f"kata-set-param maxVisits {AN_PLAYED_VISITS}")
+    opp = "W" if to_play == "B" else "B"
+    _, r2 = _parse_search_analyze(eng.must(f"kata-search_analyze {opp} 20 rootInfo true maxmoves 1", GENMOVE_TIMEOUT_S))
+    if not r2:
+        raise AiError(502, "no rootInfo from engine")
+    return round(-r2["scoreLead"], 1)
+
+
 def katago_analyze(driver, eng, pos, to_play, visits, played):
     """AN1: mejores jugadas para quien juega (búsqueda con el modelo principal) y,
     si se indica, cuánto vale la jugada realmente hecha (búsqueda corta tras jugarla).
@@ -588,15 +601,7 @@ def katago_analyze(driver, eng, pos, to_play, visits, played):
         if known:
             lead = known["scoreLead"]
         else:
-            ok, _ = eng.command(f"play {to_play} {played}")
-            if not ok:
-                raise AiError(400, f"illegal played move: {played}")
-            eng.must(f"kata-set-param maxVisits {AN_PLAYED_VISITS}")
-            opp = "W" if to_play == "B" else "B"
-            _, r2 = _parse_search_analyze(eng.must(f"kata-search_analyze {opp} 20 rootInfo true maxmoves 1", GENMOVE_TIMEOUT_S))
-            if not r2:
-                raise AiError(502, "no rootInfo from engine")
-            lead = round(-r2["scoreLead"], 1)
+            lead = katago_lead_after(eng, to_play, played)
         out["played"] = {"move": played, "scoreLead": lead, "loss": round(cands[0]["scoreLead"] - lead, 1)}
     return out
 
@@ -754,6 +759,32 @@ def graph_mistakes(pos, leads):
         if loss >= AN_PRE_MISTAKE:
             out.append((i, loss))
     return out
+
+
+# ── RP: repaso de los errores más caros (WORKPLAN_PARTIDAS.md, sección 8) ──────
+REVIEW_MAX = 3          # errores por partida
+REVIEW_OK_LOSS = 2.0    # acierto: perder como mucho estos puntos respecto a la mejor jugada
+
+
+def pick_review_mistakes(errs, analyses, mine):
+    """Elige los errores del repaso. errs = [nº de jugada] de mis errores según la gráfica; analyses =
+    {nº: resultado de katago_analyze con la jugada hecha}. El coste es el del análisis a fondo, así que
+    un pico falso de la gráfica (menos de 6 puntos al mirarlo bien) no entra. Errores seguidos con la
+    misma jugada sugerida (no vi el mismo punto) cuentan como uno: el más caro. Devuelve los
+    REVIEW_MAX más caros (a igual coste, el primero de la partida) en el orden de la partida."""
+    chains, last = [], None
+    for n in sorted(errs):
+        a = analyses[n]
+        best = a["candidates"][0]["move"]
+        m = {"n": n, "color": mine, "played": a["played"]["move"], "loss": a["played"]["loss"], "candidates": a["candidates"]}
+        if last and last == (n - 2, best) and best != "pass":
+            chains[-1].append(m)
+        else:
+            chains.append([m])
+        last = (n, best)
+    top = [max(c, key=lambda m: (m["loss"], -m["n"])) for c in chains]
+    top = sorted((m for m in top if m["loss"] >= AN_PRE_MISTAKE), key=lambda m: (-m["loss"], m["n"]))[:REVIEW_MAX]
+    return sorted(top, key=lambda m: m["n"])
 
 
 class GraphWorker:
@@ -1225,6 +1256,76 @@ class AiService:
             if cs and cs[0].get("move"):
                 best[str(i)] = cs[0]["move"]
         return {"best": best}
+
+    # ── RP: repaso de errores ──
+    def _review_pos(self, sgf):
+        try:
+            return self._position(dict(sgf_to_position(sgf)))
+        except ValueError as e:
+            raise AiError(400, f"partida no analizable: {e}")
+
+    def _mistake_key(self, pos, n):
+        """Posición antes de la jugada n y clave de su análisis (la que deja _precompute_mistakes)."""
+        color, vertex = pos["moves"][n - 1]
+        before = dict(pos, moves=pos["moves"][:n - 1])
+        return before, cache_key(self._model_id(), "analyze", before, before["moves"], {"visits": AN_VISITS_DEFAULT, "to_play": color, "played": vertex})
+
+    def review(self, sgf, mine):
+        """RP2: errores para repasar, leídos SOLO de la caché (nunca usa el motor). {'state': 'pending'}
+        si la partida aún no está analizada; si no, {'state': 'ready', 'mistakes': [...], 'ok_loss'}."""
+        pos = self._review_pos(sgf)
+        n = len(pos["moves"])
+        if not self.cache:
+            return {"state": "pending"}
+        keys = [cache_key(self._model_id(), "pos_eval", pos, pos["moves"][:i], {"visits": AN_GRAPH_VISITS}) for i in range(n + 1)]
+        hit = self.cache.get_many(keys)
+        if any(k not in hit for k in keys):
+            return {"state": "pending"}
+        errs = [i for i, _loss in graph_mistakes(pos, {i: hit[k]["white_lead"] for i, k in enumerate(keys)}) if pos["moves"][i - 1][0] == mine]
+        akeys = {i: self._mistake_key(pos, i)[1] for i in errs}
+        ahit = self.cache.get_many(list(akeys.values()))
+        if any(k not in ahit for k in akeys.values()):
+            return {"state": "pending"}
+        return {"state": "ready", "ok_loss": REVIEW_OK_LOSS,
+                "mistakes": pick_review_mistakes(errs, {i: ahit[k] for i, k in akeys.items()}, mine)}
+
+    def review_move(self, sgf, mine, n, move):
+        """RP3: cuánto pierde jugar 'move' en lugar de mi jugada n. Al momento si KataGo ya la miró a fondo
+        (AN_PLAYED_VISITS o más) o ya se preguntó; si no, búsqueda corta. {'move', 'loss', 'ok', 'cached'}."""
+        pos = self._review_pos(sgf)
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= len(pos["moves"]) or pos["moves"][n - 1][0] != mine:
+            raise AiError(400, "n must be one of my moves")
+        if not isinstance(move, str) or not (move == "pass" or VERTEX_RE.match(move)):
+            raise AiError(400, "invalid move")
+        before, akey = self._mistake_key(pos, n)
+        a = self.cache.get(akey) if self.cache else None
+        if not a:
+            raise AiError(409, "la jugada aún no está analizada")
+        best = a["candidates"][0]["scoreLead"]
+
+        def answer(lead, cached):
+            loss = max(0.0, round(best - lead, 1))   # una búsqueda corta puede salir algo mejor que "la mejor"
+            return {"move": move, "loss": loss, "ok": loss <= REVIEW_OK_LOSS, "cached": cached}
+        if move == a["played"]["move"]:
+            return answer(a["played"]["scoreLead"], True)
+        known = next((c for c in a["candidates"] if c["move"] == move and (c["visits"] >= AN_PLAYED_VISITS or c is a["candidates"][0])), None)
+        if known:
+            return answer(known["scoreLead"], True)
+        params = {"visits": AN_PLAYED_VISITS, "to_play": mine, "move": move}
+        key = cache_key(self._model_id(), "move_eval", before, before["moves"], params)
+        hit = self.cache.get(key)
+        if hit:
+            return answer(hit["lead"], True)
+        self._check_available("katago")
+        d = self.drivers["katago"]
+
+        def go(eng):
+            d.set_position(eng, before)
+            eng.must("kata-set-param humanSLChosenMoveProp 0")
+            lead = katago_lead_after(eng, mine, move)
+            self.cache.put(key, "move_eval", params, {"lead": lead})
+            return lead
+        return answer(self._run("katago", go), False)
 
     def analyze(self, body):
         pos = self._position(body)

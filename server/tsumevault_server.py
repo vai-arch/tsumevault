@@ -49,6 +49,12 @@ Endpoints:
     GET  /fox/import                   -> {running, done, total, new, skipped, error}
     POST /fox/import                   {} -> {started, import}          (en segundo plano, SIN DB_LOCK)
 
+    RP (repaso de los 3 errores más caros; id = uuid de ai_games o id de my_games):
+    POST /ai/review       {id} -> {state: pending} | {state: ready, ok_loss, mistakes:[{n, color, played, loss, candidates}]}
+    POST /ai/review_move  {id, n, move} -> {move, loss, ok, cached}
+    GET  /sync/game_reviews/pull?since=ISO -> {game_reviews:[...]}
+    POST /sync/game_reviews/push           {game_reviews:[{id, reviewed_at, result, updated_at}]}   (LWW)
+
     IA1 (jugar contra la IA; motor en ai_engines.py, SIN DB_LOCK):
     GET  /ai/status                   -> {available, engines, levels, labels}
     POST /ai/move    {level, rules, komi, handicap_stones, moves, to_play} -> {move, model, ms}
@@ -725,6 +731,15 @@ def run_audit(con, limit=20, skip_integrity=False):
         add("FP1b", "MY_GAMES", "partidas guardadas que no se analizan", rows, "WARNING",
             note="reglas, komi, handicap o tamaño que no se reconocen (fox_api.build_game)", t=t)
 
+    # ── [GAME_REVIEWS] (RP1) ──
+    if _audit_has_table(con, "game_reviews"):
+        t = time.perf_counter()
+        rows = q("""SELECT r.id, r.reviewed_at FROM game_reviews r
+                    WHERE NOT EXISTS (SELECT 1 FROM my_games g WHERE g.id = r.id)
+                      AND NOT EXISTS (SELECT 1 FROM ai_games g WHERE g.uuid = r.id)""")
+        add("RP1a", "GAME_REVIEWS", "repasos de una partida que no existe", rows, "WARNING",
+            note="puede ser ventana de sync: el repaso y la partida viajan por separado", t=t)
+
     # ── [VIRTUAL] ──
     if _audit_has_table(con, "virtual_items"):
         t = time.perf_counter()
@@ -1244,6 +1259,28 @@ def _migrate_v9_my_games(con):
     con.execute("PRAGMA user_version = 9")  # FP1: sellar la version
     con.commit()
     log.info("[migrate] Migraciones completadas (schema_version=9).")
+    _migrate_v10_game_reviews(con)  # RP1: encadenar v10
+
+
+def _migrate_v10_game_reviews(con):
+    """RP1: schema v10 — repasos de partidas (WORKPLAN_PARTIDAS.md, sección 8).
+
+    id = uuid de ai_games o id de my_games. result = JSON [{n, ok, tries}], un elemento por error
+    repasado ([] = la partida no tenía). Uno por partida: el último. LWW por updated_at; server_at es
+    el cursor del pull, como en ai_games. Idempotente.
+    """
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS game_reviews (
+            id          TEXT PRIMARY KEY,
+            reviewed_at TEXT NOT NULL,
+            result      TEXT NOT NULL,
+            updated_at  TEXT NOT NULL,
+            server_at   TEXT NOT NULL)"""
+    )
+    con.execute("CREATE INDEX IF NOT EXISTS idx_game_reviews_server_at ON game_reviews(server_at)")
+    con.execute("PRAGMA user_version = 10")  # RP1: sellar la version
+    con.commit()
+    log.info("[migrate] Migraciones completadas (schema_version=10).")
 
 
 def migrate_db():
@@ -1253,8 +1290,12 @@ def migrate_db():
         # CREATE ... IF NOT EXISTS y dedup re-ejecutable) quedan bajo la
         # version 1. Migraciones futuras: "if version < N: ...; sellar N".
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 9:
+        if version >= 10:
             log.info("[migrate] schema_version=%d — nada que migrar.", version)
+            return
+        if version >= 9:
+            # RP1: v9 ya aplicada — solo falta v10 (repasos).
+            _migrate_v10_game_reviews(con)
             return
         if version >= 8:
             # FP1: v8 ya aplicada — solo falta v9 (mis partidas).
@@ -3400,6 +3441,85 @@ def fox_daily_loop(tick_s):
             logging.getLogger("tsumevault").exception("[fox] bajada diaria")
 
 
+# ── RP: repasos de partidas (tabla game_reviews) ─────────────────────────────
+
+_REVIEW_COLS = ("id", "reviewed_at", "result", "updated_at")
+
+
+def _review_result_ok(text):
+    """result = JSON [{n, ok, tries}] con 0..3 elementos."""
+    if not isinstance(text, str) or len(text) > 1000:
+        return False
+    try:
+        v = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(v, list) and len(v) <= 3 and all(
+        isinstance(x, dict) and set(x) == {"n", "ok", "tries"} and isinstance(x["n"], int) and not isinstance(x["n"], bool) and x["n"] > 0
+        and isinstance(x["ok"], bool) and not isinstance(x["tries"], bool) and x["tries"] in (0, 1, 2) for x in v)
+
+
+def handle_sync_game_reviews_pull(qs):
+    since = qs.get("since", ["1970-01-01T00:00:00Z"])[0]
+    with db_connect() as con:
+        return {"game_reviews": rows_to_list(con.execute(
+            f"SELECT {', '.join(_REVIEW_COLS)}, server_at FROM game_reviews WHERE server_at >= ? ORDER BY server_at ASC", (since,)).fetchall())}
+
+
+def handle_sync_game_reviews_push(body):
+    """RP1: LWW por updated_at. Valida todo antes de escribir nada."""
+    rows = body.get("game_reviews", [])
+    if not isinstance(rows, list):
+        return {"error": "game_reviews must be a list"}, 400
+    if any(not isinstance(r, dict) or not _focus_str(r.get("id")) or not _focus_str(r.get("reviewed_at"), 40)
+           or not _focus_str(r.get("updated_at"), 40) or not _review_result_ok(r.get("result")) for r in rows):
+        return {"error": "invalid game_reviews entry"}, 400
+    applied, now = 0, now_iso()
+    with db_connect() as con:
+        for r in rows:
+            applied += con.execute(
+                """INSERT INTO game_reviews (id, reviewed_at, result, updated_at, server_at) VALUES (?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET reviewed_at=excluded.reviewed_at, result=excluded.result,
+                       updated_at=excluded.updated_at, server_at=excluded.server_at
+                   WHERE excluded.updated_at > game_reviews.updated_at""",
+                tuple(r[c] for c in _REVIEW_COLS) + (now,)).rowcount
+        con.commit()
+    return {"ok": True, "applied": applied}
+
+
+def _review_game(gid):
+    """(sgf, mi color) de una partida de ai_games o my_games que se pueda repasar, o None."""
+    if not _focus_str(gid):
+        return None
+    with DB_LOCK, db_connect() as con:
+        r = con.execute("SELECT sgf, my_color FROM my_games WHERE id=? AND deleted=0 AND analyze=1", (gid,)).fetchone()
+        if r:
+            return r[0], r[1]
+        r = con.execute("SELECT sgf, my_color, ai_level FROM ai_games WHERE uuid=? AND deleted=0", (gid,)).fetchone()
+    mine = _ai_game_mine(r[2], r[1]) if r else None   # contra otra persona no hay un color mío
+    return (r[0], mine) if mine else None
+
+
+def _review_call(fn_name, body, *args):
+    if AI_SERVICE is None:
+        return {"error": "ai engine not available"}, 503
+    g = _review_game(body.get("id"))
+    if not g:
+        return {"error": "partida desconocida o que no se puede repasar"}, 404
+    try:
+        return getattr(AI_SERVICE, fn_name)(g[0], g[1], *args)
+    except ai_engines.AiError as e:
+        return {"error": str(e)}, e.code
+
+
+def handle_ai_review(body):  # RP2
+    return _review_call("review", body)
+
+
+def handle_ai_review_move(body):  # RP3
+    return _review_call("review_move", body, body.get("n"), body.get("move"))
+
+
 def ai_startup_scan():
     """AN4: al arrancar, encola las partidas guardadas (las más recientes primero); las ya
     analizadas se resuelven al instante desde la caché. En su propio hilo y protegido."""
@@ -3675,6 +3795,8 @@ AI_POST_ROUTES = {
     "/ai/graph_job": handle_ai_graph_job,  # AN4
     "/ai/analysis_status": handle_ai_analysis_status,  # PA6
     "/ai/mistake_best": handle_ai_mistake_best,
+    "/ai/review": handle_ai_review,            # RP2
+    "/ai/review_move": handle_ai_review_move,  # RP3
 }
 
 
@@ -3705,6 +3827,7 @@ GET_ROUTES = {
     "/sync/focus/pull": handle_sync_focus_pull,  # FC1
     "/sync/ai_games/pull": handle_sync_ai_games_pull,  # IA2
     "/sync/my_games/pull": handle_sync_my_games_pull,  # FP4
+    "/sync/game_reviews/pull": handle_sync_game_reviews_pull,  # RP1
 }
 
 
@@ -3725,6 +3848,7 @@ POST_ROUTES = {
     "/sync/focus/push": handle_sync_focus_push,  # FC1
     "/sync/ai_games/push": handle_sync_ai_games_push,  # IA2
     "/sync/my_games/push": handle_sync_my_games_push,  # FP4
+    "/sync/game_reviews/push": handle_sync_game_reviews_push,  # RP1
 }
 
 PUT_ROUTES = {
