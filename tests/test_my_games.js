@@ -53,7 +53,9 @@ class El {
   for (const s of ['function dbExec(', 'function dbQuery(', 'function dbQueryOne(', 'function createSchema(', 'function getSyncMeta(', 'function setSyncMeta(', 'function focusStamp(']) run(grab(s));
   run(`var syncs = 0, saves = 0, opened = null, deleted = [];
     function scheduleSaveDB() { saves++; } async function tryAutoSync() { syncs++; return true; } function aiStatsFetchStatus() {} function aiStatsPaintStatus() {}
-    function aiRefreshStatus() {} function renderAiStats() { document.getElementById('ai-stats-body').textContent = 'PAGINA IA'; } function switchTab(t) { opened = [t]; } function gmOpenGame(g) { opened.push(g); }`);
+    function aiRefreshStatus() {} function renderAiStats() { document.getElementById('ai-stats-body').textContent = 'PAGINA IA'; } function switchTab(t) { opened = [t]; } function gmOpenGame(g) { opened.push(g); gmCurrentGame = g; } function switchToPanel() { opened.push('panel'); } var gmCurrentGame = null, gmActive = false;`);
+  for (const id of ['ai-stats-overlay', 'ai-stats-body', 'play-stats-src', 'cfg-overlay']) els[id] = new El('div');
+  els['cfg-overlay'].classList = { contains: () => false };
   ctx.db = new SQL.Database(); run('createSchema()');
 
   // ── tabla ──
@@ -83,6 +85,11 @@ class El {
   check('IA: misma ficha que antes', c.name === '2026-12-10 · IA 9k · H-3 · -33' && c.file === 'tsumevault_2026-12-10_9k.sgf' && c.hc === '-3' && c.note === 'abandono' && c.tone === 'loss' && c.persp === 'W', J(c));
   c = ai({ ai_level: 'human:local', my_color: 'B', handicap: 0, end_type: 'resign_ai', score: 3 });
   check('IA: contra humano, sin color ni perspectiva', c.dot === '' && c.tone === '' && c.persp === null && c.note === '' && c.name === '2026-12-10 · Humano · H0 · B+R', J(c));
+  const real = JSON.parse(rd('tests/fox_sgf_fixtures.json')).games.find(g => g.name === 'puntos').sgf;
+  c = card({ sgf: real, score: -77.5, won: 0, end_type: 'score' });
+  check('SGF de Fox para el visor: 77.5 puntos y 18k, y nada más cambia', c.sgf.includes('RE[B+77.5]') && c.sgf.includes('BR[18k]WR[18k]')
+    && c.sgf.replace('RE[B+77.5]', 'RE[B+38.75]').replace('BR[18k]WR[18k]', 'BR[18级]WR[18级]') === real, c.sgf.slice(0, 220));
+  check('SGF de Fox: un abandono no se toca, y los dan salen con d', card({ sgf: '(;BR[3段]RE[B+R];B[pd])' }).sgf === '(;BR[3d]RE[B+R];B[pd])');
   check('duraciones', J([0, null, 59, 60, 3700].map(s => run(`mgDuration(${s})`))) === J(['', '', '59 s', '1 min 0 s', '1 h 1 min']));
 
   // ── fila ──
@@ -132,7 +139,6 @@ class El {
   check('sin conexión, el UID no se pierde', threw && store.fox_uid === '5'); delete store.fox_uid;
 
   // ── página y bajada ──
-  els['ai-stats-overlay'] = new El('div'); els['ai-stats-body'] = new El('div'); els['play-stats-src'] = new El('div');
   net['GET /fox/account'] = { account: '533114086', last_ok_at: null, import: {} };
   store.play_stats_src = 'raro'; check('página desconocida → IA', run('psSource()') === 'ai'); delete store.play_stats_src;
   run('openPlayStats()');
@@ -151,6 +157,22 @@ class El {
   net['POST /fox/import'] = new TypeError('x'); await run('foxImport()');
   check('sin conexión: aviso y el botón vuelve', run('foxSt.imp') === null && /sin conexión/.test(run('foxSt.msg')));
   run('closePlayStats()'); check('cerrar', !run('playStatsOpen()'));
+
+  // ── volver del visor al listado ──
+  net['GET /sync/my_games/pull'] = { my_games: [] };
+  await pull([Object.assign({}, FX, { account: '533114086' }), Object.assign({}, FX, { id: 'fox:2', account: '533114086' })]);
+  run('openPlayStats()'); els['ai-stats-body'].scrollTop = 321;
+  const marks = () => els['ai-stats-body'].all().filter(e => e.dataset.mark), rowOf = () => els['ai-stats-body'].all().filter(e => e.dataset.anUuid === 'fox:2').length;
+  check('anti-vacuo: dos partidas y ninguna marcada', rowOf() === 1 && marks().length === 0);
+  run('gmActive = true'); check('Escape no vuelve con la ventana abierta', run('mgCanGoBack()') === false);
+  const eyes = els['ai-stats-body'].all().filter(e => e.tag === 'button' && e.textContent === '👁'); eyes[1].on.click();
+  check('👁 guarda adónde volver', J(run('gmCurrentGame.back')) === J({ src: 'fox', scroll: 321, id: run('gmCurrentGame.uuid') }) && !run('playStatsOpen()'), J(run('gmCurrentGame.back')));
+  check('Escape vuelve con la partida a la vista', run('mgCanGoBack()') === true);
+  run('gmActive = false'); check('Escape no vuelve desde otra pestaña', run('mgCanGoBack()') === false);
+  store.play_stats_src = 'ai'; els['ai-stats-body'].scrollTop = 0; run('mgBackToList()');
+  check('☰◀: misma página, misma altura y solo esa marcada', store.play_stats_src === 'fox' && run('playStatsOpen()') && els['ai-stats-body'].scrollTop === 321 && marks().length === 1 && J(run('opened')) === J(['play', 'panel']), `${els['ai-stats-body'].scrollTop} ${marks().length}`);
+  run('closePlayStats(); openPlayStats()'); check('al abrir de nuevo, sin marca y arriba', marks().length === 0 && els['ai-stats-body'].scrollTop === 0);
+  run('closePlayStats(); gmCurrentGame = { name: "x" }; mgBackToList()'); check('partida de una colección: no hay vuelta', !run('playStatsOpen()') && run('gmActive = true, mgCanGoBack()') === false);
 
   console.log(`\n${fails.length ? 'FALLOS: ' + fails.length : 'RESULTADO MY_GAMES: TODO OK'}`);
   process.exit(fails.length ? 1 : 0);

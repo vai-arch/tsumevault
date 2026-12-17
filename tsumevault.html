@@ -1909,6 +1909,7 @@
         <div id="gm-controls" style="display:none;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap;margin-top:6px;min-width:0;max-width:100%;">
           <!-- fila 1: navegación por la partida -->
           <div class="gm-row">
+            <button class="ctrl-btn gm-ico" id="gm-btn-list" style="display:none" title="Volver al listado de partidas" aria-label="Volver al listado de partidas" onclick="mgBackToList()">☰◀</button> <!-- solo si se abrió desde las estadísticas de Play -->
             <button class="ctrl-btn gm-ico" id="gm-btn-prev" title="Jugada anterior">◀</button>
             <button class="ctrl-btn gm-ico" id="gm-btn-branch" title="Volver al inicio de la rama">↩</button>
             <button class="ctrl-btn gm-ico" id="gm-btn-play" title="Reproducción automática">▷</button>
@@ -8362,7 +8363,7 @@
       if ((e.code === 'Enter' || e.code === 'Space') && waitingForNext && !runMode) { e.preventDefault(); if (!e.repeat) advanceProblem(); }
       if (e.altKey && e.code === 'KeyN' && !runMode) { e.preventDefault(); if (!e.repeat) userNext(); }
       if (e.code === 'KeyP') { e.preventDefault(); togglePause(); }
-      if (e.code === 'Escape') { closeConfig(); closeStats(); closeBulkTag(); /* T35 */ closeRuns(); /* FC3 */ closeFocusPop(); /* FC4 */ closePlayStats(); /* IA4 */ }
+      if (e.code === 'Escape') { if (mgCanGoBack()) { mgBackToList(); return; } closeConfig(); closeStats(); closeBulkTag(); /* T35 */ closeRuns(); /* FC3 */ closeFocusPop(); /* FC4 */ closePlayStats(); /* IA4 */ }
     });
     // ══ GAMES VIEWER ══
 
@@ -9754,7 +9755,7 @@
       st.appendChild(el('div', `font-family:var(--mono);font-size:10px;color:${avail ? 'var(--ok-bright)' : 'var(--dim2)'};`,
         aiStatusInfo == null ? 'Comprobando el motor…' : avail ? '● Motor disponible' : '○ Motor no disponible (sin conexión o no configurado)'));
       const stb = el('button', 'margin-top:8px;', '📈 Estadísticas', 'fp-btn');   // IA4
-      stb.addEventListener('click', openPlayStats);
+      stb.addEventListener('click', () => openPlayStats());
       st.appendChild(stb);
       pane.appendChild(st);
       const g = aiGame;

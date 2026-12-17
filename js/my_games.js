@@ -40,6 +40,13 @@ function mgDuration(s) {
   const m = Math.floor(s / 60), h = Math.floor(m / 60);
   return h ? `${h} h ${m % 60} min` : m ? `${m} min ${s % 60} s` : `${s} s`;
 }
+// SGF de Fox para el visor y la descarga: los puntos, en puntos y no en zi (38.75 → 77.5), y los rangos
+// como en el resto de la app (18级 → 18k, 3段 → 3d). En la BD queda como lo da Fox.
+function mgFoxSgf(g) {
+  let s = String(g.sgf || '').replace(/([BW]R\[\d+)级\]/g, '$1k]').replace(/([BW]R\[\d+)段\]/g, '$1d]');
+  if (g.score != null) s = s.replace(/RE\[([BW])\+[\d.]+\]/, (_, c) => `RE[${c}+${Math.abs(g.score)}]`);
+  return s;
+}
 function mgCardServer(g) {
   const src = (PS_SOURCES.find(s => s.id === g.source) || { label: g.source }).label, day = mgDateText(g.played_at).day;
   const res = g.won == null ? 'sin ganador' : g.score != null ? (g.score > 0 ? '+' : '') + g.score : g.won ? 'ganada' : 'perdida';
@@ -51,7 +58,7 @@ function mgCardServer(g) {
     note: g.end_type === 'resign' ? 'abandono' : g.end_type === 'time' ? 'por tiempo' : g.end_type === 'score' ? 'por puntos' : '', time: null,
     tip: [`${who} · tú ${g.my_rank || '?'}`, [`${g.moves} jugadas`, mgDuration(g.duration_s)].filter(Boolean).join(' · '),
       [g.komi != null && `komi ${g.komi}`, g.rules === 'chinese' ? 'chinas' : g.rules === 'japanese' ? 'japonesas' : '', g.size !== 19 && `${g.size}×${g.size}`, !g.ranked && 'amistosa'].filter(Boolean).join(' · ')].join('\n'),
-    status: noan ? 'none' : 'poll', noan, sgf: g.sgf, persp: g.my_color,
+    status: noan ? 'none' : 'poll', noan, sgf: g.source === 'fox' ? mgFoxSgf(g) : g.sgf, persp: g.my_color,
     name: [day, src, who, hc, res].filter(Boolean).join(' · '),
     file: `${g.source}_${day}_${String(g.opp_name || 'rival').replace(/[\\/:*?"<>|\s]+/g, '_')}.sgf`,
     delText: `¿Borrar la partida del ${day} contra ${g.opp_name || 'el rival'}? Deja de contar en las estadísticas y no se vuelve a bajar.`,
@@ -63,6 +70,7 @@ function mgHistoryRow(c, onDelete) {
   const when = mgDateText(c.at);
   const row = psEl('div', 'display:flex;align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--dim);flex-wrap:wrap;');
   if (c.tip) row.title = c.tip;
+  if (c.id === psMark) { row.style.background = 'rgba(212,168,74,.16)'; row.dataset.mark = '1'; }   // la que se acaba de revisar
   row.appendChild(psEl('span', 'min-width:118px;', `${when.day} ${when.time}`));
   row.appendChild(psEl('span', 'min-width:20px;', c.dot));
   row.appendChild(psEl('span', 'min-width:56px;color:var(--text);', c.opp));
@@ -95,19 +103,35 @@ function mgDownload(c) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 // Revisar una partida en el visor de la pestaña Games (sin tocar sus colecciones).
+// back: adónde vuelve el botón ☰◀ (página, altura de la lista y partida).
+let psMark = null;   // partida marcada en el histórico al volver del visor
 function mgReview(c) {
+  const back = { src: psSource(), scroll: document.getElementById('ai-stats-body').scrollTop, id: c.id };
   closePlayStats();
   switchTab('games');
   // AN2: gráfica desde mi punto de vista; PA6: uuid = estado del análisis; FP10: noan = sin análisis
-  gmOpenGame({ id: null, sgf: c.sgf, persp: c.persp, uuid: c.noan ? null : c.id, noan: c.noan, name: c.name });
+  gmOpenGame({ id: null, sgf: c.sgf, persp: c.persp, uuid: c.noan ? null : c.id, noan: c.noan, name: c.name, back });
+}
+function mgBackToList() {
+  const b = gmCurrentGame && gmCurrentGame.back; if (!b) return;
+  lsSet(PS_SRC_KEY, b.src);
+  switchTab('play'); switchToPanel();   // al cerrar la ventana se queda en Play
+  openPlayStats(b);
+}
+// Escape en el PC: solo con la partida a la vista y sin ninguna ventana encima.
+function mgCanGoBack() {
+  if (!gmActive || !gmCurrentGame || !gmCurrentGame.back || document.getElementById('cfg-overlay').classList.contains('open')) return false;
+  return !['stats-overlay', 'runs-overlay', 'bt-overlay', 'ai-stats-overlay', 'focus-pop'].some(id => { const o = document.getElementById(id); return o && o.style.display && o.style.display !== 'none'; });
 }
 
 // ── Ventana de estadísticas ──
 function playStatsOpen() { const o = document.getElementById('ai-stats-overlay'); return !!o && o.style.display === 'flex'; }
-function openPlayStats() {
+function openPlayStats(back) {   // back: al volver del visor (mgReview)
+  psMark = back && back.id ? back.id : null;
   document.getElementById('ai-stats-overlay').style.display = 'flex';
   foxMoveUid().catch(() => { });
   playStatsEnter();
+  if (psMark) document.getElementById('ai-stats-body').scrollTop = back.scroll;
 }
 function closePlayStats() { const o = document.getElementById('ai-stats-overlay'); if (o) o.style.display = 'none'; if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; } }
 function playStatsEnter() {   // al abrir la ventana o cambiar de página

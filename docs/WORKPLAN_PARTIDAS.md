@@ -1,11 +1,11 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **plan del bloque 1 aprobado por Victor el 17-dic-2026. Servidor (FP1–FP6) desplegado el 17-dic. App (FP7–FP10) y versión del servidor entregadas en la rama `fox-partidas-app`, pendientes de desplegar y de las pruebas en el móvil.**
+Estado: **plan del bloque 1 aprobado por Victor el 17-dic-2026. Servidor (FP1–FP6) desplegado el 17-dic. App (FP7–FP10) y versión del servidor desplegadas el 17-dic; 19 partidas bajadas. Volver del visor al listado: rama `volver-al-listado`, pendiente de desplegar.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
 |---|---|---|
-| **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Servidor desplegado; app entregada |
+| **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Desplegado; en prueba |
 | 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Requisitos cerrados |
 | 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Requisitos cerrados |
 | 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Requisitos cerrados |
@@ -92,6 +92,8 @@ Si Fox falla a medias, lo bajado se queda y la siguiente vez sigue con el resto.
 **Versión del servidor** (pedida por Victor el 17-dic). `_subir_servidor.bat` escribe `server_version.txt` con la fecha y el commit del último cambio de `server/` (con `+` si había cambios sin commit). El servidor la lee al arrancar y sale en ⚙ → Estado del servidor, junto a la de la BD.
 
 **Detalles de lo entregado:** la ventana, la ficha común, el histórico, la sincronización y la página de Fox están en `js/my_games.js`. En la partida que no se puede analizar sale «–» con el motivo, y el visor no deja analizarla. La copia local de la cuenta (`fox_account`) permite ver las partidas sin conexión.
+
+**Volver al listado** (pedido por Victor el 17-dic). Botón ☰◀ en el visor, solo si la partida se abrió desde las estadísticas: vuelve a la misma página y altura, con la partida marcada; en el PC, también Escape. En el visor y en la descarga, el SGF de Fox sale con los puntos y los rangos traducidos (77.5, 18k); en la BD queda como lo da Fox.
 
 ## 5. Riesgos
 

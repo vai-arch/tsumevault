@@ -343,6 +343,8 @@ function gmUpdateControls() {
   document.getElementById('gm-btn-prev').disabled = !hasPrev;
   document.getElementById('gm-btn-next').disabled = !hasNext;
   if (!hasNext && gmTimerRunning) gmStopTimer();
+  const lb = document.getElementById('gm-btn-list');   // volver al listado (no existe en archive.html)
+  if (lb) lb.style.display = gmCurrentGame && gmCurrentGame.back ? '' : 'none';
 }
 
 function gmGoToBranchStart() {
