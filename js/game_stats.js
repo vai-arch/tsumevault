@@ -93,6 +93,23 @@ async function syncGameMetrics(cursorUpdates) {
   }
   if (cursor > last) cursorUpdates['last_game_metrics_sync'] = cursor;
 }
+// Con la ventana abierta, los números de las partidas que el PC va analizando llegan solos: al abrirla, al
+// cambiar de página y cada minuto, sin esperar a una sincronización completa. Solo repinta si hay algo nuevo.
+const GS_POLL_MS = 60000;
+let gsTimer = null, gsBusy = false;
+async function gsRefresh() {
+  if (gsTimer) { clearTimeout(gsTimer); gsTimer = null; }
+  if (!playStatsOpen() || !db) return;
+  gsTimer = setTimeout(gsRefresh, GS_POLL_MS);
+  if (gsBusy || syncInProgress || document.visibilityState === 'hidden') return;   // la sincronización ya los trae
+  gsBusy = true;
+  try {
+    const cu = {}; await syncGameMetrics(cu);
+    if (!cu.last_game_metrics_sync) return;
+    setSyncMeta('last_game_metrics_sync', cu.last_game_metrics_sync); scheduleSaveDB();
+    if (playStatsOpen()) { renderPlayStats(); aiStatsFetchStatus(); }   // y los ✓✓ del histórico
+  } catch (e) { } finally { gsBusy = false; }   // sin conexión: se ve lo guardado
+}
 
 // ── Pintura ──
 // entries: gsFromAi / gsFromServer; cards: fichas del histórico (para abrir una partida); shared: los segundos son de los dos.

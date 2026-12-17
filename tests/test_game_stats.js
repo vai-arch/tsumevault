@@ -98,5 +98,17 @@ class El {
   run("setSyncMeta('last_game_metrics_sync', '2026-12-17T11:00:00Z')"); net['/sync/game_metrics/pull'] = { game_metrics: [{ id: 'a', data: J(M({ acc: 61 })), server_at: '2026-12-18T10:00:00Z' }] };
   await run('syncGameMetrics(__cu)'); check('la siguiente pide solo lo nuevo, y lo recalculado sustituye', calls[2].endsWith('since=' + encodeURIComponent('2026-12-17T11:00:00Z')) && run('localMetrics()').a.acc === 61, calls[2]);
   run("dbExec('DELETE FROM game_metrics')"); await run('syncGameMetrics({})'); check('con la tabla vacía se pide todo', calls[3].endsWith(encodeURIComponent('1970-01-01T00:00:00Z')));
+
+  // ── con la ventana abierta ──
+  run(`var __open = true, syncInProgress = false, saves = 0, paints = 0, marks = 0; playStatsOpen = () => __open; scheduleSaveDB = () => { saves++; }; renderPlayStats = () => { paints++; }; aiStatsFetchStatus = () => { marks++; };
+    dbExec('DELETE FROM game_metrics'); dbExec("INSERT INTO game_metrics (id, data) VALUES ('z', '{}')"); setSyncMeta('last_game_metrics_sync', '2026-12-18T10:00:00Z')`);
+  const st = () => J(run('[paints, marks, saves, !!gsTimer]')); ctx.document.visibilityState = 'visible';
+  net['/sync/game_metrics/pull'] = { game_metrics: [{ id: 'n', data: J(M()), server_at: '2026-12-18T11:00:00Z' }] };
+  await run('gsRefresh()'); check('una partida nueva: se guarda, se repinta con su ✓✓ y se sigue mirando', st() === '[1,1,1,true]' && run('localMetrics().n.acc') === 50 && run("getSyncMeta('last_game_metrics_sync')") === '2026-12-18T11:00:00Z', st());
+  await run('gsRefresh()'); check('sin novedades no se repinta', st() === '[1,1,1,true]', st());
+  const nc = calls.length; run('syncInProgress = true'); await run('gsRefresh()'); run('syncInProgress = false'); ctx.document.visibilityState = 'hidden'; await run('gsRefresh()'); ctx.document.visibilityState = 'visible';
+  check('durante una sincronización o en segundo plano no pregunta', calls.length === nc);
+  delete net['/sync/game_metrics/pull']; await run('gsRefresh()'); check('servidor antiguo: nada', st() === '[1,1,1,true]');
+  run('__open = false'); await run('gsRefresh()'); check('ventana cerrada: se para', st() === '[1,1,1,false]', st());
   console.log(`\n${fails.length ? 'FALLOS: ' + fails.join('; ') : 'RESULTADO STATS: TODO OK'}`); process.exit(fails.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

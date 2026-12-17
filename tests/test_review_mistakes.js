@@ -29,7 +29,7 @@ class El {
     } };
   ctx.window = ctx; ctx.self = ctx; vm.createContext(ctx);
   const run = c => vm.runInContext(c, ctx);
-  for (const f of ['wgo/wgo.min.js', 'wgo/sgfparser.js', 'wgo/kifu.js', 'js/board_core.js', 'js/ai_pure.js', 'js/game_viewer.js', 'js/my_games.js', 'js/review_mistakes.js']) vm.runInContext(rd(f), ctx, { filename: f });
+  for (const f of ['wgo/wgo.min.js', 'wgo/sgfparser.js', 'wgo/kifu.js', 'js/board_core.js', 'js/ai_pure.js', 'js/game_viewer.js', 'js/my_games.js', 'js/review_mistakes.js', 'js/game_stats.js']) vm.runInContext(rd(f), ctx, { filename: f });
   run('var db = null, syncInProgress = false, tapConfirm = false, aiAnSt = { timer: null, map: {} }, sounds = [], objs = [], syncs = 0, tab = "";');
   for (const s of ['function dbExec(', 'function dbQuery(', 'function dbQueryOne(', 'function createSchema(', 'function getSyncMeta(', 'function setSyncMeta(', 'function focusStamp(']) run(grab(s));
   run(`function playSound(n) { sounds.push(n); } playStoneSound = () => sounds.push('piedra'); function scheduleSaveDB() {} async function tryAutoSync() { syncs++; return true; }

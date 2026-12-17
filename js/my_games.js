@@ -148,13 +148,14 @@ function openPlayStats(back) {   // back: al volver del visor (mgReview)
   playStatsEnter();
   if (psMark) document.getElementById('ai-stats-body').scrollTop = back.scroll;
 }
-function closePlayStats() { const o = document.getElementById('ai-stats-overlay'); if (o) o.style.display = 'none'; if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; } }
+function closePlayStats() { const o = document.getElementById('ai-stats-overlay'); if (o) o.style.display = 'none'; if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; } if (gsTimer) { clearTimeout(gsTimer); gsTimer = null; } }
 function playStatsEnter() {   // al abrir la ventana o cambiar de página
   const src = psSource();
   if (src === 'fox') foxEnter();
   renderPlayStats();
   document.getElementById('ai-stats-body').scrollTop = 0;
   aiStatsFetchStatus();
+  gsRefresh();   // números de las partidas recién analizadas
   if (src === 'ai' && (!aiStatusInfo || !Object.keys(aiStrengths).length)) aiRefreshStatus();   // sin fuerzas guardadas: pedirlas (repinta al llegar)
 }
 function renderPlayStats() {
