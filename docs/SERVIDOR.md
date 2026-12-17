@@ -13,6 +13,7 @@ cron…), actualiza este documento en la misma rama que el cambio.
 | Config de KataGo | `/opt/katago-models/tv_human.cfg` | git `server/tv_human.cfg` | `_subir_servidor.bat` en cada deploy |
 | Servicio systemd | `/etc/systemd/system/tsumevault.service` + `tsumevault.service.d/katago.conf` | git `server/systemd/` (referencia) | Se instala a mano (sección 3.4) |
 | Cron | `/etc/cron.d/tsumevault-backup`; crontab de root (healthcheck) | git `server/tsumevault-backup.cron`, `server/root.crontab` | Se instala a mano (sección 3.6) |
+| Bajada diaria de Fox | Hilo del propio servidor, 04:30 UTC (`TSUMEVAULT_FOX_DAILY`, `off` la apaga) | git `server/fox_api.py` | Nada que instalar; última bajada en ⚙ → Estado del servidor |
 | Lecciones (9,4 GB) | `/opt/tsumevault/player/` | PC de Victor (`player\`) | Discos externos; se suben con `_subir_lecciones.bat` |
 | Archivo de partidas (92 MB) | `/opt/tsumevault/archive/` (`archive.db` + `sgf/`) | PC (`kifumaster\data\archive.db`, `archive\sgf\`) | Discos externos; se suben con `_subir_archivo.bat` |
 | Motores y modelos (~950 MB) | `/opt/KataGo`, `/opt/katago-models`, `/opt/pachi`, `/opt/fuego` | Reproducibles (sección 3.5) | Comprimido `motores\motores_AAAAMMDD.tgz` en el repo del PC (ignorado por git) y en los discos externos |

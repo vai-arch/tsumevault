@@ -41,6 +41,14 @@ Endpoints:
     GET  /sync/ai_games/pull?since=ISO -> {ai_games:[...]}   (server_at >= since)
     POST /sync/ai_games/push           {ai_games:[...]}
 
+    FP (mis partidas en servidores de Go; WORKPLAN_PARTIDAS.md; las crea el servidor, la app solo borra):
+    GET  /sync/my_games/pull?since=ISO -> {my_games:[...]}   (server_at >= since)
+    POST /sync/my_games/push           {my_games:[{id, deleted, updated_at}]}
+    GET  /fox/account                  -> {account, last_ok_at, last_try_at, last_error, last_new, import}
+    POST /fox/account                  {account: "UID" | ""}
+    GET  /fox/import                   -> {running, done, total, new, skipped, error}
+    POST /fox/import                   {} -> {started, import}          (en segundo plano, SIN DB_LOCK)
+
     IA1 (jugar contra la IA; motor en ai_engines.py, SIN DB_LOCK):
     GET  /ai/status                   -> {available, engines, levels, labels}
     POST /ai/move    {level, rules, komi, handicap_stones, moves, to_play} -> {move, model, ms}
@@ -689,6 +697,21 @@ def run_audit(con, limit=20, skip_integrity=False):
         add("IA2b", "AI_GAMES", "abandono con score de signo contrario", rows, "WARNING",
             note="quien abandona pierde (WORKPLAN_IA): el cliente fuerza el signo; indicaría un cliente con bug", t=t)
 
+    # ── [MY_GAMES] (FP1) ──
+    if _audit_has_table(con, "my_games"):
+        t = time.perf_counter()
+        rows = q("""SELECT id, source, played_at, my_color, end_type, won, score, deleted FROM my_games
+                    WHERE my_color NOT IN ('B','W') OR end_type NOT IN ('resign','time','score','other')
+                       OR deleted NOT IN (0,1) OR analyze NOT IN (0,1) OR id NOT LIKE source || ':%'
+                       OR (won IS NOT NULL AND won NOT IN (0,1))
+                       OR (score IS NOT NULL AND (won IS NULL OR (score > 0) <> (won = 1)))""")
+        add("FP1a", "MY_GAMES", "my_games con campos fuera de dominio o puntos que no cuadran con el resultado", rows, "ERROR",
+            note="las filas las crea el servidor al bajarlas: indicaría un fallo de lectura o edición manual", t=t)
+        t = time.perf_counter()
+        rows = q("SELECT id, played_at, rules, komi, handicap, size, moves FROM my_games WHERE deleted = 0 AND analyze = 0")
+        add("FP1b", "MY_GAMES", "partidas guardadas que no se analizan", rows, "WARNING",
+            note="reglas, komi, handicap o tamaño que no se reconocen (fox_api.build_game)", t=t)
+
     # ── [VIRTUAL] ──
     if _audit_has_table(con, "virtual_items"):
         t = time.perf_counter()
@@ -1157,6 +1180,57 @@ def _migrate_v8_sm2_tombstones(con):
     con.execute("PRAGMA user_version = 8")  # SB1: sellar la version
     con.commit()
     log.info("[migrate] Migraciones completadas (schema_version=8).")
+    _migrate_v9_my_games(con)  # FP1: encadenar v9
+
+
+def _migrate_v9_my_games(con):
+    """FP1: schema v9 — mis partidas en servidores de Go (WORKPLAN_PARTIDAS.md).
+
+    my_games: una fila por partida de cualquier servidor ('source'); id = 'source:identificador'.
+    Las crea solo el servidor; de la app llegan únicamente borrados lógicos (LWW por updated_at).
+    server_at es el cursor del pull, como en ai_games. analyze = 0: se ve pero no se analiza.
+    game_accounts: usuario en cada servidor y resultado de la última bajada. Idempotente.
+    """
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS my_games (
+            id         TEXT PRIMARY KEY,
+            source     TEXT NOT NULL,
+            account    TEXT NOT NULL,
+            played_at  TEXT NOT NULL,
+            duration_s INTEGER,
+            my_color   TEXT NOT NULL,
+            my_rank    TEXT NOT NULL,
+            opp_name   TEXT NOT NULL,
+            opp_rank   TEXT NOT NULL,
+            handicap   INTEGER NOT NULL,
+            komi       REAL,
+            rules      TEXT NOT NULL,
+            won        INTEGER,
+            score      REAL,
+            end_type   TEXT NOT NULL,
+            moves      INTEGER NOT NULL,
+            size       INTEGER NOT NULL,
+            ranked     INTEGER NOT NULL,
+            analyze    INTEGER NOT NULL,
+            sgf        TEXT NOT NULL,
+            deleted    INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            server_at  TEXT NOT NULL)"""
+    )
+    con.execute("CREATE INDEX IF NOT EXISTS idx_my_games_server_at ON my_games(server_at)")
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS game_accounts (
+            source      TEXT PRIMARY KEY,
+            account     TEXT NOT NULL,
+            last_try_at TEXT,
+            last_ok_at  TEXT,
+            last_error  TEXT,
+            last_new    INTEGER,
+            auto_fails  INTEGER NOT NULL DEFAULT 0)"""
+    )
+    con.execute("PRAGMA user_version = 9")  # FP1: sellar la version
+    con.commit()
+    log.info("[migrate] Migraciones completadas (schema_version=9).")
 
 
 def migrate_db():
@@ -1166,8 +1240,12 @@ def migrate_db():
         # CREATE ... IF NOT EXISTS y dedup re-ejecutable) quedan bajo la
         # version 1. Migraciones futuras: "if version < N: ...; sellar N".
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 8:
+        if version >= 9:
             log.info("[migrate] schema_version=%d — nada que migrar.", version)
+            return
+        if version >= 8:
+            # FP1: v8 ya aplicada — solo falta v9 (mis partidas).
+            _migrate_v9_my_games(con)
             return
         if version >= 7:
             # SB1: v7 ya aplicada — solo falta v8 (tombstones de sm2_state).
@@ -3174,6 +3252,141 @@ def _ai_enqueue_games(rows):
             logging.getLogger("tsumevault").exception("[ai] encolar partida")
 
 
+# ── FP: mis partidas en servidores de Go (tabla my_games) ────────────────────
+
+_MY_GAME_COLS = ("id", "source", "account", "played_at", "duration_s", "my_color", "my_rank", "opp_name", "opp_rank",
+                 "handicap", "komi", "rules", "won", "score", "end_type", "moves", "size", "ranked", "analyze", "sgf")
+
+
+def handle_sync_my_games_pull(qs):
+    """FP4: partidas escritas en el servidor desde el cursor (server_at >= since), como ai_games."""
+    since = qs.get("since", ["1970-01-01T00:00:00Z"])[0]
+    with db_connect() as con:
+        rows = rows_to_list(con.execute(
+            f"SELECT {', '.join(_MY_GAME_COLS)}, deleted, updated_at, server_at FROM my_games "
+            "WHERE server_at >= ? ORDER BY server_at ASC", (since,)).fetchall())
+    return {"my_games": rows}
+
+
+def handle_sync_my_games_push(body):
+    """FP4: la app solo puede borrar (o recuperar) partidas que ya existen; LWW por updated_at.
+    Una partida desconocida se ignora. Valida todo antes de escribir nada."""
+    rows = body.get("my_games", [])
+    if not isinstance(rows, list):
+        return {"error": "my_games must be a list"}, 400
+    for r in rows:
+        if (not isinstance(r, dict) or not _focus_str(r.get("id")) or not _focus_str(r.get("updated_at"), 40)
+                or not _focus_flag(r.get("deleted"))):
+            return {"error": "invalid my_games entry"}, 400
+    applied, now = 0, now_iso()
+    with db_connect() as con:
+        for r in rows:
+            applied += con.execute("UPDATE my_games SET deleted=?, updated_at=?, server_at=? WHERE id=? AND updated_at < ?",
+                                   (int(r["deleted"]), r["updated_at"], now, r["id"], r["updated_at"])).rowcount
+        con.commit()
+    return {"ok": True, "applied": applied}
+
+
+def _my_games_enqueue(rows):
+    """FP5: a la cola de análisis (solo memoria). rows = [(sgf, played_at, source, opp_name, my_color)]."""
+    if AI_SERVICE is None:
+        return
+    for sgf, played_at, source, opp, color in rows:
+        AI_SERVICE.enqueue_sgf(sgf, f"{played_at[:10]} · {source} · {opp}", mine=color)   # nunca lanza; solo mis errores
+
+
+def _my_games_known():
+    with DB_LOCK, db_connect() as con:
+        return {r[0] for r in con.execute("SELECT id FROM my_games").fetchall()}   # también las borradas
+
+
+def _my_games_save(row):
+    """FP2: guarda una partida recién bajada y la pone en la cola de análisis."""
+    now = now_iso()
+    with DB_LOCK, db_connect() as con:
+        cols = _MY_GAME_COLS + ("updated_at", "server_at")
+        n = con.execute(f"INSERT OR IGNORE INTO my_games ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                        tuple(row[c] for c in _MY_GAME_COLS) + (now, now)).rowcount
+        con.commit()
+    if n and row["analyze"]:
+        _my_games_enqueue([(row["sgf"], row["played_at"], row["source"], row["opp_name"], row["my_color"])])
+
+
+def _fox_account(con):
+    r = con.execute("SELECT account, last_try_at, last_ok_at, last_error, last_new, auto_fails FROM game_accounts WHERE source='fox'").fetchone()
+    return dict(r) if r else None
+
+
+def _fox_finish(uid, ok, error, new, auto):
+    """FP2/FP3: resultado de una bajada. Los fallos automáticos se cuentan desde la última hora programada."""
+    now = now_iso()
+    with DB_LOCK, db_connect() as con:
+        a = _fox_account(con)
+        if not a or a["account"] != uid:   # el usuario cambió mientras se bajaba
+            return
+        if ok:
+            con.execute("UPDATE game_accounts SET last_try_at=?, last_ok_at=?, last_error=NULL, last_new=?, auto_fails=0 WHERE source='fox'", (now, now, new))
+        else:
+            slot = fox_api.daily_slot(datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ") if fox_api.DAILY_AT != "off" else ""
+            prev = a["auto_fails"] if (a["last_try_at"] or "") >= slot else 0
+            con.execute("UPDATE game_accounts SET last_try_at=?, last_error=?, last_new=?, auto_fails=? WHERE source='fox'",
+                        (now, error, new, prev + (1 if auto else 0)))
+        con.commit()
+
+
+def _fox_public(a):
+    a = a or {}
+    return {"account": a.get("account") or "", "last_try_at": a.get("last_try_at"), "last_ok_at": a.get("last_ok_at"),
+            "last_error": a.get("last_error"), "last_new": a.get("last_new"), "import": FOX_IMPORTER.status()}
+
+
+def handle_fox_account_get(qs):
+    with DB_LOCK, db_connect() as con:
+        return _fox_public(_fox_account(con))
+
+
+def handle_fox_account_post(body):
+    """Guarda el UID de Fox ('' lo quita). Con otro usuario se olvida el resultado de la última bajada."""
+    uid = body.get("account")
+    if not isinstance(uid, str) or not re.match(r"^\d{0,12}$", uid.strip(), re.A):
+        return {"error": "account no válido"}, 400
+    uid = uid.strip()
+    with DB_LOCK, db_connect() as con:
+        a = _fox_account(con)
+        if not uid:
+            con.execute("DELETE FROM game_accounts WHERE source='fox'")
+        elif not a or a["account"] != uid:
+            con.execute("INSERT OR REPLACE INTO game_accounts (source, account) VALUES ('fox', ?)", (uid,))
+        con.commit()
+        return _fox_public(_fox_account(con))
+
+
+def handle_fox_import_get(qs):
+    return FOX_IMPORTER.status()
+
+
+def handle_fox_import_post(body):
+    with DB_LOCK, db_connect() as con:
+        a = _fox_account(con)
+    if not a:
+        return {"error": "falta el UID de Fox"}, 400
+    started = FOX_IMPORTER.start(a["account"])
+    return {"started": started, "import": FOX_IMPORTER.status()}
+
+
+def fox_daily_loop(tick_s):
+    """FP3: mira cada tick si toca la bajada diaria. En su propio hilo; nunca termina ni lanza."""
+    while True:
+        time.sleep(tick_s)
+        try:
+            with DB_LOCK, db_connect() as con:
+                a = _fox_account(con)
+            if a and fox_api.daily_due(datetime.now(timezone.utc), a["last_ok_at"], a["last_try_at"], a["auto_fails"]):
+                FOX_IMPORTER.start(a["account"], auto=True)
+        except Exception:  # noqa: BLE001
+            logging.getLogger("tsumevault").exception("[fox] bajada diaria")
+
+
 def ai_startup_scan():
     """AN4: al arrancar, encola las partidas guardadas (las más recientes primero); las ya
     analizadas se resuelven al instante desde la caché. En su propio hilo y protegido."""
@@ -3185,8 +3398,12 @@ def ai_startup_scan():
                 return
             rows = [tuple(r) for r in con.execute(
                 f"SELECT {', '.join(_AI_GAME_COLS)} FROM ai_games WHERE deleted=0 ORDER BY played_at DESC").fetchall()]
+            mine = [tuple(r) for r in con.execute(   # FP5
+                "SELECT sgf, played_at, source, opp_name, my_color FROM my_games WHERE deleted=0 AND analyze=1 "
+                "ORDER BY played_at DESC").fetchall()] if _audit_has_table(con, "my_games") else []
         _ai_enqueue_games(rows)
-        logging.getLogger("tsumevault").info("[ai] revisión al arrancar: %d partidas a la cola de análisis", len(rows))
+        _my_games_enqueue(mine)
+        logging.getLogger("tsumevault").info("[ai] revisión al arrancar: %d partidas a la cola de análisis", len(rows) + len(mine))
     except Exception:  # noqa: BLE001
         logging.getLogger("tsumevault").exception("[ai] revisión al arrancar")
 
@@ -3300,6 +3517,9 @@ def handle_ai_analysis_status(body):  # PA6
             if _audit_has_table(con, "ai_games"):
                 q = "SELECT uuid, sgf, my_color, ai_level FROM ai_games WHERE deleted=0 AND uuid IN (%s)" % ",".join("?" * len(uuids))
                 rows = [(u, s, _ai_game_mine(lv, c)) for u, s, c, lv in con.execute(q, uuids).fetchall()]
+            if _audit_has_table(con, "my_games"):   # FP5: los identificadores no chocan ('fox:…')
+                q = "SELECT id, sgf, my_color FROM my_games WHERE deleted=0 AND analyze=1 AND id IN (%s)" % ",".join("?" * len(uuids))
+                rows += [tuple(r) for r in con.execute(q, uuids).fetchall()]
     try:
         found = AI_SERVICE.analysis_status(rows)
     except Exception:  # noqa: BLE001 — el indicador nunca debe dar un 500
@@ -3379,6 +3599,10 @@ def handle_server_status(qs):
             r = con.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(result) + LENGTH(params) + 120), 0) FROM ai_analysis_cache").fetchone()
             cache_rows, cache_bytes = r[0], r[1]
         n_games = con.execute("SELECT COUNT(*) FROM ai_games WHERE deleted=0").fetchone()[0] if _audit_has_table(con, "ai_games") else 0
+        fox = None   # FP6: última bajada de Fox (None sin usuario o sin el módulo)
+        if FOX_IMPORTER is not None and _fox_account(con):
+            fox = dict(_fox_public(_fox_account(con)),
+                       games=con.execute("SELECT COUNT(*) FROM my_games WHERE source='fox' AND deleted=0").fetchone()[0])
     try:
         du = shutil.disk_usage(os.path.dirname(os.path.abspath(DB_PATH)))
         disk = {"total": du.total, "free": du.free}
@@ -3393,6 +3617,7 @@ def handle_server_status(qs):
         "cpus": os.cpu_count(),
         "backups": _backups_status(),  # BK1
         "archivo": _archive_daily_status(),
+        "fox": fox,
         "ai": AI_SERVICE.server_status() if AI_SERVICE is not None else {"available": False, "engine_reason": "ai_engines.py no cargado"},
     }
 
@@ -3405,10 +3630,20 @@ except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
     logging.getLogger("tsumevault").exception("[archive] archive_api no disponible")
     ARCHIVE_GET_ROUTES = {}
 
-# FX1: rango de Fox (fox_api.py): consulta a la web de Fox, no toca la BD. Sin el módulo, sin ruta.
+# FX1 + FP: rango y partidas de Fox (fox_api.py). Van SIN DB_LOCK porque esperan a la web de Fox; las que
+# tocan la BD toman el candado solo para eso. Sin el módulo, sin rutas.
+FOX_IMPORTER, FOX_POST_ROUTES = None, {}
 try:
     import fox_api
-    FOX_GET_ROUTES = fox_api.GET_ROUTES
+    FOX_IMPORTER = fox_api.Importer(_my_games_known, _my_games_save, _fox_finish)
+    FOX_GET_ROUTES = dict(fox_api.GET_ROUTES, **{
+        "/fox/account": handle_fox_account_get,
+        "/fox/import": handle_fox_import_get,
+    })
+    FOX_POST_ROUTES = {
+        "/fox/account": handle_fox_account_post,
+        "/fox/import": handle_fox_import_post,
+    }
 except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
     logging.getLogger("tsumevault").exception("[fox] fox_api no disponible")
     FOX_GET_ROUTES = {}
@@ -3456,6 +3691,7 @@ GET_ROUTES = {
     "/sync/joseki_attempts/pull": handle_sync_joseki_attempts_pull,  # J2
     "/sync/focus/pull": handle_sync_focus_pull,  # FC1
     "/sync/ai_games/pull": handle_sync_ai_games_pull,  # IA2
+    "/sync/my_games/pull": handle_sync_my_games_pull,  # FP4
 }
 
 
@@ -3475,6 +3711,7 @@ POST_ROUTES = {
     "/sync/joseki_attempts/push": handle_sync_joseki_attempts_push,  # J2
     "/sync/focus/push": handle_sync_focus_push,  # FC1
     "/sync/ai_games/push": handle_sync_ai_games_push,  # IA2
+    "/sync/my_games/push": handle_sync_my_games_push,  # FP4
 }
 
 PUT_ROUTES = {
@@ -3583,7 +3820,7 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch(handler, qs, db_lock=ai_handler is None)
 
     def do_POST(self):
-        self._handle_write(POST_ROUTES, AI_POST_ROUTES)
+        self._handle_write(POST_ROUTES, {**AI_POST_ROUTES, **FOX_POST_ROUTES})   # IA1, FP: sin DB_LOCK
 
     def do_PUT(self):
         self._handle_write(PUT_ROUTES)
@@ -3675,6 +3912,9 @@ if __name__ == "__main__":
     log.info("Orígenes permitidos: %s", ", ".join(sorted(ALLOWED_ORIGINS)))
     migrate_db()
     threading.Thread(target=ai_startup_scan, name="ai-startup-scan", daemon=True).start()  # AN4
+    if FOX_IMPORTER is not None and fox_api.DAILY_AT != "off":   # FP3
+        threading.Thread(target=fox_daily_loop, args=(float(os.environ.get("TSUMEVAULT_FOX_TICK") or 60),),
+                         name="fox-daily", daemon=True).start()
 
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.daemon_threads = True

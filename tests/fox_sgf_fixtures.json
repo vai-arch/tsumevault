@@ -1,0 +1,84 @@
+{
+ "_doc": "FP2: partidas reales de vidikgo en Fox (17-dic-2026): entrada de la lista, con los campos que se usan, y SGF de YHWQFetchChess. 'h1' va completa; 'puntos' tiene la cabecera real y las 20 primeras jugadas (la partida tiene 205); 'abandono' tiene los datos reales de la lista y de la cabecera, con jugadas de relleno. De la más reciente a la más antigua, como las da Fox.",
+ "uid": 533114086,
+ "games": [
+  {
+   "name": "abandono",
+   "item": {
+    "chessid": "1796682263030014117",
+    "blackuid": 533114086,
+    "blacknick": "vidikgo",
+    "blackdan": 2,
+    "whiteuid": 510001698,
+    "whitenick": "V456861822",
+    "whitedan": 2,
+    "handicap": 0,
+    "komi": 375,
+    "rule": 1,
+    "winner": 1,
+    "point": -1,
+    "reason": 3,
+    "movenum": 99,
+    "boardsize": 19,
+    "gametype": 1,
+    "gamestarttime": "1796682263",
+    "gameendtime": "1796682510",
+    "starttime": "2026-12-08 06:24:23",
+    "sgf": ""
+   },
+   "sgf": "(;GM[1]FF[4]SZ[19]GN[]DT[2026-12-08]PB[vidikgo]PW[V456861822]BR[16级]WR[16级]KM[375]HA[0]RU[Chinese]AP[GNU Go:3.8]RN[3]RE[B+R]TM[300]TC[3]TT[30]AP[foxwq]RL[0];B[pd];W[dp];B[dd];W[pp])"
+  },
+  {
+   "name": "h1",
+   "item": {
+    "chessid": "1795888036030052165",
+    "blackuid": 31967292,
+    "blacknick": "obstagoon",
+    "blackdan": 0,
+    "whiteuid": 533114086,
+    "whitenick": "vidikgo",
+    "whitedan": 2,
+    "handicap": 1,
+    "komi": 0,
+    "rule": 1,
+    "winner": 2,
+    "point": -1,
+    "reason": 3,
+    "movenum": 23,
+    "boardsize": 19,
+    "gametype": 1,
+    "gamestarttime": "1795888036",
+    "gameendtime": "1795888106",
+    "starttime": "2026-11-29 01:47:16",
+    "sgf": ""
+   },
+   "sgf": "(;GM[1]FF[4]SZ[19]GN[]DT[2026-11-29]PB[obstagoon]PW[vidikgo]BR[18级]WR[16级]KM[0]HA[1]RU[Chinese]AP[GNU Go:3.8]RN[3]RE[W+R]TM[300]TC[3]TT[30]AP[foxwq]RL[0];B[pd];W[dp];B[pq];W[dd];B[fq];W[dn];B[cf];W[ce];B[df];W[fc];B[cl];W[cm];B[dl];W[fo];B[cq];W[dq];B[dr];W[er];B[cr];W[eq];B[bo];W[cp];B[bp])"
+  },
+  {
+   "name": "puntos",
+   "item": {
+    "chessid": "1793522954030032726",
+    "blackuid": 533736788,
+    "blacknick": "G533736788",
+    "blackdan": 0,
+    "whiteuid": 533114086,
+    "whitenick": "vidikgo",
+    "whitedan": 0,
+    "handicap": 0,
+    "komi": 375,
+    "rule": 1,
+    "winner": 1,
+    "point": 3875,
+    "reason": 11,
+    "movenum": 206,
+    "boardsize": 19,
+    "gametype": 1,
+    "gamestarttime": "1793522954",
+    "gameendtime": "1793523576",
+    "starttime": "2026-11-01 16:49:14",
+    "sgf": ""
+   },
+   "sgf": "(;GM[1]FF[4]SZ[19]GN[]DT[2026-11-01]PB[G533736788]PW[vidikgo]BR[18级]WR[18级]KM[375]HA[0]RU[Chinese]AP[GNU Go:3.8]RN[11]RE[B+38.75]TM[60]TC[3]TT[20]AP[foxwq]RL[0];B[pd];W[dp];B[pq];W[dd];B[qk];W[nc];B[nd];W[md];B[ne];W[mc];B[ok];W[oi];B[mi];W[nj];B[ml];W[nk];B[nl];W[mh];B[lh];W[ni])"
+  }
+ ]
+}
