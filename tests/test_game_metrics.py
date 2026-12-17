@@ -42,6 +42,16 @@ for (seed, n, c), (acc, loss) in KATRAIN.items():
     check(f"igual que KaTrain: partida {seed}, {'negras' if c == 'B' else 'blancas'}", (m["acc"], m["loss"]) == (acc, loss), m)
 T = lambda *ls: [{"l": x, "c": [["Q16", 1, .5, (1 if i % 2 else -1) * x, 1.0, ""]]} for i, x in enumerate(ls)]
 P = lambda n: {"rules": "chinese", "komi": "7.5", "handicap_stones": [], "moves": [("BW"[i % 2], "A1") for i in range(n)]}
+X = lambda best, *ls: [{"l": x, "c": [[b, 1, .5, 0, 1.0, ""]]} for b, x in zip(best, ls)]
+gm = lambda best, *ls: (lambda m: (m["bl"], m["rep"]))(A.game_metrics(A.PcAnalysis(P(len(ls) - 1), X(best, *ls)), "B"))
+sierra = [0, 30] * 5 + [0]     # negras pierden 30 y blancas los devuelven, cinco veces
+check("el mismo punto sin ver cinco jugadas: un despiste, visto cinco veces", gm(["Q16", "K10"] * 5 + ["A1"], *sierra) == (1, 5), gm(["Q16", "K10"] * 5 + ["A1"], *sierra))
+check("si cambia la sugerencia, es otro", gm(["Q16", "K10", "Q16", "K10", "D4", "K10", "D4", "K10", "D4", "K10", "A1"], *sierra) == (2, 5))
+check("si en medio juego bien, también", gm(["Q16", "K10"] * 3 + ["A1"], 0, 30, 0, 0, 0, 30, 0) == (2, 2))
+check("los pases no se juntan", gm(["pass", "K10"] * 2 + ["A1"], 0, 30, 0, 30, 0) == (2, 2))
+check("la cadena sigue con errores de 6 a 12; sin ninguno de 12 no es grave", gm(["Q16", "K10"] * 3 + ["A1"], 0, 8, 0, 20, 0, 7, 0) == (1, 3) and gm(["Q16", "K10"] * 2 + ["A1"], 0, 8, 0, 9, 0) == (0, 0))
+m = A.game_metrics(A.PcAnalysis(P(10), X(["Q16", "K10"] * 5 + ["A1"], *sierra)), "B")
+check("las pérdidas sí cuentan cada repetición", m["all"] == 30 and m["loss"][0] == 30, m)
 check("error grave: 12 puntos a un decimal, como en la app", [A.game_metrics(A.PcAnalysis(P(1), T(0, x)), "B")["bl"] for x in (11.94, 11.96, 12)] == [0, 1, 1])
 m = A.game_metrics(A.PcAnalysis(P(152), T(*[0] * 153)), "B")
 check("cortes: hasta la 60, hasta la 150 y desde la 151", m["cnt"] == [30, 45, 1] and A.game_metrics(A.PcAnalysis(P(152), T(*[0] * 153)), "W")["cnt"] == [30, 45, 1] and m["acc"] == 100.0, m)

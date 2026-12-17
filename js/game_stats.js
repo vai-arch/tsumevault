@@ -25,10 +25,11 @@ const GS_METRICS = [
   { id: 'l0', label: 'Pérdida en apertura', better: -1, dec: 2, tip: 'Puntos perdidos por jugada, hasta la 60' },
   { id: 'l1', label: 'Pérdida en medio juego', better: -1, dec: 2, tip: 'Puntos perdidos por jugada, de la 61 a la 150' },
   { id: 'l2', label: 'Pérdida en el final', better: -1, dec: 2, tip: 'Puntos perdidos por jugada, desde la 151' },
-  { id: 'bl', label: 'Errores graves por 100', better: -1, dec: 1, tip: 'De cada 100 jugadas mías, cuántas pierden 12 puntos o más' },
+  { id: 'bl', label: 'Errores graves por 100', better: -1, dec: 1, tip: 'Despistes de 12 puntos o más por cada 100 jugadas mías. No ver el mismo punto varias jugadas seguidas cuenta una vez' },
+  { id: 'rp', label: 'Veces sin verlo', better: -1, dec: 1, tip: 'En cuántas jugadas mías seguidas, de media, tengo delante el mismo error grave sin verlo. 1 = no se repite' },
   { id: 's', label: 'Segundos por jugada', better: 0, dec: 1, tip: '' },
 ];
-const GS_FILTERS = [['all', 'Todas'], ['even', 'Igualadas'], ['hc', 'Handicap']];
+const GS_FILTERS = [['all', 'Todas'], ['even', 'Igualadas'], ['get', 'Recibo'], ['give', 'Doy']];
 
 function gsPrefs() {
   let p = {}; try { p = JSON.parse(lsGet(GS_KEY)) || {}; } catch (e) { }
@@ -37,10 +38,10 @@ function gsPrefs() {
 function gsSetPrefs(x) { lsSet(GS_KEY, JSON.stringify(Object.assign(gsPrefs(), x))); }
 
 // ── Cálculos (puros) ──
-// m = números del servidor ({n, acc, loss, cnt, bl}) o null; secs = segundos por jugada o null.
+// hc: handicap con signo, + recibo y − doy. m = números del servidor ({n, acc, all, loss, cnt, bl, rep}) o null; secs = segundos por jugada o null.
 function gsEntry(id, at, hc, moves, m, secs) {
   const ph = (k) => m && m.cnt[k] >= GS_MIN_PHASE ? m.loss[k] : null;
-  return { id, at, even: Math.abs(hc || 0) <= 1, moves, pc: !!m, acc: m ? m.acc : null, la: m && m.all != null ? m.all : null, l0: ph(0), l1: ph(1), l2: ph(2), bl: m ? 100 * m.bl / m.n : null, s: secs > 0 ? secs : null };   // handicap 1 = sin piedras
+  return { id, at, kind: Math.abs(hc || 0) <= 1 ? 'even' : hc > 0 ? 'get' : 'give', moves, pc: !!m, acc: m ? m.acc : null, la: m && m.all != null ? m.all : null, l0: ph(0), l1: ph(1), l2: ph(2), bl: m ? 100 * m.bl / m.n : null, rp: m && m.bl && m.rep ? m.rep / m.bl : null, s: secs > 0 ? secs : null };   // handicap 1 = sin piedras
 }
 const gsSgfMoves = (sgf) => (String(sgf || '').match(/;[BW]\[/g) || []).length;
 // Contra otra persona en el mismo tablero no hay un color mío: no cuentan.
@@ -50,19 +51,32 @@ function gsFromAi(games, metrics) {
     return gsEntry(g.uuid, g.played_at, g.handicap, gsSgfMoves(g.sgf), metrics[g.uuid] || null, t == null ? null : t / 1000);
   });
 }
-// Fox solo da la duración total: entre todas las jugadas, las de los dos.
+// El handicap lo recibe siempre negras. Fox solo da la duración total: entre todas las jugadas, las de los dos.
 function gsFromServer(games, metrics) {
-  return games.map(g => gsEntry(g.id, g.played_at, g.handicap, g.moves, metrics[g.id] || null, g.duration_s && g.moves ? g.duration_s / g.moves : null));
+  return games.map(g => gsEntry(g.id, g.played_at, g.my_color === 'B' ? g.handicap : -(g.handicap || 0), g.moves, metrics[g.id] || null, g.duration_s && g.moves ? g.duration_s / g.moves : null));
 }
 // Las que cuentan, de la más antigua a la más reciente.
 function gsPick(entries, filter) {
-  return entries.filter(e => e.moves >= GS_MIN_MOVES && (filter === 'all' || e.even === (filter === 'even'))).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+  return entries.filter(e => e.moves >= GS_MIN_MOVES && (filter === 'all' || e.kind === filter)).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 }
 const gsMean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
-// Últimas GS_N con ese dato frente a las GS_N anteriores. clear: el cambio supera dos veces el error típico de
+// Las dos tandas que se comparan, las mismas para todas las métricas: las últimas GS_N partidas y las GS_N
+// anteriores. Solo las analizadas en el PC; si no hay ninguna, todas (los segundos no necesitan el análisis).
+function gsWindows(list) {
+  const l = list.some(e => e.pc) ? list.filter(e => e.pc) : list;
+  return [l.slice(-GS_N), l.slice(0, -GS_N).slice(-GS_N)];
+}
+// Fechas de una tanda: «3–17 dic», «28 nov – 8 dic», «17 dic»; con el año si cambia.
+function gsDates(w) {
+  if (!w.length) return '';
+  const p = (e) => mgDateText(e.at).day.split('-'), M = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const a = p(w[0]), b = p(w[w.length - 1]), t = (d, y) => `${+d[2]} ${M[d[1] - 1]}${y ? ' ' + d[0].slice(2) : ''}`, y = a[0] !== b[0];
+  return a.join() === b.join() ? t(b) : a[0] === b[0] && a[1] === b[1] ? `${+a[2]}–${t(b)}` : `${t(a, y)} – ${t(b, y)}`;
+}
+// Medias de una métrica en las dos tandas, sin las partidas que no tienen ese dato. clear: el cambio supera dos veces el error típico de
 // la diferencia, es decir, es mayor de lo que suelen moverse dos medias de mis partidas por casualidad.
 function gsCompare(list, id) {
-  const v = list.map(e => e[id]).filter(x => x != null), a = v.slice(-GS_N), b = v.slice(0, -GS_N).slice(-GS_N);
+  const [a, b] = gsWindows(list).map(w => w.map(e => e[id]).filter(x => x != null));
   const out = { n: a.length, avg: a.length ? gsMean(a) : null, n0: b.length, avg0: b.length ? gsMean(b) : null, diff: null, clear: false };
   if (!a.length || !b.length) return out;
   out.diff = out.avg - out.avg0;
@@ -171,9 +185,12 @@ function gsRender(body, entries, cards, shared) {
 const gsTip = (m, shared) => m.id === 's' ? (shared ? 'Duración de la partida entre todas las jugadas, las mías y las del rival: Fox no da más detalle' : 'Lo que pensé de media en cada jugada mía') : m.tip;
 const gsLabel = (m, shared) => m.id === 's' && shared ? 'Segundos (los dos)' : m.label;
 function gsPaintAvg(box, list, shared, onRow) {
-  const rows = GS_METRICS.map(m => [m, gsCompare(list, m.id)]);
+  const rows = GS_METRICS.map(m => [m, gsCompare(list, m.id)]), [wa, wb] = gsWindows(list);
   const tb = psEl('table', 'border-collapse:collapse;width:100%;font-size:11px;'), num = 'padding:5px 0 5px 8px;text-align:right;white-space:nowrap;';
-  const hr = psEl('tr'); for (const [k, t] of ['', `Últimas ${GS_N}`, 'Antes', 'Cambio'].entries()) hr.appendChild(psEl('th', (k ? num : '') + 'font-weight:normal;font-size:10px;color:var(--dim2);', t));
+  const hr = psEl('tr'); for (const [k, t] of ['', `Últimas ${GS_N}`, 'Antes', 'Cambio'].entries()) {
+    const th = psEl('th', (k ? num : '') + 'font-weight:normal;font-size:10px;color:var(--dim2);vertical-align:top;', t); hr.appendChild(th);
+    const when = k === 1 ? gsDates(wa) : k === 2 ? gsDates(wb) : ''; if (when) th.appendChild(psEl('div', 'font-size:9px;', when));   // cada filtro compara partidas de fechas distintas
+  }
   tb.appendChild(hr);
   for (const [m, c] of rows) {
     const tr = psEl('tr', 'cursor:pointer;border-top:1px solid var(--border);'); tr.dataset.gsRow = m.id; tr.title = gsTip(m, shared) + '\nToca para ver su evolución';
@@ -181,15 +198,16 @@ function gsPaintAvg(box, list, shared, onRow) {
     tr.appendChild(psEl('td', 'padding:5px 0;color:var(--dim);', gsLabel(m, shared)));
     tr.appendChild(psEl('td', num, gsFmt(c.avg, m.dec)));
     tr.appendChild(psEl('td', num + 'color:var(--dim);', gsFmt(c.avg0, m.dec)));
-    const zero = c.diff != null && +c.diff.toFixed(m.dec) === 0, good = c.clear && m.better && !zero ? Math.sign(c.diff) === m.better : null;
-    const d = psEl('td', num + `color:${good == null ? 'var(--dim2)' : good ? 'var(--ok-bright)' : 'var(--accent)'};`, c.diff == null ? '–' : zero ? '=' : (c.diff > 0 ? '+' : '−') + Math.abs(c.diff).toFixed(m.dec));
+    const diff = c.diff == null ? null : +c.avg.toFixed(m.dec) - +c.avg0.toFixed(m.dec);   // entre lo que se ve: que la resta cuadre
+    const zero = diff != null && +diff.toFixed(m.dec) === 0, good = c.clear && m.better && !zero ? Math.sign(c.diff) === m.better : null;
+    const d = psEl('td', num + `color:${good == null ? 'var(--dim2)' : good ? 'var(--ok-bright)' : 'var(--accent)'};`, diff == null ? '–' : zero ? '=' : (diff > 0 ? '+' : '−') + Math.abs(diff).toFixed(m.dec));
     d.title = c.diff == null ? 'Todavía no hay partidas anteriores con las que comparar' : good == null ? 'Dentro de lo que suelen variar tus partidas' : good ? 'Mejora clara' : 'Empeora claramente';
     if (c.diff != null && !m.better) d.title = '';
     tr.appendChild(d); tb.appendChild(tr);
   }
   box.appendChild(tb);
-  const a = rows[0][1];
-  if (a.n0 < GS_N) box.appendChild(psEl('div', 'margin-top:6px;font-size:10px;line-height:1.5;color:var(--gold);', !a.n ? 'Aún no hay partidas analizadas en el PC' : `Todavía pocas partidas analizadas: ${a.n} frente a ${a.n0}`));
+  const n = list.some(e => e.pc) ? wa.length : 0;
+  if (wb.length < GS_N || !n) box.appendChild(psEl('div', 'margin-top:6px;font-size:10px;line-height:1.5;color:var(--gold);', !n ? 'Aún no hay partidas analizadas en el PC' : `Todavía pocas partidas analizadas: ${n} frente a ${wb.length}`));
 }
 // Solo en los servidores: contra la IA, el nivel del rival lo elijo yo y la comparación no vale.
 function gsPaintLevels(box, list) {

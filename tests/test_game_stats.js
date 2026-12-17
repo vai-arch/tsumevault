@@ -33,31 +33,35 @@ class El {
   check('el service worker guarda js/game_stats.js', rd('sw.js').includes("'/tsumevault/js/game_stats.js'"));
 
   // ── de la partida a los números ──
-  const M = (o) => Object.assign({ n: 60, acc: 50, all: 1.8, loss: [1, 2, 3], cnt: [25, 25, 10], bl: 3 }, o), sg = (n, tt) => '(;SZ[19]' + Array.from({ length: n }, (_, i) => `;${'BW'[i % 2]}[aa]${tt && i % 2 === 0 ? `TT[${tt}]` : ''}`).join('') + ')';
+  const M = (o) => Object.assign({ n: 60, acc: 50, all: 1.8, loss: [1, 2, 3], cnt: [25, 25, 10], bl: 3, rep: 12 }, o), sg = (n, tt) => '(;SZ[19]' + Array.from({ length: n }, (_, i) => `;${'BW'[i % 2]}[aa]${tt && i % 2 === 0 ? `TT[${tt}]` : ''}`).join('') + ')';
   ctx.__ai = [{ uuid: 'a', played_at: '2026-12-01', ai_level: 'katago:rank_8k', my_color: 'B', handicap: 0, sgf: sg(120, 6) }, { uuid: 'h', played_at: '2026-12-02', ai_level: 'human:local', my_color: 'B', handicap: 0, sgf: sg(120) },
     { uuid: 'b', played_at: '2026-12-03', ai_level: 'gnugo:10', my_color: 'W', handicap: -3, sgf: sg(120) }];
   ctx.__m = { a: M(), h: M() };
   let r = run('gsFromAi(__ai, __m)');
-  check('IA: números, segundos míos y sin las de otra persona', J(r[0]) === J({ id: 'a', at: '2026-12-01', even: true, moves: 120, pc: true, acc: 50, la: 1.8, l0: 1, l1: 2, l2: 3, bl: 5, s: 6 }) && r.length === 2, J(r));
-  check('sin análisis del PC ni tiempos: vacío, no cero; handicap dado', J(r[1]) === J({ id: 'b', at: '2026-12-03', even: false, moves: 120, pc: false, acc: null, la: null, l0: null, l1: null, l2: null, bl: null, s: null }), J(r[1]));
-  ctx.__fx = [{ id: 'fox:1', played_at: 'x', handicap: 1, moves: 200, duration_s: 1500 }, { id: 'fox:2', played_at: 'x', handicap: 2, moves: 200, duration_s: null }]; ctx.__m2 = { 'fox:1': M({ cnt: [25, 47, 9] }) };
+  check('IA: números, segundos míos y sin las de otra persona', J(r[0]) === J({ id: 'a', at: '2026-12-01', kind: 'even', moves: 120, pc: true, acc: 50, la: 1.8, l0: 1, l1: 2, l2: 3, bl: 5, rp: 4, s: 6 }) && r.length === 2, J(r));
+  check('sin análisis del PC ni tiempos: vacío, no cero; handicap dado', J(r[1]) === J({ id: 'b', at: '2026-12-03', kind: 'give', moves: 120, pc: false, acc: null, la: null, l0: null, l1: null, l2: null, bl: null, rp: null, s: null }), J(r[1]));
+  ctx.__fx = [{ id: 'fox:1', played_at: 'x', my_color: 'W', handicap: 1, moves: 200, duration_s: 1500 }, { id: 'fox:2', played_at: 'x', my_color: 'W', handicap: 2, moves: 200, duration_s: null }, { id: 'fox:3', played_at: 'x', my_color: 'B', handicap: 2, moves: 200 }, { id: 'fox:4', played_at: 'x', my_color: 'W', handicap: 0, moves: 200 }]; ctx.__m2 = { 'fox:1': M({ cnt: [25, 47, 9] }) };
   r = run('gsFromServer(__fx, __m2)');
-  check('Fox: handicap 1 es igualada, 2 no; segundos entre todas las jugadas', r[0].even && !r[1].even && r[0].s === 7.5 && r[1].s === null, J(r));
+  check('Fox: handicap 1 es igualada; con 2, doy con blancas y recibo con negras; segundos entre todas las jugadas', r.map(e => e.kind).join() === 'even,give,get,even' && r[0].s === 7.5 && r[1].s === null, J(r));
   check('una fase con menos de 10 jugadas mías no cuenta', r[0].l1 === 2 && r[0].l2 === null);
-  const E = (i, o) => Object.assign({ id: 'p' + i, at: '2026-11-' + String(i).padStart(2, '0'), even: i % 2 === 0, moves: 200, pc: true, acc: 50, la: 1, l0: 1, l1: 1, l2: 1, bl: 4, s: 5 }, o);
+  const E = (i, o) => Object.assign({ id: 'p' + i, at: '2026-11-' + String(i).padStart(2, '0'), kind: ['give', 'get', 'even'][i % 3], moves: 200, pc: true, acc: 50, la: 1, l0: 1, l1: 1, l2: 1, bl: 4, rp: 2, s: 5 }, o);
   ctx.__e = [E(3), E(1), E(2), E(4, { moves: 49 }), E(5, { moves: 50 })];
   const ids = (f) => run(`gsPick(__e, '${f}')`).map(e => e.id).join();
-  check('de antigua a reciente, sin las de menos de 50 jugadas, y filtros', ids('all') === 'p1,p2,p3,p5' && ids('even') === 'p2' && ids('hc') === 'p1,p3,p5', [ids('all'), ids('even'), ids('hc')]);
+  check('de antigua a reciente, sin las de menos de 50 jugadas, y filtros', ids('all') === 'p1,p2,p3,p5' && ids('even') === 'p2,p5' && ids('get') === 'p1' && ids('give') === 'p3', [ids('all'), ids('even'), ids('get'), ids('give')]);
 
   // ── medias ──
   const cmp = (v) => { ctx.__l = v.map((x, i) => E(i + 1, { acc: x })); return run("gsCompare(__l, 'acc')"); }, seq = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   r = cmp([99, 99, ...seq(10, i => 40 + i % 2), ...seq(10, i => 50 + i % 2)]);
   check('últimas 10 frente a las 10 anteriores; las más viejas, fuera', r.n === 10 && r.n0 === 10 && r.avg === 50.5 && r.avg0 === 40.5 && r.diff === 10 && r.clear, J(r));
   r = cmp([...seq(10, i => i % 2 ? 30 : 70), ...seq(10, i => i % 2 ? 35 : 75)]); check('mucha variación y poco cambio: no es claro', r.diff === 5 && !r.clear, J(r));
-  r = cmp([...seq(10, i => null), ...seq(10, i => 60)]); check('sin datos anteriores: no hay cambio', r.n === 10 && r.n0 === 0 && r.diff === null && r.avg0 === null);
+  r = cmp([...seq(10, i => 99), ...seq(10, i => null), ...seq(10, i => i < 4 ? null : 60)]); check('las tandas son de partidas: la que no tiene el dato no trae otra más vieja', r.n === 6 && r.n0 === 0 && r.diff === null && r.avg0 === null);
   r = cmp([10, 10, 10, 10, ...seq(10, () => 90)]); check('con 4 anteriores hay diferencia, pero no se da por clara', r.n0 === 4 && r.diff === 80 && !r.clear);
   r = cmp([...seq(5, () => 10), ...seq(10, () => 90)]); check('con 5 ya se puede', r.n0 === 5 && r.clear);
   r = cmp([...seq(10, () => 50), ...seq(10, () => 50)]); check('iguales: cambio 0 y no claro', r.diff === 0 && !r.clear);
+  ctx.__l = [...seq(15, i => E(i + 1, { s: 5 })), ...seq(6, i => E(i + 16, { pc: false, acc: null, s: 50 }))]; r = run("gsCompare(__l, 's')"); check('los segundos, de las mismas partidas que lo demás', r.avg === 5 && r.n === 10 && r.n0 === 5, J(r));
+  ctx.__l = ctx.__l.map(e => Object.assign({}, e, { pc: false })); check('sin ninguna analizada, los segundos de todas', run("gsCompare(__l, 's').n0") === 10);
+  const dt = (...a) => { ctx.__w = a.map(at => ({ at })); return run('gsDates(__w)'); };
+  check('fechas: mismo mes, dos meses, un día, dos años y nada', dt('2026-12-03T12:00:00Z', '2026-12-17T12:00:00Z') === '3–17 dic' && dt('2026-11-28', '2026-12-08') === '28 nov – 8 dic' && dt('2026-12-17') === '17 dic' && dt('2026-12-28', '2027-01-03') === '28 dic 26 – 3 ene 27' && dt() === '');
   check('sin partidas', J(run("gsCompare([], 'acc')")) === J({ n: 0, avg: null, n0: 0, avg0: null, diff: null, clear: false }));
   ctx.__l = seq(12, i => E(i + 1, { acc: i === 2 ? null : i * 10 })); r = run("gsSeries(__l, 'acc')");
   check('gráfica: salta las que no tienen el dato; media desde la quinta y de 10 como mucho', r.length === 11 && r[3].avg === null && r[4].avg === (0 + 10 + 30 + 40 + 50) / 5 && r[10].avg === (10 + 30 + 40 + 50 + 60 + 70 + 80 + 90 + 100 + 110) / 10, J(r.map(x => x.avg)));
@@ -79,16 +83,16 @@ class El {
   r = lv([...seq(5, () => 2.37), ...seq(10, () => 1.21)]); check('solo las 10 últimas', r.n === 10 && r.name === '1k', J(r));
 
   // ── pintura ──
-  const list = seq(24, i => E(i + 1, { acc: i < 14 ? 40 + i % 3 : 55 + i % 3, l0: i < 14 ? 1 + i % 2 / 10 : 2 + i % 2 / 10, l1: i % 5, s: i < 14 ? 5 + i % 2 / 10 : 9 + i % 2 / 10, even: true })); ctx.__list = list; ctx.__cards = list.map(e => ({ id: e.id }));
+  const list = seq(24, i => E(i + 1, { acc: i < 14 ? 40 + i % 3 : 55 + i % 3, l0: i < 14 ? 1 + i % 2 / 10 : 2 + i % 2 / 10, l1: i % 5, s: i < 14 ? 5 + i % 2 / 10 : 9 + i % 2 / 10, kind: 'even' })); ctx.__list = list; ctx.__cards = list.map(e => ({ id: e.id }));
   const paint = (shared = false, l = '__list') => { root = new El('div'); ctx.__root = root; run(`gsRender(__root, ${l}, __cards, ${shared})`); return root; };
   const row = (id) => root.all(e => e.dataset.gsRow === id)[0], cell = (id, k) => row(id).children[k];
   paint();
-  check('medias: cabecera, siete filas y cuántas partidas', root.textContent.includes('RendimientoTodasIgualadasHandicapGráficaÚltimas 10AntesCambio') && root.all(e => e.dataset.gsRow).length === 7 && root.textContent.endsWith('24 partidas, 24 con el análisis del PC (✓✓)'), root.textContent);
+  check('medias: cabecera con fechas, ocho filas y cuántas partidas', root.textContent.includes('RendimientoTodasIgualadasReciboDoyGráficaÚltimas 1015–24 novAntes5–14 novCambio') && root.all(e => e.dataset.gsRow).length === 8 && root.textContent.endsWith('24 partidas, 24 con el análisis del PC (✓✓)'), root.textContent);
   check('Accuracy que sube: verde', cell('acc', 3).textContent.startsWith('+15') && cell('acc', 3).style.cssText.includes('--ok-bright') && cell('acc', 3).title === 'Mejora clara', cell('acc', 3).textContent);
   check('perder más puntos: rojo', cell('l0', 3).textContent === '+1.00' && cell('l0', 3).style.cssText.includes('--accent'));
   check('cambio pequeño: gris', cell('l1', 3).style.cssText.includes('--dim2') && cell('l1', 3).title.startsWith('Dentro de lo que'));
   check('sin cambio: =', cell('l2', 3).textContent === '=');
-  check('los segundos nunca llevan color', cell('s', 3).textContent === '+4.0' && cell('s', 3).style.cssText.includes('--dim2'), cell('s', 3).textContent);
+  check('los segundos nunca llevan color', cell('s', 3).textContent === '+4.1' && cell('s', 3).style.cssText.includes('--dim2'), cell('s', 3).textContent);
   check('en Fox se avisa de que los segundos son de los dos', paint(true) && cell('s', 0).textContent === 'Segundos (los dos)' && row('s').title.includes('del rival'));
   const LV = (id) => root.all(e => e.dataset.gsLevel === id)[0].children.map(c => c.textContent).join('|');
   paint(false); check('contra la IA no sale el nivel', !root.all(e => e.id === 'gs-levels').length);
@@ -103,10 +107,12 @@ class El {
   check('tocar cerca de un punto dice qué partida es', info().textContent.startsWith('2026-11-06: 0.00 · media'), info().textContent);
   info().all(e => e.tag === 'button')[0].on.click(); check('y la abre', J(opened) === '["p6"]');
   const sel = root.all(e => e.id === 'gs-metric')[0]; sel.value = 'bl'; sel.on.change(); check('cambiar de métrica', pref().metric === 'bl' && info().textContent.includes('mejor cuanto más bajo'));
-  root.all(e => e.id === 'gs-view')[0].on.click(); check('el botón vuelve a las medias', pref().view === 'avg' && root.all(e => e.dataset.gsRow).length === 7);
-  root.all(e => e.tag === 'button' && e.textContent === 'Handicap')[0].on.click(); check('filtro sin partidas: lo dice y no falla', pref().filter === 'hc' && root.textContent.includes('Aún no hay partidas analizadas en el PC') && root.textContent.includes('0 partidas'));
+  root.all(e => e.id === 'gs-view')[0].on.click(); check('el botón vuelve a las medias', pref().view === 'avg' && root.all(e => e.dataset.gsRow).length === 8);
+  root.all(e => e.tag === 'button' && e.textContent === 'Recibo')[0].on.click(); check('filtro sin partidas: lo dice y no falla', pref().filter === 'get' && root.textContent.includes('Aún no hay partidas analizadas en el PC') && root.textContent.includes('0 partidas'));
   root.all(e => e.id === 'gs-view')[0].on.click(); check('gráfica sin datos', root.textContent.includes('Aún no hay partidas con este dato'));
   store.play_stats_rend = J({ view: 'chart', metric: 'acc' }); ctx.__one = [E(1)]; paint(false, '__one'); check('una sola partida: un punto, sin línea', root.all(e => e.tag === 'circle').length === 1 && root.all(e => e.tag === 'polyline').length === 0 && !/NaN/.test(J(root.all(e => e.tag === 'circle')[0].at)));
+  store.play_stats_rend = J({ filter: 'hc' }); check('el filtro antiguo de handicap pasa a todas', run('gsPrefs().filter') === 'all');
+  ctx.__rd = seq(20, i => E(i + 1, { s: i < 10 ? 6.46 : 5.84 })); paint(false, '__rd'); check('la resta cuadra con lo que se ve: 5.8 − 6.5 = −0.7', cell('s', 1).textContent === '5.8' && cell('s', 2).textContent === '6.5' && cell('s', 3).textContent === '−0.7', cell('s', 3).textContent);
   store.play_stats_rend = '{rota'; ctx.__few = [...seq(13, i => E(i + 1)), E(20, { moves: 12 })]; paint(false, '__few'); check('ajustes ilegibles: los de fábrica; pocas partidas y cortas, dicho', root.textContent.includes('Todavía pocas partidas analizadas: 10 frente a 3') && root.textContent.endsWith('sin contar 1 de menos de 50 jugadas'), root.textContent);
   const box = root.all(e => e.id === 'gs-box')[0]; box.open = false; box.on.toggle(); paint(); check('plegado: se recuerda', root.all(e => e.id === 'gs-box')[0].open === false);
 

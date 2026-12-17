@@ -1,6 +1,6 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic y desplegado el mismo día; primera partida subida desde el PC de casa. Bloque 4 (estadísticas) aprobado, programado y probado el 17-dic y desplegado el mismo día. Nivel por fase (10.6) programado y probado el 17-dic (rama `nivel-por-fase`); pendiente de desplegar.**
+Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic y desplegado el mismo día; primera partida subida desde el PC de casa. Bloque 4 (estadísticas) aprobado, programado y probado el 17-dic y desplegado el mismo día. Nivel por fase (10.6), desplegado. Despistes y filtros (10.7) programados y probados el 17-dic (rama `despistes`); pendiente de desplegar.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
@@ -8,7 +8,7 @@ Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 | **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Hecho |
 | 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Desplegado; pendiente de probar (sección 8) |
 | 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Desplegado; primera pasada completa en marcha (sección 9) |
-| 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Desplegado; nivel por fase pendiente de desplegar (10.6) |
+| 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Desplegado; despistes y filtros, pendiente de desplegar (10.7) |
 
 Los requisitos completos están en Notion (TVREQ-46).
 
@@ -246,7 +246,7 @@ Portátil, solo con el procesador (eigen): 4 visitas/s, casi 5 horas por partida
 
 ### 10.1 Qué se ve
 
-Un bloque plegable «Rendimiento», el mismo en la página de la IA y en la de Fox, encima del histórico. Filtro **Todas · Igualadas · Handicap** y un botón que cambia entre medias y gráfica; se recuerdan los dos.
+Un bloque plegable «Rendimiento», el mismo en la página de la IA y en la de Fox, encima del histórico. Filtro **Todas · Igualadas · Recibo · Doy** (handicap) y un botón que cambia entre medias y gráfica; se recuerdan los dos.
 
 **Medias:** las últimas 10 partidas frente a las 10 anteriores.
 
@@ -254,7 +254,8 @@ Un bloque plegable «Rendimiento», el mismo en la página de la IA y en la de F
 |---|---|
 | Accuracy | Fórmula de KaTrain 1.21 (`game_report`): 100 × 0,75^(pérdida media ponderada). Pesan más las jugadas difíciles |
 | Puntos perdidos por jugada: apertura, medio juego, final | Media de mis jugadas 1–60, 61–150 y desde la 151, con un tope de 30 puntos por jugada (los de la referencia de 10.6; antes, los cortes de KaTrain) |
-| Errores graves | Jugadas mías que pierden 12 puntos o más, por cada 100 |
+| Errores graves | Despistes míos de 12 puntos o más, por cada 100 jugadas; cada uno cuenta una vez (10.7) |
+| Veces sin verlo | Cuántas jugadas mías seguidas, de media, paso con el mismo error grave delante (10.7) |
 | Segundos por jugada | IA: lo que pensé yo en cada una. Fox: duración entre jugadas, de los dos, porque Fox no da más; se indica |
 
 **Gráfica:** una métrica cada vez, un punto por partida y la línea de la media de 10. Tocar una fila abre su gráfica; tocar un punto dice qué partida es y deja abrirla.
@@ -302,3 +303,17 @@ En la página de Fox, bajo las medias: a qué rango de Fox se parecen los puntos
 - **Para comparar lo mismo:** fases 1–60, 61–150 y 151 en adelante, y tope de 30 puntos por jugada. Sube `METRICS_VERSION` a 2: el servidor rehace los números al arrancar, sin analizar nada otra vez.
 - **La Accuracy no tiene nivel:** la de GoRankData se calcula de otra forma y no es comparable con la de KaTrain.
 - **Contra la IA no sale:** elijo yo el rival y muchas partidas están decididas pronto, así que saldría un nivel demasiado bueno.
+
+### 10.7 Despistes y filtros (pedido por Victor el 17-dic, al ver sus primeros números)
+
+**El problema:** en una partida ganada por 109 salían unos 50 errores graves. Era el mismo punto sin ver durante muchas jugadas: yo pierdo 30 puntos por no jugarlo, el rival me los devuelve, y así decenas de veces (la sierra de la gráfica).
+
+- **Errores graves:** errores en jugadas mías seguidas con la misma sugerencia de KataGo son un solo despiste, como los puntos huecos de la gráfica y el repaso. Es grave si alguno llega a 12 puntos.
+- **Veces sin verlo:** jugadas de media que dura cada despiste grave. 1 = no se repite.
+- **Límite:** si KataGo cambia de sugerencia a mitad, cuenta como dos.
+- **Las pérdidas por jugada y la Accuracy no cambian:** cuentan cada repetición, como KaTrain y como la referencia de niveles. El nivel usa la mediana, así que una partida así apenas lo mueve.
+- **Mismas partidas en toda la tabla:** las dos columnas comparan las últimas 10 partidas analizadas y las 10 anteriores en todas las métricas, también en segundos. Cada columna enseña sus fechas, porque cada filtro coge partidas de épocas distintas.
+- **Handicap** separado en Recibo y Doy: son situaciones opuestas.
+- **El cambio** se calcula con los números redondeados que se ven.
+
+`METRICS_VERSION` 3: el servidor rehace los números al arrancar.

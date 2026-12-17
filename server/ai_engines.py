@@ -863,7 +863,7 @@ class PcAnalysis:
 
 
 # ── ES: estadísticas por partida (WORKPLAN_PARTIDAS.md, sección 10) ──────────────
-METRICS_VERSION = 2                 # súbelo si cambia algún cálculo: el servidor los rehace al arrancar
+METRICS_VERSION = 3                 # súbelo si cambia algún cálculo: el servidor los rehace al arrancar
 METRICS_PHASES = (61, 151)          # medio juego desde la 61 y final desde la 151, como docs/REFERENCIA_NIVELES.md
 METRICS_CAP = 30                    # tope por jugada en las medias de pérdida, también como allí (la Accuracy va sin tope, como KaTrain)
 METRICS_BLUNDER = 12                # error grave, como en la app
@@ -872,16 +872,25 @@ METRICS_BLUNDER = 12                # error grave, como en la app
 def game_metrics(pc, mine):
     """Números de mis jugadas (mine = 'B'|'W') a partir del análisis del PC: {'n': jugadas mías, 'acc': Accuracy,
     'all': puntos perdidos por jugada en toda la partida, 'loss': [apertura, medio juego, final] (None sin jugadas), 'cnt': jugadas mías en
-    cada fase, 'bl': errores graves}. La Accuracy es la de KaTrain 1.21 (core/ai.py, game_report)."""
+    cada fase, 'bl': despistes graves, 'rep': jugadas mías con uno de ellos delante}. Un despiste = errores (>= 6 puntos) en
+    jugadas mías seguidas con la misma sugerencia de KataGo, como los puntos huecos de la gráfica; es grave si alguno
+    pierde METRICS_BLUNDER o más. Las medias de pérdida y la Accuracy sí cuentan cada repetición. La Accuracy es la de KaTrain 1.21 (core/ai.py, game_report)."""
     moves, sg = pc.pos["moves"], 1 if mine == "W" else -1
-    phase, blunders, num, den = ([], [], []), 0, 0.0, 0.0
+    phase, num, den = ([], [], []), 0.0, 0.0
+    chains, last = [], None   # chains: [peor pérdida, jugadas] de cada despiste; last = (posición, sugerencia) del último error
     for i, (color, _v) in enumerate(moves):
         if color != mine:
             continue
         root = sg * pc.turns[i]["l"]
         loss = max(0.0, root - sg * pc.turns[i + 1]["l"])
         phase[sum(i + 1 >= p for p in METRICS_PHASES)].append(min(METRICS_CAP, loss))
-        blunders += round(loss, 1) >= METRICS_BLUNDER
+        if loss >= AN_PRE_MISTAKE:
+            best = pc.turns[i]["c"][0][0]
+            if last == (i - 2, best) and best != "pass":
+                chains[-1] = [max(chains[-1][0], loss), chains[-1][1] + 1]
+            else:
+                chains.append([loss, 1])
+            last = (i, best)
         prior = sum(c[4] for c in pc.turns[i]["c"])
         hard = min(1.0, sum(max(root - c[3], 0) * c[4] for c in pc.turns[i]["c"]) / (prior or 1e-6))   # lo que se arriesga en la posición
         w = max(0.05, min(1.0, max(hard, loss / 4)))
@@ -889,8 +898,9 @@ def game_metrics(pc, mine):
     n = sum(map(len, phase))
     if not n:
         return None
+    grave = [k for x, k in chains if round(x, 1) >= METRICS_BLUNDER]
     return {"n": n, "acc": round(100 * 0.75 ** (num / den), 1), "all": round(sum(map(sum, phase)) / n, 3), "loss": [round(sum(p) / len(p), 3) if p else None for p in phase],
-            "cnt": [len(p) for p in phase], "bl": blunders}
+            "cnt": [len(p) for p in phase], "bl": len(grave), "rep": sum(grave)}
 
 
 class GraphWorker:
