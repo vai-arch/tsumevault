@@ -153,6 +153,7 @@ Para que quepa el botón en el móvil, «⬇ SGF» pasa a ser «⬇» en las dos
 - El coste es el del análisis a fondo (100 visitas), no el de la gráfica (16): un pico falso de la gráfica que se quede en menos de 6 puntos no entra.
 - Errores seguidos en el mismo punto: solo el más caro de la cadena.
 - Con menos de 3, los que haya. Sin ninguno, lo dice y la partida queda repasada.
+- Las partidas contra otra persona en el mismo tablero no llevan 🎓: no hay un color tuyo.
 
 ### 8.3 Cambios en el servidor (rama `repaso-servidor`)
 
