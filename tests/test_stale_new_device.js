@@ -10,10 +10,10 @@ function grab(sig) { const a = html.indexOf('    ' + sig); if (a < 0) throw new 
 (async () => {
   const SQL = await initSqlJs();
   const snap = { collections: [], chapters: [], game_collections: [], games: [], problems: [], sm2_state: [{ source: 't', problem_id: '1', due_date: '2026-12-20', interval: 3, easiness: 2.5, repetitions: 2, updated_at: '2026-12-01T10:00:00Z' }] };
-  const ctx = { console: { log() { }, warn() { } }, Date, JSON, Math, AbortSignal: { timeout: () => undefined }, initSqlJs: async () => SQL, localStorage: { getItem: () => null, setItem() { }, removeItem() { } },
-    syncFetch: async () => ({ ok: true, json: async () => snap }), fetch: async () => { throw new Error('no debe usarse'); }, idbGet: async () => null };
+  const ctx = { console, Date, JSON, Math, AbortSignal: { timeout: () => undefined }, initSqlJs: async () => SQL, localStorage: { getItem: () => null, setItem() { }, removeItem() { } },
+    syncFetch: async () => ({ ok: true, json: async () => snap }), fetch: async () => { throw new Error('no debe usarse'); }, idbGet: async () => null, idbSet: async () => { ctx.saves++; }, saves: 0 };
   vm.createContext(ctx); const run = c => vm.runInContext(c, ctx);
-  run("var db = null, SQL, DB_KEY = 'k', lightMode = false, saves = 0, STALE_SYNC_DAYS = 7, staleAck = false; async function saveDB() { saves++; }");
+  run("var db = null, SQL, DB_KEY = 'k', lightMode = false, STALE_SYNC_DAYS = 7, staleAck = false;");
   for (const s of ['function dbExec(', 'function dbQuery(', 'function dbQueryOne(', 'function createSchema(', 'function importSnapshot(', 'function getSyncMeta(', 'function setSyncMeta(', 'function lastSyncOk(', 'function isStaleDevice(', 'function countAllPending(', 'async function initDB(']) run(grab(s));
   await run('initDB()');
   check('anti-vacío: la base bajada trae estados SM-2, que cuentan como pendientes', run('countAllPending().total') === 1 && run('saves') === 1);
