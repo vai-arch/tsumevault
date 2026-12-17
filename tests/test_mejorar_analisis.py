@@ -26,7 +26,7 @@ def check(name, cond, extra=""):
 
 FAKE = '''import json, sys
 modo = open(sys.argv[0] + ".modo").read().strip()
-print("KataGo v1.19.0\\nUsing OpenCL backend", file=sys.stderr, flush=True)
+print("2026-12-17 17:05:01+0100: KataGo v1.19.0\\nUsing OpenCL backend\\n2026-12-17 17:05:02+0100: Found OpenCL Device 0: NVIDIA GeForce RTX 5060 Ti (NVIDIA Corporation) (score 11000300)", file=sys.stderr, flush=True)
 assert sys.argv[1] == "analysis"
 for ln in sys.stdin:
     q = json.loads(ln)
@@ -68,6 +68,8 @@ def main():
                 self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(srv["pend"]).encode()); return
             if self.path == "/ai/pc/result":
                 c = srv["res"].pop(0) if srv["res"] else 200
+                if not 0 < len(body["engine"]) <= 64 or not 0 < len(body["id"]) <= 64:   # como _focus_str en el servidor
+                    c = 400
                 self.send_response(c); self.end_headers(); self.wfile.write(b'{"error": "motivo"}'); return
             out = {"my_games": juegos} if body is None else {"white_leads": [16.0 if i >= 13 else 0.0 for i in range(body["to"] + 1)]}
             self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(out).encode())
@@ -138,7 +140,7 @@ def main():
     srv["pend"] = {"model": ai.PC_MODEL, "visits": ai.PC_VISITS, "games": [P("a"), P("bb"), P("ccc")], "skipped": 0}
     subidas = lambda: [v[2] for v in srv["vistas"] if v[0] == "/ai/pc/result"]  # noqa: E731
     srv["vistas"].clear(); c, o = run(); u = subidas()
-    check("sube cada partida en orden, con su clave, modelo y visitas", c == 0 and [(x["id"], x["key"], x["model"], x["visits"], x["engine"]) for x in u] == [(i, "k" + i, ai.PC_MODEL, 500, "KataGo v1.19.0 · Using OpenCL backend") for i in ("a", "bb", "ccc")], (o, [x["engine"] for x in u]))
+    check("sube cada partida en orden, con su clave, modelo y visitas", c == 0 and [(x["id"], x["key"], x["model"], x["visits"], x["engine"]) for x in u] == [(i, "k" + i, ai.PC_MODEL, 500, "KataGo v1.19.0 · NVIDIA GeForce RTX 5060 Ti") for i in ("a", "bb", "ccc")], (o, [x["engine"] for x in u]))
     check("el formato es el que exige el servidor", all(ai.pc_turns_ok(x["turns"], len(g["pos"]["moves"])) for x, g in zip(u, srv["pend"]["games"])) and len(u) == 3)
     check("las posiciones llegan desordenadas y se guardan en orden", [t["l"] for t in u[0]["turns"]] == [0] * 11 + [10] * 3, u[0]["turns"][:2])
     check("candidatas desde el lado de quien juega", u[0]["turns"][11]["c"][0] == ["Q16", 5, 0.25, 10, 0.4, "Q16 pass"] and u[0]["turns"][12]["c"][0][2:4] == [0.75, -10], u[0]["turns"][11:13])

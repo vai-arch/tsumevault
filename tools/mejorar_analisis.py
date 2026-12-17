@@ -200,6 +200,12 @@ class KataGo:
         return " · ".join(dict.fromkeys(x for x in ls if x.startswith("KataGo v") or "backend" in x.lower() and x.startswith("Using")
                                         or x.startswith("Found OpenCL Device") and "score" in x))[:300]
 
+    def motor(self):
+        """Versión y tarjeta en corto, para guardarlo con el análisis: el servidor admite 64 caracteres."""
+        t = self.backend()
+        v, d = re.search(r"KataGo (v[\w.]+)", t), re.search(r"Found OpenCL Device \d+: ([^(·]+)", t)
+        return " · ".join(x for x in ("KataGo " + v[1] if v else "KataGo", d[1].strip() if d else "") if x)[:64]
+
     def analiza(self, pos, turnos, visitas, avance=None):
         """{turno: {'lead': ventaja de blancas, 'visitas', 'datos': lo que se guarda (pc_turns_ok)}}. turno i = antes de la jugada i+1."""
         self.n += 1
@@ -367,7 +373,7 @@ def mejorar(cfg, tope):
                 r = k.analiza(g["pos"], list(range(n + 1)), VISITAS, barra("posiciones"))
                 if i == 1 and k.backend():
                     print(f"  {k.backend()}")
-                subir(cfg, g, [r[j]["datos"] for j in range(n + 1)], (k.backend() or "KataGo")[:200])
+                subir(cfg, g, [r[j]["datos"] for j in range(n + 1)], k.motor())
                 hechas += 1
                 print(f"  subida · {dura(time.monotonic() - t)}", flush=True)
             except PartidaMala as e:
