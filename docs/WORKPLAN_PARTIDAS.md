@@ -1,6 +1,6 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic y desplegado el mismo día; primera partida subida desde el PC de casa. Bloque 4 (estadísticas) aprobado, programado y probado el 17-dic y desplegado el mismo día. Nivel por fase (10.6), desplegado. Despistes y filtros (10.7) programados y probados el 17-dic (rama `despistes`); pendiente de desplegar.**
+Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic y desplegado el mismo día; primera partida subida desde el PC de casa. Bloque 4 (estadísticas) aprobado, programado y probado el 17-dic y desplegado el mismo día. Nivel por fase (10.6), desplegado. Despistes y filtros (10.7) programados y probados el 17-dic (rama `despistes`), desplegados.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
@@ -8,7 +8,7 @@ Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 | **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Hecho |
 | 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Desplegado; pendiente de probar (sección 8) |
 | 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Desplegado; primera pasada completa en marcha (sección 9) |
-| 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Desplegado; despistes y filtros, pendiente de desplegar (10.7) |
+| 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Desplegado |
 
 Los requisitos completos están en Notion (TVREQ-46).
 
@@ -312,7 +312,7 @@ En la página de Fox, bajo las medias: a qué rango de Fox se parecen los puntos
 - **Veces sin verlo:** jugadas de media que dura cada despiste grave. 1 = no se repite.
 - **Límite:** si KataGo cambia de sugerencia a mitad, cuenta como dos.
 - **Las pérdidas por jugada y la Accuracy no cambian:** cuentan cada repetición, como KaTrain y como la referencia de niveles. El nivel usa la mediana, así que una partida así apenas lo mueve.
-- **Mismas partidas en toda la tabla:** las dos columnas comparan las últimas 10 partidas analizadas y las 10 anteriores en todas las métricas, también en segundos. Cada columna enseña sus fechas, porque cada filtro coge partidas de épocas distintas.
+- **Mismas partidas en toda la tabla:** las dos columnas comparan las últimas 10 partidas analizadas y las 10 anteriores en todas las métricas, también en segundos. Las fechas de cada columna salen en el tooltip de la cabecera (en el móvil, al tocarla), porque cada filtro coge partidas de épocas distintas.
 - **Handicap** separado en Recibo y Doy: son situaciones opuestas.
 - **El cambio** se calcula con los números redondeados que se ven.
 

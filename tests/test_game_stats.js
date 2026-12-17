@@ -87,7 +87,10 @@ class El {
   const paint = (shared = false, l = '__list') => { root = new El('div'); ctx.__root = root; run(`gsRender(__root, ${l}, __cards, ${shared})`); return root; };
   const row = (id) => root.all(e => e.dataset.gsRow === id)[0], cell = (id, k) => row(id).children[k];
   paint();
-  check('medias: cabecera con fechas, ocho filas y cuántas partidas', root.textContent.includes('RendimientoTodasIgualadasReciboDoyGráficaÚltimas 1015–24 novAntes5–14 novCambio') && root.all(e => e.dataset.gsRow).length === 8 && root.textContent.endsWith('24 partidas, 24 con el análisis del PC (✓✓)'), root.textContent);
+  const head = () => root.all(e => e.tag === 'tr')[0];
+  check('cabecera: las fechas en el tooltip', head().children.map(t => t.title || '').join('|') === '|15–24 nov|5–14 nov|', head().children.map(t => t.title));
+  head().on.click(); check('y al tocarla, a la vista', head().textContent === 'Últimas 1015–24 novAntes5–14 novCambio', head().textContent); head().on.click();
+  check('medias: cabecera sin fechas, ocho filas y cuántas partidas', root.textContent.includes('RendimientoTodasIgualadasReciboDoyGráficaÚltimas 10AntesCambio') && root.all(e => e.dataset.gsRow).length === 8 && root.textContent.endsWith('24 partidas, 24 con el análisis del PC (✓✓)'), root.textContent);
   check('Accuracy que sube: verde', cell('acc', 3).textContent.startsWith('+15') && cell('acc', 3).style.cssText.includes('--ok-bright') && cell('acc', 3).title === 'Mejora clara', cell('acc', 3).textContent);
   check('perder más puntos: rojo', cell('l0', 3).textContent === '+1.00' && cell('l0', 3).style.cssText.includes('--accent'));
   check('cambio pequeño: gris', cell('l1', 3).style.cssText.includes('--dim2') && cell('l1', 3).title.startsWith('Dentro de lo que'));

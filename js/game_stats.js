@@ -186,11 +186,13 @@ const gsTip = (m, shared) => m.id === 's' ? (shared ? 'Duración de la partida e
 const gsLabel = (m, shared) => m.id === 's' && shared ? 'Segundos (los dos)' : m.label;
 function gsPaintAvg(box, list, shared, onRow) {
   const rows = GS_METRICS.map(m => [m, gsCompare(list, m.id)]), [wa, wb] = gsWindows(list);
-  const tb = psEl('table', 'border-collapse:collapse;width:100%;font-size:11px;'), num = 'padding:5px 0 5px 8px;text-align:right;white-space:nowrap;';
+  const tb = psEl('table', 'border-collapse:collapse;width:100%;font-size:11px;'), num = 'padding:5px 0 5px 8px;text-align:right;white-space:nowrap;', dates = [];
   const hr = psEl('tr'); for (const [k, t] of ['', `Últimas ${GS_N}`, 'Antes', 'Cambio'].entries()) {
     const th = psEl('th', (k ? num : '') + 'font-weight:normal;font-size:10px;color:var(--dim2);vertical-align:top;', t); hr.appendChild(th);
-    const when = k === 1 ? gsDates(wa) : k === 2 ? gsDates(wb) : ''; if (when) th.appendChild(psEl('div', 'font-size:9px;', when));   // cada filtro compara partidas de fechas distintas
+    const when = k === 1 ? gsDates(wa) : k === 2 ? gsDates(wb) : ''; if (!when) continue;   // cada filtro compara partidas de fechas distintas
+    const d = psEl('div', 'font-size:9px;'); th.title = when; th.appendChild(d); dates.push([d, when]);
   }
+  hr.style.cursor = 'pointer'; hr.addEventListener('click', () => { for (const [d, when] of dates) d.textContent = d.textContent ? '' : when; });   // en el móvil no hay tooltip: salen al tocar la cabecera
   tb.appendChild(hr);
   for (const [m, c] of rows) {
     const tr = psEl('tr', 'cursor:pointer;border-top:1px solid var(--border);'); tr.dataset.gsRow = m.id; tr.title = gsTip(m, shared) + '\nToca para ver su evolución';
