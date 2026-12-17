@@ -2409,6 +2409,9 @@
         if (!r.ok) throw new Error(r.status);
         const snap = await r.json();
         db = new SQL.Database(); createSchema(); importSnapshot(snap);
+        // SV1: la base acaba de bajar del servidor, así que no es rancia. Sin esta marca, sus estados SM-2
+        // contaban como cambios sin subir y el aviso salía en cada dispositivo nuevo y también tras «Descartar».
+        setSyncMeta('last_sync_ok', new Date().toISOString().replace(/\.\d+Z$/, 'Z'));
         if (!lightMode) await saveDB();
         return true;
       } catch (e) {
