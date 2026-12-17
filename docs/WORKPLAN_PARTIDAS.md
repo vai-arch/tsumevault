@@ -1,12 +1,12 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **plan del bloque 1 aprobado por Victor el 17-dic-2026. Servidor (FP1–FP6) desplegado el 17-dic. App (FP7–FP10) y versión del servidor desplegadas el 17-dic; 19 partidas bajadas. Volver del visor al listado: rama `volver-al-listado`, pendiente de desplegar.**
+Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) planificado el 17-dic, pendiente de la aprobación de Victor; sin código todavía.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
 |---|---|---|
-| **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Desplegado; en prueba |
-| 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Requisitos cerrados |
+| **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Hecho |
+| 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Plan en la sección 8 |
 | 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Requisitos cerrados |
 | 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Requisitos cerrados |
 
@@ -132,3 +132,60 @@ Si Fox falla a medias, lo bajado se queda y la siguiente vez sigue con el resto.
 2. `fox-partidas-servidor`. La app actual no nota nada.
 3. `fox-partidas-app`, creada desde `main` cuando la primera esté desplegada.
 4. Pruebas en el móvil y cierre en Notion.
+
+---
+
+## 8. Bloque 2: repaso de los 3 errores
+
+### 8.1 Cómo se usa
+
+1. En el histórico (Fox e IA), botón **🎓** en las partidas analizadas (✓).
+2. El tablero se abre justo antes del primer error, con la última jugada del rival marcada. Debajo: «1/3 · ● te toca». No dice qué jugaste ni cuánto costó.
+3. Juegas. Si tu jugada pierde 2 puntos o menos respecto a la mejor, es acierto. Si no, dice cuánto pierde y tienes un segundo intento.
+4. Tras el acierto, el segundo fallo o «Ver respuesta», se enseñan tu jugada de la partida (✕ y lo que costó), la mejor y su secuencia numerada.
+5. «→» pasa al siguiente. Al terminar, el botón queda como **🎓 2/3**: los que acertaste de los que había. Se puede repetir; cuenta el último.
+
+Para que quepa el botón en el móvil, «⬇ SGF» pasa a ser «⬇» en las dos páginas, con su tooltip.
+
+### 8.2 Qué errores entran
+
+- Los 3 de más coste entre los tuyos, en el orden de la partida. Sirven los que el servidor ya deja analizados.
+- El coste es el del análisis a fondo (100 visitas), no el de la gráfica (16): un pico falso de la gráfica que se quede en menos de 6 puntos no entra.
+- Errores seguidos en el mismo punto: solo el más caro de la cadena.
+- Con menos de 3, los que haya. Sin ninguno, lo dice y la partida queda repasada.
+
+### 8.3 Cambios en el servidor (rama `repaso-servidor`)
+
+**RP1 — Esquema v10.** Tabla `game_reviews`: partida, fecha, resultado de cada error y campos de sincronización. Vale para `ai_games` y `my_games`. Sincroniza en los dos sentidos: gana el último repaso.
+
+**RP2 — `POST /ai/review {id}`.** Devuelve los errores con sus alternativas, leyendo solo lo ya calculado. Nunca usa el motor. Si la partida no está analizada, lo dice.
+
+**RP3 — `POST /ai/review_move {id, n, move}`.** Cuánto pierde una jugada. Si KataGo ya la miró a fondo (30 visitas o más), responde al momento; si no, la juega y hace una búsqueda corta (2 o 3 segundos). El resultado queda guardado. Tiene prioridad sobre el análisis en segundo plano.
+
+### 8.4 Cambios en la app (rama `repaso-app`)
+
+**RP4 — Sincronización** de `game_reviews`, como las demás.
+
+**RP5 — Modo repaso**, en un fichero nuevo `js/review_mistakes.js`. Reutiliza el tablero, los sonidos de acierto y fallo, el doble toque para confirmar que ya usan los problemas, y la forma de pintar alternativas y secuencia del visor. Mientras está activo se ocultan los controles del visor: ni la gráfica ni 🔍, que darían la respuesta.
+
+**RP6 — Histórico:** botón 🎓 y su resultado. ☰◀ y Escape salen del repaso al listado, en el mismo sitio. Salir a medias no guarda nada.
+
+### 8.5 Riesgos
+
+| Riesgo | Qué se hace |
+|---|---|
+| Margen de 2 puntos impreciso con pocas visitas | Es una constante, fácil de ajustar. Con el análisis del PC (bloque 3) mejorará sin cambiar el repaso |
+| La mejor jugada según KataGo no se entiende | Se ve su secuencia. Filtrar por nivel sería otra mejora, no entra aquí |
+| Errores en partidas ya decididas, poco útiles | Entran, como los demás. Si molestan, se pueden excluir cuando la diferencia sea muy grande |
+| Romper el visor o el modo de adivinar | Código aparte; las pruebas del visor deben pasar igual, y se prueba en Chrome |
+| Sin conexión | El repaso necesita el servidor: avisa y no se abre |
+
+### 8.6 Pruebas
+
+**Automáticas:** elección de los 3 (orden, empates, cadenas, menos de 3, ninguno, pico falso); acierto justo en 2 puntos; jugada conocida, desconocida e ilegal; migración v9 a v10; que `/ai/review` nunca arranca el motor; dos intentos, respuesta y resultado; y el recorrido completo en Chrome, en móvil y PC.
+
+**Tuyas, en el móvil:** repasar una partida de Fox y una de la IA; comprobar que nada delata la respuesta antes de tiempo; ver 🎓 2/3 en el listado y también en el PC.
+
+### 8.7 Despliegue
+
+Copia de la BD → `repaso-servidor` → `repaso-app`. Como en el bloque 1, la primera no se nota.
