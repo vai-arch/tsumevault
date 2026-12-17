@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Sección 9 de docs/WORKPLAN_PARTIDAS.md: tools/mejorar_analisis.py (prueba de velocidad y calidad).
+Servidor HTTP y KataGo de mentira; partida real de Fox.    python tests/test_mejorar_analisis.py"""
+import contextlib
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+import mejorar_analisis as ma  # noqa: E402
+
+fails = []
+
+
+def check(name, cond, extra=""):
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond else f"  {str(extra)[:600]}"))
+    if not cond:
+        fails.append(name)
+
+
+FAKE = '''import json, sys
+modo = open(sys.argv[0] + ".modo").read().strip()
+print("KataGo v1.19.0\\nUsing OpenCL backend", file=sys.stderr, flush=True)
+assert sys.argv[1] == "analysis"
+for ln in sys.stdin:
+    q = json.loads(ln)
+    open(sys.argv[0] + ".log", "a").write(ln)
+    if modo == "muere":
+        print("No OpenCL devices were found", file=sys.stderr, flush=True); sys.exit(1)
+    if modo == "error":
+        print(json.dumps({"id": q["id"], "error": "komi raro"}), flush=True); continue
+    for t in reversed(q["analyzeTurns"]):
+        # error mio (B) de 10 en la jugada 11 con muchas visitas; con 100, ademas uno falso en la 15
+        lead = (10 if t >= 11 else 0) + (8 if t >= 15 and q["maxVisits"] == 100 else 0)
+        print(json.dumps({"id": q["id"], "turnNumber": t, "moveInfos": [{"order": 0, "move": "Q16"}],
+                          "rootInfo": {"scoreLead": lead, "visits": q["maxVisits"]}}), flush=True)
+'''
+
+
+def main():
+    with open(os.path.join(HERE, "fox_sgf_fixtures.json"), encoding="utf-8") as f:
+        real = next(g for g in json.load(f)["games"] if g["name"] == "h1")
+    sgf = next(v for v in real.values() if isinstance(v, str) and v.startswith("("))
+    cab, coords = "(;SZ[19]KM[7.5]RU[Chinese]", "abcdefghijklmnopqrs"
+    larga = cab + "".join(f";{'BW'[i % 2]}[{coords[i % 19]}{coords[i // 19]}]" for i in range(90)) + ")"
+    juegos = [dict(id="fox:1", sgf=larga, my_color="B", played_at="2026-12-01", deleted=0),
+              dict(id="fox:2", sgf=larga, my_color="B", played_at="2026-12-09", deleted=1),
+              dict(id="fox:3", sgf=sgf, my_color="B", played_at="2026-12-08", deleted=0),
+              dict(id="fox:4", sgf="(;SZ[13];B[aa])", my_color="B", played_at="2026-12-07", deleted=0)]
+    srv = {"modo": "ok", "vistas": []}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def r(self, body):
+            srv["vistas"].append((self.path, self.headers.get("X-Auth-Token"), body))
+            if srv["modo"] == "clave" and self.headers.get("X-Auth-Token") != "s3":
+                self.send_response(401); self.end_headers(); return
+            out = {"my_games": juegos} if body is None else {"white_leads": [16.0 if i >= 13 else 0.0 for i in range(body["to"] + 1)]}
+            self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(out).encode())
+
+        def do_GET(self): self.r(None)
+
+        def do_POST(self): self.r(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+
+    h = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=h.serve_forever, daemon=True).start()
+    d = tempfile.mkdtemp()
+    fake, modelo = os.path.join(d, "fake.py"), os.path.join(d, ma.MODELO)
+    open(fake, "w").write(FAKE); open(modelo, "w").close()
+    exe = os.path.join(d, "katago.bat" if os.name == "nt" else "katago")
+    open(exe, "w").write(f'@"{sys.executable}" "{fake}" %*\n' if os.name == "nt" else f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n')
+    os.chmod(exe, os.stat(exe).st_mode | stat.S_IEXEC)
+    ma.INI = os.path.join(d, "m.ini")
+
+    def modo(m):
+        open(fake + ".modo", "w").write(m); open(fake + ".log", "w").close()
+
+    def ini(clave="", exe_=exe, extra=""):
+        with open(ma.INI, "w", encoding="utf-8-sig") as f:
+            f.write(f"[katago]\nexe = \"{exe_}\"\nmodelo = {modelo}\n{extra}\n[servidor]\nurl = http://127.0.0.1:{h.server_port}/\nclave = {clave}\n[ejecucion]\na_la_vez = 4\n")
+
+    def run(*a):
+        sys.argv = ["x", *a]
+        raw = io.BytesIO(); o = io.TextIOWrapper(raw, encoding="utf-8")
+        with contextlib.redirect_stdout(o):
+            c = ma.main(); o.flush()
+        return c, raw.getvalue().decode("utf-8")
+    qs = lambda: [json.loads(x) for x in open(fake + ".log")]  # noqa: E731
+
+    # primera vez
+    if not hasattr(os, "startfile"):
+        c, o = run("--rapida")
+        check("sin .ini: lo crea desde la plantilla y no hace nada más", c == 0 and os.path.isfile(ma.INI) and not srv["vistas"] and ma.MODELO in open(ma.INI).read(), o)
+        c, o = run("--rapida"); check("sin rutas: dice qué falta", c == 1 and "Falta «exe»" in o, o)
+
+    modo("ok"); ini()
+    c, o = run("--rapida")
+    q = qs()[-1]
+    check("rápida: 8 posiciones a las visitas fijas", c == 0 and len(q["analyzeTurns"]) == 8 and q["maxVisits"] == ma.VISITAS and "visitas/s" in o, o)
+    check("elige la última larga: ni borrada, ni corta, ni de otro tamaño", "fox:1 " in o, o)
+    check("reglas y komi de la partida", q["komi"] == 7.5 and q["rules"] == "chinese" and q["initialPlayer"] == "B" and len(q["moves"]) == 90, q)
+    check("la rápida no pide la gráfica al servidor", [v[0] for v in srv["vistas"]] == ["/sync/my_games/pull"], srv["vistas"])
+
+    srv["vistas"].clear(); c, o = run("--prueba")
+    check("completa: todas las posiciones con 100, 500 y 2000", c == 0 and [(len(x["analyzeTurns"]), x["maxVisits"]) for x in qs()[-5:]][-1] == (91, 2000), o)
+    check("la gráfica se pide solo de lo ya calculado", srv["vistas"][1][2]["cached_only"] is True, srv["vistas"])
+    check("compara los errores con la referencia", "mis errores: 2 (reales 1, 1 falsos, 0 sin ver)" in o and "mis errores: 1 (reales 1, 0 falsos, 0 sin ver)" in o, o)
+    check("y los del servidor", "servidor     se desvía" in o and "mis errores: 1 (reales 1, 1 falsos, 1 sin ver)" in o, o)
+    c, o = run("--rapida", "--partida", "fox:3"); check("una partida concreta, aunque sea corta", c == 0 and "fox:3" in o, o)
+    c, o = run("--rapida", "--partida", "no"); check("partida que no existe", c == 1 and "No encuentro" in o, o)
+    ini(extra=f"modelos_prueba = {modelo}"); c, o = run("--rapida"); check("compara varios modelos", o.count("visitas/s ·") == 2, o)
+
+    srv["modo"] = "clave"; ini(); c, o = run("--rapida"); check("sin clave: lo explica", c == 1 and "pide la clave" in o, o)
+    ini("s3"); c, o = run("--rapida"); check("con clave", c == 0, o)
+    modo("muere"); c, o = run("--rapida"); check("KataGo no arranca: enseña lo que dijo", c == 1 and "No OpenCL devices" in o, o)
+    modo("error"); c, o = run("--rapida"); check("KataGo rechaza la partida", c == 1 and "komi raro" in o, o)
+    ini("s3", exe_=os.path.join(d, "nada.exe")); c, o = run("--rapida"); check("ruta mala", c == 1 and "No existe" in o, o)
+    h.shutdown(); ini("s3"); h.server_close(); c, o = run("--rapida"); check("sin conexión", c == 1 and "No hay conexión" in o, o)
+    print(f"\n{'FALLOS: ' + str(len(fails)) if fails else 'RESULTADO MEJORAR: TODO OK'}")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

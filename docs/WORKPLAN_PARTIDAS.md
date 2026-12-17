@@ -1,13 +1,13 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic (ramas `repaso-servidor` → `repaso-app`); pendiente de desplegar.**
+Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado el 17-dic; primero, la prueba de velocidad y calidad.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
 |---|---|---|
 | **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Hecho |
-| 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Programado y probado; pendiente de desplegar (sección 8) |
-| 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Requisitos cerrados |
+| 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Desplegado; pendiente de probar (sección 8) |
+| 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Plan aprobado; prueba previa (sección 9) |
 | 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Requisitos cerrados |
 
 Los requisitos completos están en Notion (TVREQ-46).
@@ -190,3 +190,35 @@ Para que quepa el botón en el móvil, «⬇ SGF» pasa a ser «⬇» en las dos
 ### 8.7 Despliegue
 
 Copia de la BD → `repaso-servidor` → `repaso-app`. Como en el bloque 1, la primera no se nota.
+
+---
+
+## 9. Bloque 3: mejora desde el PC
+
+### 9.1 Cómo funciona
+
+1. Un programa en el PC pregunta al servidor qué partidas faltan por mejorar (Fox e IA), de la más reciente a la más antigua.
+2. Las analiza de una en una con KataGo y sube cada una al terminar. Si se corta, se pierde como mucho la que estaba a medias.
+3. En el histórico, la partida pasa de ✓ a ✓✓. La gráfica, 🔍 en cualquier jugada y el repaso usan ese análisis; el del servidor queda como respaldo.
+4. Se lanza a mano con `mejorar_analisis.bat` o a diario con una tarea de Windows, como `diario.bat`.
+
+### 9.2 Decisiones
+
+- **En el PC de casa** (RTX 5060 Ti). Desde el portátil, solo a mano y si la prueba dice que es viable.
+- **Todo en git menos `mejorar_analisis.ini`**: rutas de ese PC y, si el servidor la pide, la clave. El repo es público.
+- **Modelo y visitas iguales en todos los PC**, fijos en el código, para no mezclar calidades. El servidor anota el modelo y rechaza los que no coincidan.
+- **Modelo: `kata1-b18c384nbt-s9996604416-d4316597426`.** Los transformers nuevos son más fuertes por visita, pero muy lentos sin una tarjeta gráfica buena. Medido el 17-dic en una CPU de 2 núcleos: b18, 4,7 visitas/s; el transformer pequeño (b10c384h6), 0,6.
+- **Visitas: 500 por posición**, a confirmar con la prueba.
+- **Guardado:** una fila por partida en la BD del servidor. La app la pide al abrir la partida; no se sincroniza.
+- **Jugadas probadas en el repaso que el PC no miró:** el servidor evalúa esa jugada y la mejor con su propio modelo. Mezclar modelos daría pérdidas falsas.
+- El análisis dentro del SGF queda para después.
+
+### 9.3 Orden
+
+**PC1 — Prueba** (rama `mejora-pc-prueba`): `mejorar_analisis.bat --rapida` (velocidad, 8 posiciones) y `--prueba` (partida entera con 100, 500 y 2000 visitas, comparada con el servidor). Solo lee. Pruebas: `python tests/test_mejorar_analisis.py`.
+
+**PC2 — Servidor y app**: guardado, uso del análisis y ✓✓.
+
+**PC3 — Programa y tarea diaria.**
+
+Si la prueba dice que la mejora es pequeña, se replantea antes de PC2.
