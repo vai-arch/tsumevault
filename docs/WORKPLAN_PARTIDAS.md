@@ -1,6 +1,6 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic y desplegado el mismo día; primera partida subida desde el PC de casa. Bloque 4 (estadísticas) planificado el 17-dic, pendiente de aprobar; sin código todavía.**
+Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic y desplegado el mismo día; primera partida subida desde el PC de casa. Bloque 4 (estadísticas) aprobado, programado y probado el 17-dic (rama `estadisticas`); pendiente de desplegar.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
@@ -8,7 +8,7 @@ Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 | **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Hecho |
 | 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Desplegado; pendiente de probar (sección 8) |
 | 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Desplegado; primera pasada completa en marcha (sección 9) |
-| 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Plan en la sección 10, pendiente de aprobar |
+| 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Programado y probado; pendiente de desplegar (sección 10) |
 
 Los requisitos completos están en Notion (TVREQ-46).
 
@@ -263,10 +263,10 @@ Un bloque plegable «Rendimiento», el mismo en la página de la IA y en la de F
 
 - Las que dependen del análisis usan solo partidas ✓✓; los segundos, todas.
 - Se comparan medias de partidas: cada una pesa lo mismo. Una fase cuenta en una partida si tengo al menos 10 jugadas en ella.
-- La diferencia sale en verde o rojo solo si supera lo que varían normalmente mis partidas; si no, en gris. Con 10 partidas, un cambio pequeño suele ser casualidad.
+- La diferencia sale en verde o rojo solo si supera dos veces el error típico de la diferencia y hay al menos 5 partidas en cada lado; si no, en gris. Con 10 partidas, un cambio pequeño suele ser casualidad.
 - Con menos de 20 partidas se enseña lo que haya y cuántas son.
 - Handicap 1 = igualada. Las partidas contra otra persona en el mismo tablero no cuentan.
-- Propuesto, por confirmar: no cuentan las de menos de 50 jugadas en total.
+- No cuentan las de menos de 50 jugadas en total (aprobado el 17-dic).
 
 ### 10.3 Cambios
 
@@ -274,11 +274,15 @@ Un bloque plegable «Rendimiento», el mismo en la página de la IA y en la de F
 
 **ES2 — App.** Sincroniza esos números (pocos bytes por partida), así que el bloque funciona sin conexión. Fichero nuevo `js/game_stats.js`, con los cálculos separados de la pintura.
 
-**ES3 — Medias** y filtro. **ES4 — Gráfica.**
+**ES3 — Medias** y filtro. **ES4 — Gráfica:** eje fijo a la izquierda; se desplaza si no caben los puntos.
+
+Los segundos por jugada no llevan color: ni más ni menos es mejor por sí mismo.
 
 ### 10.4 Pruebas
 
 La Accuracy y el resto, contra la propia función de KaTrain con los mismos datos; cortes de fase, filtros, menos de 20 partidas, partida borrada o reanalizada; migración v11 a v12; recorrido en Chrome, en móvil y PC.
+
+`python tests/test_game_metrics.py` (incluye los valores que da KaTrain) y `node tests/test_game_stats.js`.
 
 ### 10.5 Riesgos
 

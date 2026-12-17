@@ -2073,6 +2073,7 @@
   <script src="js/game_viewer.js"></script>
   <script src="js/my_games.js"></script>
   <script src="js/review_mistakes.js"></script>
+  <script src="js/game_stats.js"></script>
   <script>
     // ══════════════════════════════════════════════════════════════
     //  TSUMEVAULT  v13
@@ -2485,6 +2486,7 @@
       // IA2: partidas contra la IA (instalaciones existentes; mismo DDL que createSchema)
       try { dbExec('CREATE TABLE IF NOT EXISTS ai_games (uuid TEXT PRIMARY KEY, played_at TEXT NOT NULL, my_color TEXT NOT NULL, ai_level TEXT NOT NULL, model TEXT NOT NULL, handicap INTEGER NOT NULL, rules TEXT NOT NULL, komi REAL NOT NULL, end_type TEXT NOT NULL, score REAL NOT NULL, sgf TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)'); } catch (e) { console.warn('[migrate] ai_games table failed', e); }
       try { dbExec('CREATE TABLE IF NOT EXISTS my_games (id TEXT PRIMARY KEY, source TEXT NOT NULL, account TEXT NOT NULL, played_at TEXT NOT NULL, duration_s INTEGER, my_color TEXT NOT NULL, my_rank TEXT NOT NULL, opp_name TEXT NOT NULL, opp_rank TEXT NOT NULL, handicap INTEGER NOT NULL, komi REAL, rules TEXT NOT NULL, won INTEGER, score REAL, end_type TEXT NOT NULL, moves INTEGER NOT NULL, size INTEGER NOT NULL, ranked INTEGER NOT NULL, "analyze" INTEGER NOT NULL, sgf TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)'); } catch (e) { console.warn('[migrate] my_games table failed', e); }   // FP7
+      try { dbExec('CREATE TABLE IF NOT EXISTS game_metrics (id TEXT PRIMARY KEY, data TEXT NOT NULL)'); } catch (e) { console.warn('[migrate] game_metrics table failed', e); }   // ES2
       try { dbExec('CREATE TABLE IF NOT EXISTS game_reviews (id TEXT PRIMARY KEY, reviewed_at TEXT NOT NULL, result TEXT NOT NULL, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)'); } catch (e) { console.warn('[migrate] game_reviews table failed', e); }   // RP4
     }
 
@@ -2627,6 +2629,8 @@
     -- Nunca se borran filas: deleted=1 es borrado logico y viaja por LWW (updated_at).
     -- handicap y score con signo desde el jugador: +N recibe / -N da; + gana / - pierde.
     CREATE TABLE IF NOT EXISTS ai_games (uuid TEXT PRIMARY KEY, played_at TEXT NOT NULL, my_color TEXT NOT NULL, ai_level TEXT NOT NULL, model TEXT NOT NULL, handicap INTEGER NOT NULL, rules TEXT NOT NULL, komi REAL NOT NULL, end_type TEXT NOT NULL, score REAL NOT NULL, sgf TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0);
+    -- ES2: números de cada partida para las estadísticas (js/game_stats.js)
+    CREATE TABLE IF NOT EXISTS game_metrics (id TEXT PRIMARY KEY, data TEXT NOT NULL);
     -- RP4: repasos de partidas (js/review_mistakes.js)
     CREATE TABLE IF NOT EXISTS game_reviews (id TEXT PRIMARY KEY, reviewed_at TEXT NOT NULL, result TEXT NOT NULL, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0);
     -- FP7: mis partidas en servidores de Go (js/my_games.js)
@@ -4419,6 +4423,7 @@
       } catch (e) { console.warn('[sync] ai_games sync failed', e); }
       try { await syncMyGames(cursorUpdates); } catch (e) { console.warn('[sync] my_games sync failed', e); }   // FP7
       try { await syncGameReviews(cursorUpdates); } catch (e) { console.warn('[sync] game_reviews sync failed', e); }   // RP4
+      try { await syncGameMetrics(cursorUpdates); } catch (e) { console.warn('[sync] game_metrics sync failed', e); }   // ES2
       // ── Sync SM-2 ──
       // Fase 1 (3.10, solo el cursor): last_sm2_sync ya NO se fija con el reloj
       // del cliente (un reloj adelantado saltaba para siempre registros del
@@ -10143,7 +10148,9 @@
       }
 
       // ── histórico ──
-      mgRenderHistory(body, games.map(g => mgCardAi(g, aiLevelLabel)), (uuid) => { localAiGameDelete(uuid); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderAiStats(); });
+      const cards = games.map(g => mgCardAi(g, aiLevelLabel));
+      gsRender(body, gsFromAi(games, localMetrics()), cards, false);   // ES3
+      mgRenderHistory(body, cards, (uuid) => { localAiGameDelete(uuid); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderAiStats(); });
       body.scrollTop = scroll;
       aiStatsPaintStatus();   // PA6: con lo último consultado (se refresca aparte)
     }

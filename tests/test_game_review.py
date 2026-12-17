@@ -158,7 +158,7 @@ G = lambda **k: dict({"uuid": "g1", "played_at": "2026-12-10T10:00:00Z", "my_col
                       "end_type": "passes", "score": 3.5, "sgf": "(;GM[1]SZ[19]KM[6.5]RU[Japanese];B[pd];W[dp];B[aa];W[dd];B[cc])", "deleted": 0, "updated_at": "2026-12-10T10:00:00Z"}, **k)
 p = start()
 try:
-    check("v9 → v10: crea game_reviews y sella 11", sql("PRAGMA user_version")[0][0] == 11 and sql("SELECT COUNT(*) FROM game_reviews") == [(0,)])
+    check("v9 → v10: crea game_reviews y sella 12", sql("PRAGMA user_version")[0][0] == 12 and sql("SELECT COUNT(*) FROM game_reviews") == [(0,)])
     check("sin token → 401", all(req(x, b, None)[0] == 401 for x, b in (("/ai/review", {}), ("/ai/review_move", {}), ("/sync/game_reviews/pull", None), ("/sync/game_reviews/push", {}))))
     req("/sync/ai_games/push", {"ai_games": [G(), G(uuid="hum", ai_level="human:local", sgf="(;SZ[19]KM[6.5];B[dd];W[pp])"), G(uuid="del", deleted=1)]})
     check("partida desconocida, borrada, contra otra persona o sin id → 404", [req("/ai/review", {"id": i})[0] for i in ("nada", "del", "hum", None, 5)] == [404] * 5)

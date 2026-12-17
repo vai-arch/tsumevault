@@ -348,7 +348,9 @@ function renderFoxStats() {
   body.appendChild(top);
   if (foxSt.msg) { const m = psEl('div', `font-family:var(--mono);font-size:10px;margin-top:6px;color:${foxSt.msg.startsWith('⚠') ? 'var(--gold)' : 'var(--dim)'};`, foxSt.msg); m.id = 'fox-msg'; body.appendChild(m); }
   const games = acc.account ? localMyGames('fox', acc.account) : [];
-  mgRenderHistory(body, games.map(mgCardServer), (id) => { localMyGameDelete(id); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderPlayStats(); });
+  const cards = games.map(mgCardServer);
+  if (cards.length) gsRender(body, gsFromServer(games, localMetrics()), cards, true);   // ES3
+  mgRenderHistory(body, cards, (id) => { localMyGameDelete(id); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderPlayStats(); });
   if (typing != null) uIn.focus();
   body.scrollTop = scroll;
   aiStatsPaintStatus();

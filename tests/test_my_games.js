@@ -48,7 +48,7 @@ class El {
   vm.createContext(ctx);
   const run = c => vm.runInContext(c, ctx);
   run('var WGo = { B: 1, W: -1, Board: { drawHandlers: {} } };');
-  for (const f of ['js/board_core.js', 'js/ai_pure.js', 'js/my_games.js', 'js/review_mistakes.js']) vm.runInContext(rd(f), ctx, { filename: f });
+  for (const f of ['js/board_core.js', 'js/ai_pure.js', 'js/my_games.js', 'js/review_mistakes.js', 'js/game_stats.js']) vm.runInContext(rd(f), ctx, { filename: f });
   run('var db = null, SQLDB = null, syncInProgress = false, aiAnSt = { timer: null, map: {} }, aiStatusInfo = {}, aiStrengths = { a: 1 };');
   for (const s of ['function dbExec(', 'function dbQuery(', 'function dbQueryOne(', 'function createSchema(', 'function getSyncMeta(', 'function setSyncMeta(', 'function focusStamp(']) run(grab(s));
   run(`var syncs = 0, saves = 0, opened = null, deleted = [];

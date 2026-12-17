@@ -57,6 +57,7 @@ Endpoints:
 
     PC (análisis hecho en el PC con tools/mejorar_analisis.py; tabla game_analysis):
     GET  /ai/pc/pending   -> {model, visits, games:[{id, label, key, pos}], skipped}   (las más recientes primero)
+    GET  /sync/game_metrics/pull?since=ISO -> {game_metrics:[{id, data, server_at}]}   (números para las estadísticas)
     POST /ai/pc/result    {id, key, model, visits, engine, turns} -> {ok, bytes}
     /ai/graph, /ai/analyze y /ai/mistake_best lo usan si la app manda "game": id de la partida que está viendo.
 
@@ -1317,7 +1318,26 @@ def _migrate_v11_game_analysis(con):
     )
     con.execute("PRAGMA user_version = 11")  # PC2: sellar la version
     con.commit()
-    log.info("[migrate] Migraciones completadas (schema_version=11).")
+    _migrate_v12_game_metrics(con)  # ES1: encadenar v12
+
+
+def _migrate_v12_game_metrics(con):
+    """ES1: schema v12 — números de cada partida para las estadísticas (WORKPLAN_PARTIDAS.md, sección 10).
+
+    Salen de game_analysis (ai_engines.game_metrics): al guardar un análisis y, al arrancar, los que falten o sean de
+    otra versión de la fórmula. data = JSON. Solo bajan a la app, con server_at como cursor. Idempotente.
+    """
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS game_metrics (
+            id        TEXT PRIMARY KEY,
+            version   INTEGER NOT NULL,
+            data      TEXT NOT NULL,
+            server_at TEXT NOT NULL)"""
+    )
+    con.execute("CREATE INDEX IF NOT EXISTS idx_game_metrics_server_at ON game_metrics(server_at)")
+    con.execute("PRAGMA user_version = 12")  # ES1: sellar la version
+    con.commit()
+    log.info("[migrate] Migraciones completadas (schema_version=12).")
 
 
 def migrate_db():
@@ -1327,8 +1347,12 @@ def migrate_db():
         # CREATE ... IF NOT EXISTS y dedup re-ejecutable) quedan bajo la
         # version 1. Migraciones futuras: "if version < N: ...; sellar N".
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 11:
+        if version >= 12:
             log.info("[migrate] schema_version=%d — nada que migrar.", version)
+            return
+        if version >= 11:
+            # ES1: v11 ya aplicada — solo falta v12 (números de las estadísticas).
+            _migrate_v12_game_metrics(con)
             return
         if version >= 10:
             # PC2: v10 ya aplicada — solo falta v11 (análisis del PC).
@@ -3638,7 +3662,48 @@ def handle_ai_pc_result(body):
         con.execute("INSERT OR REPLACE INTO game_analysis (id, game_key, model, visits, engine, created_at, data) VALUES (?,?,?,?,?,?,?)",
                     (gid, body["key"], body["model"], body["visits"], body["engine"], now_iso(), data))
         con.commit()
+    _metrics_save(gid)
     return {"ok": True, "bytes": len(data)}
+
+
+# ── ES1: números de cada partida para las estadísticas (tabla game_metrics) ───
+def _metrics_save(gid):
+    """Calcula y guarda los números de una partida con análisis del PC. Nunca lanza."""
+    try:
+        g, pc = _review_game(gid), _pc_analysis(gid)
+        m = ai_engines.game_metrics(pc, g[1]) if g and pc else None   # contra otra persona no hay un color mío
+        if not m:
+            return False
+        with DB_LOCK, db_connect() as con:
+            con.execute("INSERT OR REPLACE INTO game_metrics (id, version, data, server_at) VALUES (?,?,?,?)",
+                        (gid, ai_engines.METRICS_VERSION, json.dumps(m, separators=(",", ":")), now_iso()))
+            con.commit()
+        return True
+    except Exception:  # noqa: BLE001
+        logging.getLogger("tsumevault").exception("[stats] números de %r", gid)
+        return False
+
+
+def metrics_startup_scan():
+    """ES1: al arrancar, los números que falten o sean de otra versión de la fórmula. En su propio hilo."""
+    try:
+        if ai_engines is None:
+            return
+        with DB_LOCK, db_connect() as con:
+            ids = [r[0] for r in con.execute("SELECT a.id FROM game_analysis a LEFT JOIN game_metrics m ON m.id=a.id "
+                                             "WHERE m.id IS NULL OR m.version<>?", (ai_engines.METRICS_VERSION,)).fetchall()]
+        n = sum(_metrics_save(i) for i in ids)
+        if ids:
+            logging.getLogger("tsumevault").info("[stats] números de %d partidas calculados (de %d)", n, len(ids))
+    except Exception:  # noqa: BLE001
+        logging.getLogger("tsumevault").exception("[stats] revisión al arrancar")
+
+
+def handle_sync_game_metrics_pull(qs):
+    since = qs.get("since", ["1970-01-01T00:00:00Z"])[0]
+    with db_connect() as con:
+        return {"game_metrics": rows_to_list(con.execute(
+            "SELECT id, data, server_at FROM game_metrics WHERE server_at >= ? ORDER BY server_at ASC", (since,)).fetchall())}
 
 
 def ai_startup_scan():
@@ -3961,6 +4026,7 @@ GET_ROUTES = {
     "/sync/ai_games/pull": handle_sync_ai_games_pull,  # IA2
     "/sync/my_games/pull": handle_sync_my_games_pull,  # FP4
     "/sync/game_reviews/pull": handle_sync_game_reviews_pull,  # RP1
+    "/sync/game_metrics/pull": handle_sync_game_metrics_pull,  # ES1
 }
 
 
@@ -4182,6 +4248,7 @@ if __name__ == "__main__":
     log.info("Orígenes permitidos: %s", ", ".join(sorted(ALLOWED_ORIGINS)))
     migrate_db()
     threading.Thread(target=ai_startup_scan, name="ai-startup-scan", daemon=True).start()  # AN4
+    threading.Thread(target=metrics_startup_scan, name="metrics-scan", daemon=True).start()  # ES1
     if FOX_IMPORTER is not None and fox_api.DAILY_AT != "off":   # FP3
         threading.Thread(target=fox_daily_loop, args=(float(os.environ.get("TSUMEVAULT_FOX_TICK") or 60),),
                          name="fox-daily", daemon=True).start()
