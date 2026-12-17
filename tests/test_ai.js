@@ -271,6 +271,14 @@ SS = f("srvStatusSummary(__bk3, 90)");
 check('BK1: sin copias -> ámbar, aviso y línea "ninguno"', SS.level === 'warn' && SS.warn.includes('No hay copias de seguridad')
   && J(SS.lines[4]) === J(['Backups', 'ninguno']), J(SS));
 check('BK1: servidor anterior (sin campo backups) -> sin línea ni aviso', f("srvStatusSummary(__st1, 120)").lines.length === 4);
+// ── FP6: versión del código del servidor y bajada diaria de Fox ──
+const FP = (o) => { ctx.__fp = Object.assign(JSON.parse(J(ST)), o); return f("srvStatusSummary(__fp, 120)"); };
+check('versión del servidor junto a la de la BD', FP({ server_version: '2026-11-15 11:26 (abc1234)' }).lines[0][1] === 'responde en 120 ms · servidor 2026-11-15 11:26 (abc1234) · BD v7 · en marcha 1 d 2 h');
+check('Fox: bajada de hoy -> línea sin aviso', (r => r.level === 'ok' && J(r.lines[4]) === J(['Fox', 'última bajada 2026-11-15 04:30 UTC · 19 partidas']))(FP({ fox: { last_ok_at: '2026-11-15T04:30:12Z', last_error: null, games: 19 } })));
+check('Fox: más de 2 días sin bajar -> aviso', FP({ fox: { last_ok_at: '2026-11-12T04:30:12Z', last_error: 'x', games: 19 } }).warn.join() === 'Las partidas de Fox no se bajan desde hace más de 2 días');
+check('Fox: falló la última -> aviso con el motivo', FP({ fox: { last_ok_at: '2026-11-15T04:30:12Z', last_error: 'Fox no responde', games: 19 } }).warn.join() === 'Falló la última bajada de Fox (Fox no responde)');
+check('Fox: recién puesto el UID -> sin aviso', (r => r.level === 'ok' && r.lines[4][1] === 'sin bajadas todavía · 0 partidas')(FP({ fox: { last_ok_at: null, last_error: null, games: 0 } })));
+check('Fox: sin usuario -> sin línea', FP({ fox: null }).lines.length === 4);
 // ── Archivo en el servidor: pasada diaria y sincronización del PC ──
 const AR = (o) => { const x = JSON.parse(J(ST)); x.archivo = o; return x; };
 ctx.__ar1 = AR({ pasada: { fin: '2026-11-15T06:39:00+01:00', ok: true, fallos: [], gte: { bajadas_hoy: 12, pendientes: 7 } }, pc: { at: '2026-11-14T21:10:00+0100', kifubara_hoy: 100 } });

@@ -1657,12 +1657,13 @@
       </div>
     </div>
 
-    <!-- IA4: ESTADÍSTICAS DE PARTIDAS CONTRA LA IA (z-index como Config/Stats) -->
-    <div id="ai-stats-overlay" onclick="onAiStatsOverlayClick(event)" style="display:none;position:fixed;inset:0;isolation:isolate;z-index:1300;background:rgba(0,0,0,.6);align-items:center;justify-content:center;">
+    <!-- IA4/FP9: ESTADÍSTICAS DE MIS PARTIDAS, una página por origen (js/my_games.js; z-index como Config/Stats) -->
+    <div id="ai-stats-overlay" onclick="if (event.target === this) closePlayStats()" style="display:none;position:fixed;inset:0;isolation:isolate;z-index:1300;background:rgba(0,0,0,.6);align-items:center;justify-content:center;">
       <div style="background:var(--panel);border:1px solid var(--border2);border-radius:3px;width:min(980px,98vw);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 24px 80px rgba(0,0,0,.8);position:relative;z-index:301;">
         <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid var(--border);flex-shrink:0;">
-          <span style="font-family:var(--mono);font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:var(--gold);">Partidas contra la IA</span>
-          <button onclick="closeAiStats()" style="background:transparent;border:none;color:var(--dim);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px;">✕</button>
+          <span style="font-family:var(--mono);font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:var(--gold);">Partidas</span>
+          <div id="play-stats-src" style="display:flex;gap:6px;margin:0 auto 0 14px;"></div>
+          <button onclick="closePlayStats()" style="background:transparent;border:none;color:var(--dim);font-size:18px;cursor:pointer;line-height:1;padding:2px 6px;">✕</button>
         </div>
         <div id="ai-stats-body" style="overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border2) transparent;flex:1;padding:12px 18px 18px;"></div>
       </div>
@@ -2056,6 +2057,7 @@
   <script src="js/ai_pure.js"></script>
   <script src="js/board_style.js"></script>
   <script src="js/game_viewer.js"></script>
+  <script src="js/my_games.js"></script>
   <script>
     // ══════════════════════════════════════════════════════════════
     //  TSUMEVAULT  v13
@@ -2467,6 +2469,7 @@
       } catch (e) { console.warn('[migrate] focus tables failed', e); }
       // IA2: partidas contra la IA (instalaciones existentes; mismo DDL que createSchema)
       try { dbExec('CREATE TABLE IF NOT EXISTS ai_games (uuid TEXT PRIMARY KEY, played_at TEXT NOT NULL, my_color TEXT NOT NULL, ai_level TEXT NOT NULL, model TEXT NOT NULL, handicap INTEGER NOT NULL, rules TEXT NOT NULL, komi REAL NOT NULL, end_type TEXT NOT NULL, score REAL NOT NULL, sgf TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)'); } catch (e) { console.warn('[migrate] ai_games table failed', e); }
+      try { dbExec('CREATE TABLE IF NOT EXISTS my_games (id TEXT PRIMARY KEY, source TEXT NOT NULL, account TEXT NOT NULL, played_at TEXT NOT NULL, duration_s INTEGER, my_color TEXT NOT NULL, my_rank TEXT NOT NULL, opp_name TEXT NOT NULL, opp_rank TEXT NOT NULL, handicap INTEGER NOT NULL, komi REAL, rules TEXT NOT NULL, won INTEGER, score REAL, end_type TEXT NOT NULL, moves INTEGER NOT NULL, size INTEGER NOT NULL, ranked INTEGER NOT NULL, "analyze" INTEGER NOT NULL, sgf TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)'); } catch (e) { console.warn('[migrate] my_games table failed', e); }   // FP7
     }
 
     // ── T9: cursores de sync DENTRO de la DB (tabla sync_meta) ──
@@ -2608,6 +2611,8 @@
     -- Nunca se borran filas: deleted=1 es borrado logico y viaja por LWW (updated_at).
     -- handicap y score con signo desde el jugador: +N recibe / -N da; + gana / - pierde.
     CREATE TABLE IF NOT EXISTS ai_games (uuid TEXT PRIMARY KEY, played_at TEXT NOT NULL, my_color TEXT NOT NULL, ai_level TEXT NOT NULL, model TEXT NOT NULL, handicap INTEGER NOT NULL, rules TEXT NOT NULL, komi REAL NOT NULL, end_type TEXT NOT NULL, score REAL NOT NULL, sgf TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0);
+    -- FP7: mis partidas en servidores de Go (js/my_games.js)
+    CREATE TABLE IF NOT EXISTS my_games (id TEXT PRIMARY KEY, source TEXT NOT NULL, account TEXT NOT NULL, played_at TEXT NOT NULL, duration_s INTEGER, my_color TEXT NOT NULL, my_rank TEXT NOT NULL, opp_name TEXT NOT NULL, opp_rank TEXT NOT NULL, handicap INTEGER NOT NULL, komi REAL, rules TEXT NOT NULL, won INTEGER, score REAL, end_type TEXT NOT NULL, moves INTEGER NOT NULL, size INTEGER NOT NULL, ranked INTEGER NOT NULL, "analyze" INTEGER NOT NULL, sgf TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0);
   `);
     }
 
@@ -3904,7 +3909,7 @@
         ocultos: n('SELECT COUNT(*) AS c FROM problems WHERE hidden = 2'),
         etiquetas: n('SELECT COUNT(*) AS c FROM tags WHERE synced = 0') + n('SELECT COUNT(*) AS c FROM problem_tags WHERE synced = 0'),
         Focus: n('SELECT COUNT(*) AS c FROM focus WHERE synced = 0') + n('SELECT COUNT(*) AS c FROM focus_chapters WHERE synced = 0') + n('SELECT COUNT(*) AS c FROM focus_sessions WHERE synced = 0'),
-        partidas: n('SELECT COUNT(*) AS c FROM ai_games WHERE synced = 0'),
+        partidas: n('SELECT COUNT(*) AS c FROM ai_games WHERE synced = 0') + n('SELECT COUNT(*) AS c FROM my_games WHERE synced = 0'),
       };
       let from = null, to = null;
       try {
@@ -4394,6 +4399,7 @@
           if (gPushOk && aigCursor > lastAig) cursorUpdates['last_ai_games_sync'] = aigCursor;
         }
       } catch (e) { console.warn('[sync] ai_games sync failed', e); }
+      try { await syncMyGames(cursorUpdates); } catch (e) { console.warn('[sync] my_games sync failed', e); }   // FP7
       // ── Sync SM-2 ──
       // Fase 1 (3.10, solo el cursor): last_sm2_sync ya NO se fija con el reloj
       // del cliente (un reloj adelantado saltaba para siempre registros del
@@ -8356,7 +8362,7 @@
       if ((e.code === 'Enter' || e.code === 'Space') && waitingForNext && !runMode) { e.preventDefault(); if (!e.repeat) advanceProblem(); }
       if (e.altKey && e.code === 'KeyN' && !runMode) { e.preventDefault(); if (!e.repeat) userNext(); }
       if (e.code === 'KeyP') { e.preventDefault(); togglePause(); }
-      if (e.code === 'Escape') { closeConfig(); closeStats(); closeBulkTag(); /* T35 */ closeRuns(); /* FC3 */ closeFocusPop(); /* FC4 */ closeAiStats(); /* IA4 */ }
+      if (e.code === 'Escape') { closeConfig(); closeStats(); closeBulkTag(); /* T35 */ closeRuns(); /* FC3 */ closeFocusPop(); /* FC4 */ closePlayStats(); /* IA4 */ }
     });
     // ══ GAMES VIEWER ══
 
@@ -9723,7 +9729,7 @@
         scheduleSaveDB();
         tryAutoSync(true).catch(() => { });
         if (aiActive) { aiRender(); if (!human) playSound(score > 0 ? 'right' : 'wrong'); aiRenderPanel(); }
-        if (document.getElementById('ai-stats-overlay').style.display === 'flex') renderAiStats(); // IA4
+        if (playStatsOpen()) renderPlayStats(); // IA4
       } catch (e) {
         aiError = 'no se pudo contar (' + e.message + ')';
       } finally {
@@ -9748,7 +9754,7 @@
       st.appendChild(el('div', `font-family:var(--mono);font-size:10px;color:${avail ? 'var(--ok-bright)' : 'var(--dim2)'};`,
         aiStatusInfo == null ? 'Comprobando el motor…' : avail ? '● Motor disponible' : '○ Motor no disponible (sin conexión o no configurado)'));
       const stb = el('button', 'margin-top:8px;', '📈 Estadísticas', 'fp-btn');   // IA4
-      stb.addEventListener('click', openAiStats);
+      stb.addEventListener('click', openPlayStats);
       st.appendChild(stb);
       pane.appendChild(st);
       const g = aiGame;
@@ -9878,8 +9884,7 @@
         }
       } catch (e) { aiStatusInfo = { available: false }; }
       if (aiActive && !(aiGame && aiGame.status !== 'done')) aiRenderPanel();
-      const so = document.getElementById('ai-stats-overlay');   // estadísticas abiertas antes de llegar el estado: repintar
-      if (so && so.style.display === 'flex') renderAiStats();
+      if (playStatsOpen()) renderPlayStats();   // estadísticas abiertas antes de llegar el estado: repintar
     }
     function aiEnterTab() {
       aiGame = aiLoad();
@@ -9935,26 +9940,6 @@
       if (!r) return;
       dbExec('UPDATE ai_games SET deleted=1, updated_at=?, synced=0 WHERE uuid=?', [focusStamp(r.updated_at), uuid]);
     }
-    function aiDownloadSgf(uuid) {
-      const r = dbQueryOne('SELECT sgf, played_at, ai_level FROM ai_games WHERE uuid=?', [uuid]);
-      if (!r) return;
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([r.sgf], { type: 'application/x-go-sgf' }));
-      a.download = `tsumevault_${r.played_at.slice(0, 10)}_${aiLevelLabel(r.ai_level)}.sgf`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }
-    // Revisar una partida en el visor de la pestaña Games (sin tocar sus colecciones).
-    function aiReviewGame(uuid) {
-      const r = dbQueryOne('SELECT sgf, played_at, ai_level, handicap, score, my_color, end_type FROM ai_games WHERE uuid=?', [uuid]);
-      if (!r) return;
-      closeAiStats();
-      switchTab('games');
-      const d = new Date(r.played_at), hum = aiIsHumanLevel(r.ai_level);   // contra humano: sin perspectiva (errores de los dos)
-      gmOpenGame({ id: null, sgf: r.sgf, persp: hum ? null : r.my_color, uuid, // AN2: gráfica desde mi punto de vista; PA6: estado del análisis
-        name: hum ? `${localDateStr(d)} · Humano · H${r.handicap} · ${aiResultString(r.end_type, r.score, 'B')}`
-          : `${localDateStr(d)} · IA ${aiLevelLabel(r.ai_level)} · H${r.handicap > 0 ? '+' : ''}${r.handicap} · ${r.score > 0 ? '+' : ''}${r.score}` });
-    }
     // PA2: casilla de la rejilla -> confirmación -> partida con ese rival y handicap; el resto de la
     // configuración, la de por defecto ya guardada (reglas del último formulario, reloj, espera).
     function aiStartFromCell(level, h) {
@@ -9964,51 +9949,28 @@
       const what = h > 0 ? `recibiendo ${h}` : h < 0 ? `dando ${-h}` : `igualada, con ${p.color === 'B' ? 'negras' : 'blancas'}`;
       if (!confirm(`¿Empezar una partida contra ${aiLevelLabel(p.level)} ${what}?`)) return;
       const pr = aiFormPrefs();
-      closeAiStats();
+      closePlayStats();
       switchTab('play');
       aiStartGame({ level: p.level, hc: p.hc, holder: p.holder, color: p.color, rules: pr.rules, tc: aiClockPrefs() });
     }
-    // FX1: rango de Fox en las estadísticas. El UID se guarda solo en este dispositivo; el servidor
-    // consulta a Fox (/fox/status, con caché de 10 min) y devuelve rango, secuencia y lo que falta.
-    const FOX_UID_KEY = 'fox_uid';
-    const foxSt = { data: null, err: '', inflight: false };
-    function foxUid() { return (lsGet(FOX_UID_KEY) || '').trim(); }
-    async function foxRefresh() {
-      const uid = foxUid();
-      if (!uid || foxSt.inflight) return;
-      foxSt.inflight = true;
-      try {
-        const r = await syncFetch('/fox/status?uid=' + encodeURIComponent(uid), { signal: AbortSignal.timeout(20000) });
-        const d = await r.json().catch(() => ({}));
-        if (r.ok && d && d.rank) { foxSt.data = d; foxSt.err = d.stale ? (d.error || 'Fox no responde') : ''; }
-        else foxSt.err = (d && d.error) || `error ${r.status}`;
-      } catch (e) { foxSt.err = 'sin conexión con el servidor'; }
-      finally { foxSt.inflight = false; }
-      const so = document.getElementById('ai-stats-overlay');
-      if (so && so.style.display === 'flex') renderAiStats();
-    }
-    function openAiStats() {
-      document.getElementById('ai-stats-overlay').style.display = 'flex'; foxRefresh(); renderAiStats(); aiStatsFetchStatus();   // FX1: foxRefresh antes, para pintar «consultando…»
-      if (!aiStatusInfo || !Object.keys(aiStrengths).length) aiRefreshStatus();   // sin fuerzas guardadas: pedirlas (repinta al llegar)
-    }
-    function closeAiStats() { const o = document.getElementById('ai-stats-overlay'); if (o) o.style.display = 'none'; if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; } }
     // PA6: ✓ / ⏳ en el histórico (estado del análisis automático en el servidor). Una petición con
     // las partidas de la lista; mientras quede alguna en cola o calculándose, otra cada 10 s. Sin
     // conexión o con un servidor antiguo no se muestra ningún icono.
     const aiAnSt = { map: {}, timer: null, inflight: false };
     async function aiStatsFetchStatus() {
       if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; }
-      const ov = document.getElementById('ai-stats-overlay');
-      if (aiAnSt.inflight || !ov || ov.style.display !== 'flex' || !db) return;
-      const uuids = localAiGames().map(g => g.uuid).slice(0, 200);
+      if (aiAnSt.inflight || !playStatsOpen() || !db) return;
+      const ids = () => [...document.querySelectorAll('#ai-stats-body [data-an-uuid]')].map(e => e.dataset.anUuid).slice(0, 200);   // las de la página a la vista
+      const uuids = ids();
       if (!uuids.length) return;
       aiAnSt.inflight = true;
       try { const d = await aiPost('/ai/analysis_status', { uuids }, 10000); aiAnSt.map = (d && d.status) || {}; }
       catch (e) { aiAnSt.map = {}; }
       finally { aiAnSt.inflight = false; }
       aiStatsPaintStatus();
+      if (playStatsOpen() && ids().join() !== uuids.join()) return aiStatsFetchStatus();   // se cambió de página mientras respondía
       const pending = Object.values(aiAnSt.map).some(s => s && (s.state === 'queued' || s.state === 'running'));
-      if (pending && ov.style.display === 'flex') aiAnSt.timer = setTimeout(aiStatsFetchStatus, 10000);
+      if (pending && playStatsOpen()) aiAnSt.timer = setTimeout(aiStatsFetchStatus, 10000);
     }
     function aiStatsPaintStatus() {
       document.querySelectorAll('#ai-stats-body [data-an-uuid]').forEach(sp => {
@@ -10016,11 +9978,9 @@
         sp.textContent = t.icon; sp.title = t.title;
       });
     }
-    function onAiStatsOverlayClick(e) { if (e.target === document.getElementById('ai-stats-overlay')) closeAiStats(); }
     function renderAiStats() {
       const body = document.getElementById('ai-stats-body'); if (!body || !db) return;
-      const el = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; };
-      const title = (t) => el('div', 'font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:16px 0 8px;', t);
+      const el = psEl, title = psTitle;
       const cfg = aiStatsCfg(), t = aiRankIdx(cfg.target), games = localAiGames();
       const cells = aiGrid(games), hc = aiHandicapStatus(cells, t), ladder = aiLadder(games, cfg.rules);
       const lbl = (i) => aiLevelLabel(aiRankLevel(i));
@@ -10043,18 +10003,6 @@
       tSel.value = cfg.target;
       const tWrap = el('label', 'display:flex;flex-direction:column;gap:2px;'); tWrap.appendChild(el('span', null, 'Nivel objetivo')); tWrap.appendChild(tSel);
       cf.appendChild(tWrap);
-      // FX1: UID de Fox (solo en este dispositivo)
-      const uIn = el('input', 'width:90px;font-family:var(--mono);font-size:10px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:3px 4px;border-radius:2px;');
-      uIn.type = 'text'; uIn.inputMode = 'numeric'; uIn.placeholder = 'UID'; uIn.value = foxUid();
-      const uWrap = el('label', 'display:flex;flex-direction:column;gap:2px;'); uWrap.appendChild(el('span', null, 'UID Fox')); uWrap.appendChild(uIn);
-      uWrap.title = 'Tu número de usuario de Fox (sale en tu perfil). Se guarda solo en este dispositivo.';
-      uIn.addEventListener('change', () => {
-        const v = uIn.value.trim();
-        if (v && !/^\d{1,12}$/.test(v)) { alert('UID de Fox no válido: solo números.'); uIn.value = foxUid(); return; }
-        lsSet(FOX_UID_KEY, v); foxSt.data = null; foxSt.err = '';
-        foxRefresh(); renderAiStats();
-      });
-      cf.appendChild(uWrap);
       const rcf = el('div', 'display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:8px;');   // PA1
       const ruleInputs = cfg.rules.map((r, ri) => {
         const w = el('div', 'display:flex;flex-direction:column;gap:2px;');
@@ -10080,28 +10028,6 @@
       rst.addEventListener('click', () => { lsSet(AI_STATS_KEY, JSON.stringify({ target: tSel.value, rules: AI_CLOSE_RULES })); renderAiStats(); });
       rcf.appendChild(rst);
       body.appendChild(cf);
-      // FX1: Fox 14k · ●●○○… · ↑7 ↓8 (el detalle, en el tooltip)
-      if (foxUid()) {
-        const fl = el('div', 'font-family:var(--mono);font-size:11px;color:var(--text);margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;cursor:default;');
-        const fd = foxSt.data && String(foxSt.data.uid) === foxUid() ? foxSt.data : null;
-        const fs = fd ? foxSummary(fd) : null;
-        if (fs) {
-          fl.appendChild(el('span', 'color:var(--gold);', `Fox ${fs.rank}`));
-          const dots = el('span', 'letter-spacing:1px;');
-          fs.cells.forEach(c => dots.appendChild(el('span', `color:${c === 'w' ? 'var(--ok-bright)' : c === 'l' ? '#d45030' : 'var(--dim2)'};`, c === 'p' ? '○' : '●')));
-          if (fs.cells.length) fl.appendChild(dots);
-          if (fs.up) fl.appendChild(el('span', 'color:var(--ok-bright);', '↑' + fs.up));
-          if (fs.down) fl.appendChild(el('span', 'color:var(--dim);', '↓' + fs.down));
-          const tip = fs.tip.slice();
-          if (fd.fetched_at) tip.push('Consultado: ' + new Date(fd.fetched_at).toLocaleString());
-          if (foxSt.err) { tip.push(`⚠ ${foxSt.err} (datos anteriores)`); fl.appendChild(el('span', 'color:var(--gold);', '⚠')); }
-          fl.title = tip.join('\n');
-        } else {
-          fl.appendChild(el('span', 'color:var(--dim);', foxSt.inflight ? 'Fox: consultando…' : 'Fox: sin datos'));
-          if (foxSt.err) fl.title = foxSt.err;
-        }
-        body.appendChild(fl);
-      }
       const rulesFold = fold('rules', 'Reglas de cierre');   // PA1
       rulesFold.appendChild(rcf);
       body.appendChild(rulesFold);
@@ -10197,35 +10123,7 @@
       }
 
       // ── histórico ──
-      body.appendChild(title(`Histórico (${games.length})`));
-      if (!games.length) body.appendChild(el('div', 'font-family:var(--mono);font-size:10px;color:var(--dim2);', 'Todavía no hay partidas.'));
-      for (const g of games) {
-        const d = new Date(g.played_at), row = el('div', 'display:flex;align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--dim);flex-wrap:wrap;');
-        row.appendChild(el('span', 'min-width:118px;', `${localDateStr(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`));
-        const hum = aiIsHumanLevel(g.ai_level);   // contra humano: resultado por color, sin ●/○ ni verde/rojo
-        row.appendChild(el('span', 'min-width:20px;', hum ? '' : g.my_color === 'B' ? '●' : '○'));
-        row.appendChild(el('span', 'min-width:56px;color:var(--text);', aiLevelLabel(g.ai_level)));
-        row.appendChild(el('span', 'min-width:28px;text-align:right;', (g.handicap > 0 ? '+' : '') + g.handicap));
-        row.appendChild(el('span', `min-width:56px;text-align:right;color:${hum ? 'var(--text)' : g.score > 0 ? 'var(--ok-bright)' : 'var(--accent)'};`, hum ? aiResultString(g.end_type, g.score, 'B') : (g.score > 0 ? '+' : '') + g.score));
-        row.appendChild(el('span', 'color:var(--dim2);', hum ? '' : g.end_type === 'resign_me' ? 'abandono' : g.end_type === 'resign_ai' ? 'abandona la IA' : ''));
-        const tt = tcHistoryText(tcSgfSummary(g.sgf, g.my_color));   // RL4
-        const ts = el('span', `flex:1;color:${tt && /⏰/.test(tt.short) ? 'var(--accent)' : 'var(--dim2)'};`, tt ? tt.short : '');
-        if (tt) ts.title = tt.long;
-        row.appendChild(ts);
-        const an = el('span', 'min-width:14px;text-align:center;color:var(--ok-bright);'); an.dataset.anUuid = g.uuid;   // PA6
-        row.appendChild(an);
-        const vw = el('button', null, '👁'); vw.className = 'chap-btn'; vw.title = 'Revisar la partida en el visor de Games';
-        vw.addEventListener('click', () => aiReviewGame(g.uuid));
-        row.appendChild(vw);
-        const dl = el('button', null, '⬇ SGF'); dl.className = 'chap-btn'; dl.addEventListener('click', () => aiDownloadSgf(g.uuid));
-        const rm = el('button', null, '🗑'); rm.className = 'chap-btn'; rm.title = 'Borrar del histórico';
-        rm.addEventListener('click', () => {
-          if (!confirm(`¿Borrar la partida del ${localDateStr(d)} contra ${aiLevelLabel(g.ai_level)}? Deja de contar en las estadísticas.`)) return;
-          localAiGameDelete(g.uuid); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderAiStats();
-        });
-        row.appendChild(dl); row.appendChild(rm);
-        body.appendChild(row);
-      }
+      mgRenderHistory(body, games.map(g => mgCardAi(g, aiLevelLabel)), (uuid) => { localAiGameDelete(uuid); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderAiStats(); });
       body.scrollTop = scroll;
       aiStatsPaintStatus();   // PA6: con lo último consultado (se refresca aparte)
     }

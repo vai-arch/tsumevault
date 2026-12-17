@@ -8,6 +8,13 @@ scp "%~dp0server\tsumevault_server.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\archive_api.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\archive_follow.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\fox_api.py" root@46.225.97.185:/opt/tsumevault/
+rem Version del servidor (la ensena la app en Estado del servidor): fecha y commit del ultimo cambio de server\, con "+" si hay cambios sin commit
+set "VERF=%TEMP%\tsumevault_server_version.txt"
+set "VERS="
+for /f "delims=" %%V in ('git -C "%~dp0." log -1 "--date=format-local:%%Y-%%m-%%d %%H:%%M" "--format=%%cd (%%h)" -- server ":(exclude)server/tsumeVault.db"') do set "VERS=%%V"
+git -C "%~dp0." diff --quiet HEAD -- server ":(exclude)server/tsumeVault.db" || set "VERS=%VERS% +"
+>"%VERF%" echo(%VERS%
+scp "%VERF%" root@46.225.97.185:/opt/tsumevault/server_version.txt
 rem Archivo en el servidor: el código de kifumaster (scripts, configuración y la pasada diaria) en un tar
 python "%~dp0kifumaster\kifu_sync.py" codigo
 scp "%~dp0server\Caddyfile" root@46.225.97.185:/opt/tsumevault/

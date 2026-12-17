@@ -1,0 +1,316 @@
+// TsumeVault — mis partidas (docs/WORKPLAN_PARTIDAS.md, FP7–FP10): la ficha común de una partida, la fila
+// del histórico que comparten todas las páginas de estadísticas de Play (IA, Fox…), la sincronización de
+// my_games y la página de Fox. Se carga tras game_viewer.js y antes del script principal, del que usa
+// en ejecución la BD, el sync y el visor.
+
+// ── Páginas de estadísticas: una por origen de partidas ──
+const PS_SOURCES = [{ id: 'ai', label: 'IA' }, { id: 'fox', label: 'Fox' }];
+const PS_SRC_KEY = 'play_stats_src';
+function psSource() { const s = lsGet(PS_SRC_KEY); return PS_SOURCES.some(x => x.id === s) ? s : 'ai'; }
+
+// Piezas de interfaz que comparten las páginas.
+function psEl(tag, css, text) { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; }
+function psTitle(t) { return psEl('div', 'font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:16px 0 8px;', t); }
+
+// ── Ficha común: lo que el histórico necesita de una partida, venga de donde venga ──
+// {id, at, dot, opp, hc, result, tone ('win'|'loss'|''), note, time ({short,long}|null), tip, status
+//  ('poll' = se pregunta al servidor | 'none' = no se analiza), noan (motivo), sgf, persp, name, file, delText}
+// Las funciones mgCard* son puras: levelLabel llega de fuera porque depende de los motores publicados.
+function mgDateText(at) {
+  const d = new Date(at), p = (n) => String(n).padStart(2, '0');
+  return { day: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` };
+}
+function mgCardAi(g, levelLabel) {
+  const hum = aiIsHumanLevel(g.ai_level), lv = levelLabel(g.ai_level), day = mgDateText(g.played_at).day;   // contra humano: resultado por color, sin ●/○ ni verde/rojo
+  const signed = (v) => (v > 0 ? '+' : '') + v;
+  return {
+    id: g.uuid, at: g.played_at, dot: hum ? '' : g.my_color === 'B' ? '●' : '○', opp: lv, hc: signed(g.handicap),
+    result: hum ? aiResultString(g.end_type, g.score, 'B') : signed(g.score), tone: hum ? '' : g.score > 0 ? 'win' : 'loss',
+    note: hum ? '' : g.end_type === 'resign_me' ? 'abandono' : g.end_type === 'resign_ai' ? 'abandona la IA' : '',
+    time: tcHistoryText(tcSgfSummary(g.sgf, g.my_color)), tip: '', status: 'poll', noan: '', sgf: g.sgf,
+    persp: hum ? null : g.my_color,   // contra humano: sin perspectiva (errores de los dos)
+    name: hum ? `${day} · Humano · H${g.handicap} · ${aiResultString(g.end_type, g.score, 'B')}`
+      : `${day} · IA ${lv} · H${signed(g.handicap)} · ${signed(g.score)}`,
+    file: `tsumevault_${String(g.played_at).slice(0, 10)}_${lv}.sgf`,
+    delText: `¿Borrar la partida del ${day} contra ${lv}? Deja de contar en las estadísticas.`,
+  };
+}
+function mgDuration(s) {
+  if (!(s > 0)) return '';
+  const m = Math.floor(s / 60), h = Math.floor(m / 60);
+  return h ? `${h} h ${m % 60} min` : m ? `${m} min ${s % 60} s` : `${s} s`;
+}
+function mgCardServer(g) {
+  const src = (PS_SOURCES.find(s => s.id === g.source) || { label: g.source }).label, day = mgDateText(g.played_at).day;
+  const res = g.won == null ? 'sin ganador' : g.score != null ? (g.score > 0 ? '+' : '') + g.score : g.won ? 'ganada' : 'perdida';
+  const hc = g.handicap ? 'H' + g.handicap : '', who = [g.opp_name, g.opp_rank].filter(Boolean).join(' ');
+  const noan = g.analyze ? '' : 'No se analiza: reglas, komi, handicap o tamaño que no se reconocen';
+  return {
+    id: g.id, at: g.played_at, dot: g.my_color === 'B' ? '●' : '○', opp: g.opp_rank || '?', hc, result: res,
+    tone: g.won == null ? '' : g.won ? 'win' : 'loss',
+    note: g.end_type === 'resign' ? 'abandono' : g.end_type === 'time' ? 'por tiempo' : g.end_type === 'score' ? 'por puntos' : '', time: null,
+    tip: [`${who} · tú ${g.my_rank || '?'}`, [`${g.moves} jugadas`, mgDuration(g.duration_s)].filter(Boolean).join(' · '),
+      [g.komi != null && `komi ${g.komi}`, g.rules === 'chinese' ? 'chinas' : g.rules === 'japanese' ? 'japonesas' : '', g.size !== 19 && `${g.size}×${g.size}`, !g.ranked && 'amistosa'].filter(Boolean).join(' · ')].join('\n'),
+    status: noan ? 'none' : 'poll', noan, sgf: g.sgf, persp: g.my_color,
+    name: [day, src, who, hc, res].filter(Boolean).join(' · '),
+    file: `${g.source}_${day}_${String(g.opp_name || 'rival').replace(/[\\/:*?"<>|\s]+/g, '_')}.sgf`,
+    delText: `¿Borrar la partida del ${day} contra ${g.opp_name || 'el rival'}? Deja de contar en las estadísticas y no se vuelve a bajar.`,
+  };
+}
+
+// ── Histórico compartido. onDelete(id) borra y repinta la página. ──
+function mgHistoryRow(c, onDelete) {
+  const when = mgDateText(c.at);
+  const row = psEl('div', 'display:flex;align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--dim);flex-wrap:wrap;');
+  if (c.tip) row.title = c.tip;
+  row.appendChild(psEl('span', 'min-width:118px;', `${when.day} ${when.time}`));
+  row.appendChild(psEl('span', 'min-width:20px;', c.dot));
+  row.appendChild(psEl('span', 'min-width:56px;color:var(--text);', c.opp));
+  row.appendChild(psEl('span', 'min-width:28px;text-align:right;', c.hc));
+  row.appendChild(psEl('span', `min-width:56px;text-align:right;color:${{ win: 'var(--ok-bright)', loss: 'var(--accent)' }[c.tone] || 'var(--text)'};`, c.result));
+  row.appendChild(psEl('span', 'color:var(--dim2);', c.note));
+  const tt = c.time;   // RL4
+  const ts = psEl('span', `flex:1;color:${tt && /⏰/.test(tt.short) ? 'var(--accent)' : 'var(--dim2)'};`, tt ? tt.short : '');
+  if (tt) ts.title = tt.long;
+  row.appendChild(ts);
+  const an = psEl('span', 'min-width:14px;text-align:center;color:var(--ok-bright);');   // PA6: ✓ / ⏳
+  if (c.status === 'poll') an.dataset.anUuid = c.id; else { an.textContent = '–'; an.title = c.noan; an.style.color = 'var(--dim2)'; }
+  row.appendChild(an);
+  const btn = (text, title, fn) => { const b = psEl('button', null, text); b.className = 'chap-btn'; if (title) b.title = title; b.addEventListener('click', fn); row.appendChild(b); };
+  btn('👁', 'Revisar la partida en el visor de Games', () => mgReview(c));
+  btn('⬇ SGF', '', () => mgDownload(c));
+  btn('🗑', 'Borrar del histórico', () => { if (confirm(c.delText)) onDelete(c.id); });
+  return row;
+}
+function mgRenderHistory(body, cards, onDelete) {
+  body.appendChild(psTitle(`Histórico (${cards.length})`));
+  if (!cards.length) body.appendChild(psEl('div', 'font-family:var(--mono);font-size:10px;color:var(--dim2);', 'Todavía no hay partidas.'));
+  for (const c of cards) body.appendChild(mgHistoryRow(c, onDelete));
+}
+function mgDownload(c) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([c.sgf], { type: 'application/x-go-sgf' }));
+  a.download = c.file;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// Revisar una partida en el visor de la pestaña Games (sin tocar sus colecciones).
+function mgReview(c) {
+  closePlayStats();
+  switchTab('games');
+  // AN2: gráfica desde mi punto de vista; PA6: uuid = estado del análisis; FP10: noan = sin análisis
+  gmOpenGame({ id: null, sgf: c.sgf, persp: c.persp, uuid: c.noan ? null : c.id, noan: c.noan, name: c.name });
+}
+
+// ── Ventana de estadísticas ──
+function playStatsOpen() { const o = document.getElementById('ai-stats-overlay'); return !!o && o.style.display === 'flex'; }
+function openPlayStats() {
+  document.getElementById('ai-stats-overlay').style.display = 'flex';
+  foxMoveUid().catch(() => { });
+  playStatsEnter();
+}
+function closePlayStats() { const o = document.getElementById('ai-stats-overlay'); if (o) o.style.display = 'none'; if (aiAnSt.timer) { clearTimeout(aiAnSt.timer); aiAnSt.timer = null; } }
+function playStatsEnter() {   // al abrir la ventana o cambiar de página
+  const src = psSource();
+  if (src === 'fox') foxEnter();
+  renderPlayStats();
+  document.getElementById('ai-stats-body').scrollTop = 0;
+  aiStatsFetchStatus();
+  if (src === 'ai' && (!aiStatusInfo || !Object.keys(aiStrengths).length)) aiRefreshStatus();   // sin fuerzas guardadas: pedirlas (repinta al llegar)
+}
+function renderPlayStats() {
+  const tabs = document.getElementById('play-stats-src'), cur = psSource(); if (!tabs) return;
+  tabs.textContent = '';
+  for (const s of PS_SOURCES) {
+    const b = psEl('button', null, s.label); b.className = 'ctrl-btn' + (s.id === cur ? ' active' : '');
+    b.addEventListener('click', () => { if (s.id === psSource()) return; lsSet(PS_SRC_KEY, s.id); playStatsEnter(); });
+    tabs.appendChild(b);
+  }
+  if (cur === 'fox') renderFoxStats(); else renderAiStats();
+}
+
+// ── my_games en la BD local (FP7) ──
+const MY_GAME_COLS = ['id', 'source', 'account', 'played_at', 'duration_s', 'my_color', 'my_rank', 'opp_name', 'opp_rank', 'handicap', 'komi', 'rules',
+  'won', 'score', 'end_type', 'moves', 'size', 'ranked', 'analyze', 'sgf', 'deleted', 'updated_at'];
+// La tabla se crea en la página (createSchema y migrateSyncColumns). synced: 0 = borrado local pendiente de
+// push; las partidas las crea siempre el servidor.
+const MY_GAME_SQL_COLS = MY_GAME_COLS.map(c => `"${c}"`).join(',');
+function localMyGames(source, account) {
+  return dbQuery(`SELECT ${MY_GAME_SQL_COLS} FROM my_games WHERE deleted=0 AND source=? AND account=? ORDER BY played_at DESC`, [source, account]);
+}
+function localMyGameDelete(id) {
+  const r = dbQueryOne('SELECT updated_at FROM my_games WHERE id=?', [id]);
+  if (r) dbExec('UPDATE my_games SET deleted=1, updated_at=?, synced=0 WHERE id=?', [focusStamp(r.updated_at), id]);
+}
+// Mismo esquema que ai_games (cursor server_at, LWW por updated_at), pero del móvil solo suben borrados.
+// Servidor antiguo (404) -> no-op. cursorUpdates: cursores que doSync escribe al final con los datos.
+async function syncMyGames(cursorUpdates) {
+  const have = (dbQueryOne('SELECT COUNT(*) AS c FROM my_games', [])?.c || 0) > 0;
+  const last = have ? (getSyncMeta('last_my_games_sync') || '1970-01-01T00:00:00Z') : '1970-01-01T00:00:00Z';
+  const r = await syncFetch(`/sync/my_games/pull?since=${encodeURIComponent(last)}`, { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) return;
+  let cursor = last;
+  for (const g of ((await r.json()).my_games || [])) {
+    if (g.server_at > cursor) cursor = g.server_at;
+    const ex = dbQueryOne('SELECT updated_at FROM my_games WHERE id=?', [g.id]);
+    if (!ex || g.updated_at > ex.updated_at) {
+      dbExec(`INSERT OR REPLACE INTO my_games (${MY_GAME_SQL_COLS},synced) VALUES (${MY_GAME_COLS.map(() => '?').join(',')},1)`, MY_GAME_COLS.map(c => g[c] ?? null));
+    }
+  }
+  const pend = dbQuery('SELECT id, deleted, updated_at FROM my_games WHERE synced=0', []);
+  if (pend.length) {
+    const p = await syncFetch('/sync/my_games/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ my_games: pend }), signal: AbortSignal.timeout(15000) });
+    if (!p.ok) return;   // sin confirmar, el cursor no avanza
+    for (const g of pend) dbExec('UPDATE my_games SET synced=1 WHERE id=? AND updated_at=?', [g.id, g.updated_at]);
+  }
+  if (cursor > last) cursorUpdates['last_my_games_sync'] = cursor;
+}
+// Sync en segundo plano esperando, si hace falta, a que acabe otro que ya estuviera en marcha.
+async function mgSync() {
+  for (let i = 0; i < 15 && syncInProgress; i++) await new Promise(r => setTimeout(r, 700));
+  return tryAutoSync(true).catch(() => false);
+}
+
+// ── Página de Fox (FP9) ──
+// El usuario vive en el servidor (lo usa la bajada diaria). Aquí queda copia de la última respuesta para
+// enseñar las partidas sin conexión. 'fox_uid' es la clave antigua, de cuando se guardaba solo en el móvil.
+const FOX_ACC_KEY = 'fox_account', FOX_OLD_UID_KEY = 'fox_uid';
+const foxSt = { data: null, err: '', inflight: false, imp: null, msg: '', timer: null };
+function foxAccount() { try { const a = JSON.parse(lsGet(FOX_ACC_KEY) || '{}'); return a && typeof a === 'object' ? a : {}; } catch (e) { return {}; } }
+function foxRepaint() { if (playStatsOpen() && psSource() === 'fox') renderPlayStats(); }
+async function foxGet(path) {
+  const r = await syncFetch(path, { signal: AbortSignal.timeout(20000) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(r.status === 404 ? 'el servidor es de una versión anterior' : d.error || `error ${r.status}`);
+  return d;
+}
+const foxErrText = (e) => e && (e.name === 'TypeError' || e.name === 'TimeoutError' || e.name === 'AbortError') ? 'sin conexión con el servidor' : (e && e.message) || 'error';
+function foxKeep(acc) {
+  lsSet(FOX_ACC_KEY, JSON.stringify({ account: acc.account || '', last_ok_at: acc.last_ok_at || null, last_error: acc.last_error || null }));
+  return acc;
+}
+// UID guardado en este dispositivo → al servidor, una sola vez (si allí ya hay uno, manda ese).
+async function foxMoveUid() {
+  const old = (lsGet(FOX_OLD_UID_KEY) || '').trim();
+  if (!old) return;
+  let acc = await foxGet('/fox/account');
+  if (!acc.account && /^\d{1,12}$/.test(old)) acc = await aiPost('/fox/account', { account: old }, 10000);
+  foxKeep(acc);
+  localStorage.removeItem(FOX_OLD_UID_KEY);
+}
+async function foxEnter() {
+  foxSt.msg = '';
+  const before = foxAccount();
+  try {
+    await foxMoveUid();
+    const acc = foxKeep(await foxGet('/fox/account'));
+    foxSt.err = '';
+    if (acc.import && acc.import.running) foxPoll();
+    foxRepaint();
+    foxRefreshRank();
+    if (acc.account && (acc.last_ok_at !== before.last_ok_at || !localMyGames('fox', acc.account).length)) { await mgSync(); foxRepaint(); aiStatsFetchStatus(); }
+  } catch (e) { foxSt.err = foxErrText(e); foxRepaint(); }
+}
+// FX1: rango, secuencia y lo que falta (/fox/status, con caché de 10 min en el servidor).
+async function foxRefreshRank() {
+  const uid = foxAccount().account;
+  if (!uid || foxSt.inflight) return;
+  foxSt.inflight = true; foxRepaint();
+  try { const d = await foxGet('/fox/status?uid=' + encodeURIComponent(uid)); foxSt.data = d; foxSt.err = d.stale ? (d.error || 'Fox no responde') : ''; }
+  catch (e) { foxSt.err = foxErrText(e); }
+  finally { foxSt.inflight = false; foxRepaint(); }
+}
+async function foxSetAccount(uid) {
+  try {
+    foxKeep(await aiPost('/fox/account', { account: uid }, 10000));
+    foxSt.data = null; foxSt.err = ''; foxSt.msg = '';
+    foxRepaint();
+    if (uid) { foxRefreshRank(); foxImport(); }
+  } catch (e) { foxSt.msg = '⚠ No se pudo guardar: ' + foxErrText(e); foxRepaint(); }
+}
+async function foxImport() {
+  if (foxSt.imp) return;
+  foxSt.imp = { running: true, done: 0, total: 0 }; foxSt.msg = ''; foxRepaint();
+  try { await aiPost('/fox/import', {}, 10000); foxPoll(); }
+  catch (e) { foxSt.imp = null; foxSt.msg = '⚠ ' + foxErrText(e); foxRepaint(); }
+}
+// Sigue la bajada hasta el final, aunque la empezara otro dispositivo o la pasada diaria.
+function foxPoll() {
+  if (foxSt.timer) return;
+  let fails = 0;
+  const step = async () => {
+    foxSt.timer = null;
+    try {
+      const s = await foxGet('/fox/import'); fails = 0;
+      foxSt.imp = s.running ? s : null;
+      if (!s.running) {
+        foxSt.msg = foxImportText(s); foxRepaint();
+        foxKeep(await foxGet('/fox/account'));
+        await mgSync(); foxRepaint(); aiStatsFetchStatus();
+        return;
+      }
+      foxRepaint();
+    } catch (e) { if (++fails >= 5) { foxSt.imp = null; foxSt.msg = '⚠ ' + foxErrText(e); foxRepaint(); return; } }
+    foxSt.timer = setTimeout(step, 1500);
+  };
+  foxSt.timer = setTimeout(step, 300);
+}
+function foxImportText(s) {
+  const n = s.new === 1 ? '1 partida nueva' : s.new ? `${s.new} partidas nuevas` : 'Sin partidas nuevas';
+  return (s.error ? `⚠ ${s.error} · ` : '') + n + (s.skipped ? ` · ${s.skipped} que no se pudieron leer` : '');
+}
+function foxRankLine() {
+  const uid = foxAccount().account;
+  const fl = psEl('div', 'font-family:var(--mono);font-size:11px;color:var(--text);display:flex;flex-wrap:wrap;gap:8px;align-items:center;cursor:default;flex:1;');
+  const fd = foxSt.data && String(foxSt.data.uid) === uid ? foxSt.data : null, fs = fd ? foxSummary(fd) : null;
+  if (!uid) { fl.appendChild(psEl('span', 'color:var(--dim);', 'Pon tu UID de Fox para bajar tus partidas')); return fl; }
+  if (!fs) {
+    fl.appendChild(psEl('span', 'color:var(--dim);', foxSt.inflight ? 'Fox: consultando…' : 'Fox: sin datos'));
+    if (foxSt.err) fl.title = foxSt.err;
+    return fl;
+  }
+  fl.appendChild(psEl('span', 'color:var(--gold);', `Fox ${fs.rank}`));
+  const dots = psEl('span', 'letter-spacing:1px;');
+  fs.cells.forEach(c => dots.appendChild(psEl('span', `color:${c === 'w' ? 'var(--ok-bright)' : c === 'l' ? '#d45030' : 'var(--dim2)'};`, c === 'p' ? '○' : '●')));
+  if (fs.cells.length) fl.appendChild(dots);
+  if (fs.up) fl.appendChild(psEl('span', 'color:var(--ok-bright);', '↑' + fs.up));
+  if (fs.down) fl.appendChild(psEl('span', 'color:var(--dim);', '↓' + fs.down));
+  const tip = fs.tip.slice();
+  if (fd.fetched_at) tip.push('Consultado: ' + new Date(fd.fetched_at).toLocaleString());
+  if (foxSt.err) { tip.push(`⚠ ${foxSt.err} (datos anteriores)`); fl.appendChild(psEl('span', 'color:var(--gold);', '⚠')); }
+  fl.title = tip.join('\n');
+  return fl;
+}
+function renderFoxStats() {
+  const body = document.getElementById('ai-stats-body'); if (!body || !db) return;
+  const acc = foxAccount(), scroll = body.scrollTop;
+  const typing = document.activeElement && document.activeElement.id === 'fox-uid' ? document.activeElement.value : null;   // no perder lo que se está escribiendo
+  body.textContent = '';
+  const top = psEl('div', 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;');
+  top.appendChild(foxRankLine());
+  if (acc.account) {
+    const im = foxSt.imp, bt = psEl('button', null, im ? (im.total ? `⏳ ${im.done}/${im.total}` : '⏳') : '⟳'); bt.className = 'ctrl-btn'; bt.id = 'fox-import';
+    bt.disabled = !!im;
+    bt.title = ['Bajar ahora las partidas nuevas (también se bajan solas una vez al día)',
+      acc.last_ok_at && 'Última bajada: ' + new Date(acc.last_ok_at).toLocaleString(), acc.last_error && `⚠ ${acc.last_error}`].filter(Boolean).join('\n');
+    if (acc.last_error && !im) bt.style.color = 'var(--gold)';
+    bt.addEventListener('click', foxImport);
+    top.appendChild(bt);
+  }
+  const uIn = psEl('input', 'width:90px;font-family:var(--mono);font-size:10px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:3px 4px;border-radius:2px;');
+  uIn.id = 'fox-uid'; uIn.type = 'text'; uIn.inputMode = 'numeric'; uIn.placeholder = 'UID'; uIn.value = typing != null ? typing : acc.account || '';
+  uIn.title = 'Tu número de usuario de Fox (sale en tu perfil). Se guarda en el servidor.';
+  uIn.addEventListener('change', () => {
+    const v = uIn.value.trim();
+    if (v && !/^\d{1,12}$/.test(v)) { alert('UID de Fox no válido: solo números.'); uIn.value = foxAccount().account || ''; return; }
+    if (v !== (foxAccount().account || '')) { uIn.blur(); foxSetAccount(v); }
+  });
+  top.appendChild(uIn);
+  body.appendChild(top);
+  if (foxSt.msg) { const m = psEl('div', `font-family:var(--mono);font-size:10px;margin-top:6px;color:${foxSt.msg.startsWith('⚠') ? 'var(--gold)' : 'var(--dim)'};`, foxSt.msg); m.id = 'fox-msg'; body.appendChild(m); }
+  const games = acc.account ? localMyGames('fox', acc.account) : [];
+  mgRenderHistory(body, games.map(mgCardServer), (id) => { localMyGameDelete(id); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderPlayStats(); });
+  if (typing != null) uIn.focus();
+  body.scrollTop = scroll;
+  aiStatsPaintStatus();
+}

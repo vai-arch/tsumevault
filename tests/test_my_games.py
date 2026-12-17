@@ -124,6 +124,7 @@ TMP = tempfile.mkdtemp(prefix="fp_")
 SRV = os.path.join(TMP, "srv"); os.makedirs(SRV)
 for f in ("tsumevault_server.py", "ai_engines.py", "fox_api.py"):
     shutil.copy(os.path.join(SERVER, f), SRV)
+open(os.path.join(SRV, "server_version.txt"), "w").write("2026-12-17 11:26 (abc1234)\r\n")   # como la deja _subir_servidor.bat
 DB = os.path.join(SRV, "tsumeVault.db")
 con = sqlite3.connect(DB)
 con.executescript(open(os.path.join(SERVER, "db_schema.sql"), encoding="utf-8", errors="replace").read().replace("CREATE TABLE sqlite_sequence(name,seq);", ""))
@@ -255,6 +256,8 @@ try:
     sb = req("/server/status")[1]
     check("⚙ estado del servidor: última bajada y número de partidas", sb["schema_version"] == 9 and sb["fox"]["last_ok_at"] and sb["fox"]["games"] == 7, str(sb.get("fox")))
 
+    check("⚙ estado del servidor: versión del código desplegado", sb["server_version"] == "2026-12-17 11:26 (abc1234)", repr(sb.get("server_version")))
+
     # otro usuario
     b = req("/fox/account", {"account": "77"})[1]
     check("cambiar de usuario olvida la última bajada y conserva las partidas", b["account"] == "77" and b["last_ok_at"] is None and len(ids()) == 8, f"{b} {len(ids())}")
@@ -294,10 +297,11 @@ finally:
     proc.terminate(); proc.wait(timeout=5)
 
 # sin fox_api.py: el servidor funciona y las partidas guardadas se siguen sincronizando
-os.remove(os.path.join(SRV, "fox_api.py"))
+os.remove(os.path.join(SRV, "fox_api.py")); os.remove(os.path.join(SRV, "server_version.txt"))
 proc = start()
 try:
     check("sin fox_api.py: sin rutas de Fox, con sync y estado", req("/fox/account")[0] == 404 and len(ids()) == 3 and req("/server/status")[1]["fox"] is None)
+    check("sin server_version.txt: versión None", req("/server/status")[1]["server_version"] is None)
 finally:
     proc.terminate(); proc.wait(timeout=5)
     fake.shutdown()

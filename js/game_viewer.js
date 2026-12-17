@@ -424,6 +424,7 @@ function anOnMainLine() {
   return true;
 }
 function anBody(moves) {
+  if (gmCurrentGame && gmCurrentGame.noan) { anMsg(gmCurrentGame.noan); return null; }   // FP10: partida que no se puede analizar
   const p = anPosition(boardSize, anRootStones(), moves, gmSgfText);
   if (!p.ok) { anMsg('Análisis no disponible: ' + p.reason); return null; }
   return p.body;

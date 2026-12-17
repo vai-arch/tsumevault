@@ -385,8 +385,12 @@ function srvStatusSummary(s, ms, nowIso) {
   else if (arP && now - arAt > 2 * 86400000) warn.push('La pasada diaria del archivo no se ejecuta desde hace más de 2 días');
   else if (arP && !arP.ok) warn.push('Falló la pasada diaria del archivo' + (arP.fallos && arP.fallos.length ? ` (${arP.fallos.join(', ')})` : ''));
   if (ar && arP && (!arPc || now - arPc > 7 * 86400000)) warn.push('El PC no sincroniza el archivo desde hace más de 7 días (kifubara y copia local)');
+  // FP6: bajada diaria de Fox (sin usuario o con un servidor anterior: sin línea ni aviso)
+  const fx = s.fox, fxAt = fx && fx.last_ok_at && Date.parse(fx.last_ok_at);
+  if (fx && fxAt && now - fxAt > 2 * 86400000) warn.push('Las partidas de Fox no se bajan desde hace más de 2 días');
+  else if (fx && fx.last_error) warn.push(`Falló la última bajada de Fox (${fx.last_error})`);
   const lines = [
-    ['Conexión', `responde en ${ms} ms · BD v${s.schema_version} · en marcha ${up(s.uptime_s || 0)}`],
+    ['Conexión', `responde en ${ms} ms · ${s.server_version ? `servidor ${s.server_version} · ` : ''}BD v${s.schema_version} · en marcha ${up(s.uptime_s || 0)}`],
     ['KataGo', !ai.available ? `no disponible${ai.engine_reason ? ' · ' + ai.engine_reason : ''}`
       : `disponible · ${ai.engine_running ? 'cargado' : 'dormido'}` + (ai.move_ms_avg != null ? ` · jugada media ${(ai.move_ms_avg / 1000).toFixed(1)} s` : '')],
   ];
@@ -411,6 +415,7 @@ function srvStatusSummary(s, ms, nowIso) {
            : `PlayGo: ${pgo.pendientes} pendientes (sin permiso aún)`),
          `PC: ${arPc ? days(arPc) + (ar.pc.kifubara_hoy != null ? ` (kifubara ${ar.pc.kifubara_hoy})` : '') : 'nunca'}`].filter(Boolean).join(' · ')]);
   }
+  if (fx) lines.push(['Fox', `${fxAt ? `última bajada ${fx.last_ok_at.slice(0, 16).replace('T', ' ')} UTC` : 'sin bajadas todavía'} · ${fx.games} partidas`]);
   if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);
   return { level: warn.length ? 'warn' : 'ok', warn, lines };
 }

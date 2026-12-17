@@ -131,6 +131,19 @@ MAX_BODY_BYTES = 10 * 1024 * 1024  # 10 MB
 DB_LOCK = threading.Lock()
 START_MONO = time.monotonic()  # ST1: tiempo en marcha para /server/status
 
+
+def _read_server_version():
+    """Versión del código desplegado: la escribe _subir_servidor.bat (fecha y commit del último cambio
+    de server/). Se lee al arrancar: es la versión que está corriendo. None si no existe."""
+    try:
+        with open(os.path.join(SCRIPT_DIR, "server_version.txt"), encoding="utf-8", errors="replace") as f:
+            return f.read(200).strip()[:60] or None
+    except OSError:
+        return None
+
+
+SERVER_VERSION = _read_server_version()
+
 log = logging.getLogger("tsumevault")
 
 
@@ -3611,7 +3624,7 @@ def handle_server_status(qs):
     load = os.getloadavg() if hasattr(os, "getloadavg") else None
     return {
         "ok": True, "time": now_iso(), "uptime_s": int(time.monotonic() - START_MONO),
-        "schema_version": uv, "db_bytes": db_bytes, "ai_games": n_games,
+        "server_version": SERVER_VERSION, "schema_version": uv, "db_bytes": db_bytes, "ai_games": n_games,
         "cache": {"rows": cache_rows, "bytes": cache_bytes},
         "disk": disk, "mem": _meminfo(), "load": [round(x, 2) for x in load] if load else None,
         "cpus": os.cpu_count(),

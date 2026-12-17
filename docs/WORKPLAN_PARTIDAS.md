@@ -1,11 +1,11 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **plan del bloque 1 aprobado por Victor el 17-dic-2026. Servidor (FP1–FP6) entregado en la rama `fox-partidas-servidor`, pendiente de desplegar. App (FP7–FP10) sin empezar.**
+Estado: **plan del bloque 1 aprobado por Victor el 17-dic-2026. Servidor (FP1–FP6) desplegado el 17-dic. App (FP7–FP10) y versión del servidor entregadas en la rama `fox-partidas-app`, pendientes de desplegar y de las pruebas en el móvil.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
 |---|---|---|
-| **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Servidor entregado; falta la app |
+| **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Servidor desplegado; app entregada |
 | 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Requisitos cerrados |
 | 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Requisitos cerrados |
 | 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Requisitos cerrados |
@@ -89,6 +89,10 @@ Si Fox falla a medias, lo bajado se queda y la siguiente vez sigue con el resto.
 
 **FP10 — Visor.** El 👁 abre la partida desde tu color y con tus errores.
 
+**Versión del servidor** (pedida por Victor el 17-dic). `_subir_servidor.bat` escribe `server_version.txt` con la fecha y el commit del último cambio de `server/` (con `+` si había cambios sin commit). El servidor la lee al arrancar y sale en ⚙ → Estado del servidor, junto a la de la BD.
+
+**Detalles de lo entregado:** la ventana, la ficha común, el histórico, la sincronización y la página de Fox están en `js/my_games.js`. En la partida que no se puede analizar sale «–» con el motivo, y el visor no deja analizarla. La copia local de la cuenta (`fox_account`) permite ver las partidas sin conexión.
+
 ## 5. Riesgos
 
 | Riesgo | Qué se hace |
@@ -109,7 +113,7 @@ Si Fox falla a medias, lo bajado se queda y la siguiente vez sigue con el resto.
 - App: fila de la IA idéntica a la de hoy, fila de Fox, sincronización y traslado del UID.
 - Todas las suites actuales pasan igual que antes, y cada prueba nueva se comprueba rompiendo el código a propósito.
 
-`python tests/test_my_games.py` (servidor y lectura de Fox); partidas reales en `tests/fox_sgf_fixtures.json`.
+`python tests/test_my_games.py` (servidor y lectura de Fox); partidas reales en `tests/fox_sgf_fixtures.json`. `node tests/test_my_games.js` (app; necesita `sql.js` en `tests/node_modules`).
 
 **Tuyas, en el móvil**
 1. Abrir estadísticas → Fox: salen tu rango y el UID ya puesto.
