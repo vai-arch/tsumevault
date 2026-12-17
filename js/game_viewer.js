@@ -433,6 +433,7 @@ function anBody(moves) {
   if (gmCurrentGame && gmCurrentGame.noan) { anMsg(gmCurrentGame.noan); return null; }   // FP10: partida que no se puede analizar
   const p = anPosition(boardSize, anRootStones(), moves, gmSgfText);
   if (!p.ok) { anMsg('Análisis no disponible: ' + p.reason); return null; }
+  if (gmCurrentGame && gmCurrentGame.uuid) p.body.game = gmCurrentGame.uuid;   // PC2: el servidor usa el análisis del PC si lo tiene
   return p.body;
 }
 function anMsg(t) { const h = document.getElementById('board-hint'); if (h) { h.textContent = t; h.className = ''; } }

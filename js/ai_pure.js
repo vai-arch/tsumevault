@@ -415,6 +415,7 @@ function srvStatusSummary(s, ms, nowIso) {
            : `PlayGo: ${pgo.pendientes} pendientes (sin permiso aún)`),
          `PC: ${arPc ? days(arPc) + (ar.pc.kifubara_hoy != null ? ` (kifubara ${ar.pc.kifubara_hoy})` : '') : 'nunca'}`].filter(Boolean).join(' · ')]);
   }
+  if (s.pc && s.pc.total) lines.push(['Análisis del PC', `${s.pc.done} de ${s.pc.total} partidas` + (s.pc.last_at ? ` · última ${s.pc.last_at.slice(0, 16).replace('T', ' ')} UTC` : '')]);   // PC2
   if (fx) lines.push(['Fox', `${fxAt ? `última bajada ${fx.last_ok_at.slice(0, 16).replace('T', ' ')} UTC` : 'sin bajadas todavía'} · ${fx.games} partidas`]);
   if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);
   return { level: warn.length ? 'warn' : 'ok', warn, lines };
@@ -644,6 +645,7 @@ function anEstText(scoreWhite, persp, mine) {
 // icon para el histórico; text para junto al 📈 del visor; title al pasar el ratón.
 function anStatusText(s) {
   const st = s && s.state;
+  if (st === 'done' && s.pc) return { icon: '✓✓', text: '✓✓', title: 'Analizada a fondo en el PC' };   // PC2
   if (st === 'done') return { icon: '✓', text: '✓', title: 'Analizada: gráfica y errores listos' };
   if (st === 'queued') return { icon: '⏳', text: '⏳ en cola', title: 'En la cola de análisis del servidor' };
   if (st === 'running') {

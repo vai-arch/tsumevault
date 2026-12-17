@@ -275,6 +275,7 @@ check('BK1: servidor anterior (sin campo backups) -> sin línea ni aviso', f("sr
 const FP = (o) => { ctx.__fp = Object.assign(JSON.parse(J(ST)), o); return f("srvStatusSummary(__fp, 120)"); };
 check('versión del servidor junto a la de la BD', FP({ server_version: '2026-11-15 11:26 (abc1234)' }).lines[0][1] === 'responde en 120 ms · servidor 2026-11-15 11:26 (abc1234) · BD v7 · en marcha 1 d 2 h');
 check('Fox: bajada de hoy -> línea sin aviso', (r => r.level === 'ok' && J(r.lines[4]) === J(['Fox', 'última bajada 2026-11-15 04:30 UTC · 19 partidas']))(FP({ fox: { last_ok_at: '2026-11-15T04:30:12Z', last_error: null, games: 19 } })));
+check('PC2: partidas mejoradas en el PC', J(FP({ pc: { done: 3, total: 40, last_at: '2026-11-15T20:40:12Z' } }).lines[4]) === J(['Análisis del PC', '3 de 40 partidas · última 2026-11-15 20:40 UTC']) && FP({ pc: { done: 0, total: 40, last_at: null } }).lines[4][1] === '0 de 40 partidas' && FP({ pc: null }).lines.length === FP({}).lines.length);
 check('Fox: más de 2 días sin bajar -> aviso', FP({ fox: { last_ok_at: '2026-11-12T04:30:12Z', last_error: 'x', games: 19 } }).warn.join() === 'Las partidas de Fox no se bajan desde hace más de 2 días');
 check('Fox: falló la última -> aviso con el motivo', FP({ fox: { last_ok_at: '2026-11-15T04:30:12Z', last_error: 'Fox no responde', games: 19 } }).warn.join() === 'Falló la última bajada de Fox (Fox no responde)');
 check('Fox: recién puesto el UID -> sin aviso', (r => r.level === 'ok' && r.lines[4][1] === 'sin bajadas todavía · 0 partidas')(FP({ fox: { last_ok_at: null, last_error: null, games: 0 } })));
@@ -352,6 +353,7 @@ check('PA5 análisis sin tiempo: igual que antes', f("anAnalysisText(__d, 83, 'B
 // ── PA6: texto del estado del análisis ──
 const S6 = (s) => { ctx.__s6 = s; return f('anStatusText(__s6)'); };
 check('PA6 hecha -> ✓', S6({ state: 'done' }).icon === '✓' && S6({ state: 'done' }).text === '✓');
+check('PC2 mejorada en el PC -> ✓✓', S6({ state: 'done', pc: true }).icon === '✓✓' && S6({ state: 'running', pc: true, phase: 'errores' }).icon === '⏳');
 check('PA6 en cola -> ⏳', S6({ state: 'queued' }).icon === '⏳' && S6({ state: 'queued' }).text === '⏳ en cola');
 check('PA6 calculándose: fase y progreso', S6({ state: 'running', phase: 'errores', done: 12, total: 30 }).text === '⏳ errores 12/30'
   && S6({ state: 'running', phase: 'grafica', done: 120, total: 251 }).text === '⏳ gráfica 120/251' && S6({ state: 'running', phase: 'errores', done: 12, total: 30 }).icon === '⏳');

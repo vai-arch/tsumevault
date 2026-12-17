@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Analiza mis partidas con el KataGo de este PC (docs/WORKPLAN_PARTIDAS.md, sección 9).
 
-    python tools/mejorar_analisis.py --rapida [--partida ID]   velocidad: 8 posiciones repartidas por la partida
-    python tools/mejorar_analisis.py --prueba [--partida ID]   velocidad y calidad con la partida entera
+    python tools/mejorar_analisis.py [--max N]                 analiza las partidas pendientes y las sube al servidor
+    python tools/mejorar_analisis.py --auto                    igual, para la tarea diaria: deja el registro en mejorar_analisis.log
+    python tools/mejorar_analisis.py --rapida [--partida ID]   prueba de velocidad: 8 posiciones (no guarda nada)
+    python tools/mejorar_analisis.py --prueba [--partida ID]   velocidad y calidad con la partida entera (no guarda nada)
 
-De momento solo hace la prueba: lee una partida del servidor y no guarda ni cambia nada en él.
+Va de la partida más reciente a la más antigua y sube cada una al terminarla: si se corta, sigue la próxima vez.
 Configuración de cada PC en mejorar_analisis.ini (fuera de git). Solo usa la biblioteca estándar."""
 import argparse
 import configparser
 import glob
 import json
 import os
+import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -25,16 +29,28 @@ import ai_engines  # noqa: E402 — la misma lectura de SGF que el servidor
 
 INI = os.path.join(ROOT, "mejorar_analisis.ini")
 EJEMPLO = os.path.join(ROOT, "mejorar_analisis.ejemplo.ini")
-MODELO = "kata1-b18c384nbt-s9996604416-d4316597426.bin.gz"
+MODELO = ai_engines.PC_MODEL + ".bin.gz"
 MODELO_URL = "https://katagotraining.org/networks/kata1/"
-VISITAS = 500            # las previstas para el programa definitivo
+VISITAS = ai_engines.PC_VISITS   # fijas, para que todos los PC den la misma calidad
 VISITAS_MENOS = 100      # --prueba: ¿bastaría con menos?
 VISITAS_REF = 2000       # referencia con la que se compara en --prueba
 PARTIDA_TIPO = 130       # jugadas de una partida mía normal, para la estimación
 
 
+REGISTRO = os.path.join(ROOT, "mejorar_analisis.log")
+PUERTO_UNICO = 47321     # ocupado mientras se analiza: evita dos a la vez en el mismo PC
+
+
 class Fallo(Exception):
     """Error con un mensaje para Victor; sin traza."""
+
+    def __init__(self, msg, codigo=None):
+        super().__init__(msg)
+        self.codigo = codigo
+
+
+class PartidaMala(Fallo):
+    """KataGo no acepta esta partida: se salta y se sigue con las demás."""
 
 
 # ── Configuración ──
@@ -53,7 +69,11 @@ def buscar_katago():
         mods.append(eng.get("model") or "")
     except (OSError, ValueError, AttributeError):
         pass
-    exes += glob.glob(os.path.join(home, ".katrain", "katago*.exe"))
+    # de las que baja KaTrain: antes con tarjeta gráfica que solo procesador (eigen), y antes la más nueva; +bs = tableros grandes
+    def orden(e):
+        n = os.path.basename(e).lower()
+        return "eigen" in n, "+bs" in n, [-int(x) for x in re.findall(r"\d+", n.split("-")[1] if "-" in n else "")], n
+    exes += sorted(glob.glob(os.path.join(home, ".katrain", "katago*.exe")), key=orden)
     exes += [os.path.join(p, "Lib", "site-packages", "katrain", "KataGo", "katago.exe") for p in pyth]
     exes += [os.path.join(b, "KaTrain", "katrain", "KataGo", "katago.exe") for b in (local, prog, os.path.join(local, "Programs")) if b]
     exes.append(shutil.which("katago") or "")
@@ -90,9 +110,10 @@ def leer_ini():
            "url": g("servidor", "url", "https://tsumevault.duckdns.org").rstrip("/"),
            "clave": g("servidor", "clave") or os.environ.get("TSUMEVAULT_TOKEN", "").strip()}
     try:
-        cfg["a_la_vez"] = max(1, min(64, int(g("ejecucion", "a_la_vez", "16"))))
+        cfg["a_la_vez"] = max(1, min(64, int(g("ejecucion", "a_la_vez", "16") or 16)))
+        cfg["max"] = max(0, int(g("ejecucion", "max_partidas", "0") or 0))
     except ValueError:
-        raise Fallo("a_la_vez tiene que ser un número (mejorar_analisis.ini)")
+        raise Fallo("a_la_vez y max_partidas tienen que ser números (mejorar_analisis.ini)")
     for k, f in [("exe", cfg["exe"]), ("modelo", cfg["modelo"])] + [("modelos_prueba", m) for m in cfg["otros"]]:
         if not f:
             raise Fallo(f"Falta «{k}» en {INI}" + (f"\nEs {MODELO}\ny se descarga de {MODELO_URL}" if k == "modelo" else ""))
@@ -113,7 +134,11 @@ def pedir(cfg, ruta, body=None):
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise Fallo("El servidor pide la clave: ponla en «clave», en mejorar_analisis.ini")
-        raise Fallo(f"El servidor ha respondido {e.code} a {ruta}")
+        try:
+            msg = json.load(e).get("error", "")
+        except (OSError, ValueError, AttributeError):
+            msg = ""
+        raise Fallo(f"El servidor ha respondido {e.code} a {ruta}" + (f": {msg}" if msg else ""), e.code)
     except (OSError, ValueError) as e:
         raise Fallo(f"No hay conexión con {cfg['url']}: {e}")
 
@@ -154,7 +179,8 @@ class KataGo:
                     "nnCacheSizePowerOfTwo = 20\nnnMutexPoolSizePowerOfTwo = 16\nnnRandomize = true\n")
         self.err = open(self.log, "wb")
         self.p = subprocess.Popen([exe, "analysis", "-model", modelo, "-config", cfg], cwd=os.path.dirname(os.path.abspath(exe)),
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err)
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
+                                  creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))   # no estorba si usas el PC
         self.n = 0
 
     def cierra(self):
@@ -175,10 +201,10 @@ class KataGo:
                                         or x.startswith("Found OpenCL Device") and "score" in x))[:300]
 
     def analiza(self, pos, turnos, visitas, avance=None):
-        """{turno: {'lead': ventaja de blancas, 'visitas', 'mejor'}}. turno i = antes de la jugada i+1."""
+        """{turno: {'lead': ventaja de blancas, 'visitas', 'datos': lo que se guarda (pc_turns_ok)}}. turno i = antes de la jugada i+1."""
         self.n += 1
         q = {"id": f"q{self.n}", "rules": pos["rules"], "komi": float(pos["komi"]), "boardXSize": 19, "boardYSize": 19,
-             "initialStones": [["B", v] for v in pos["handicap_stones"]], "initialPlayer": "W" if pos["handicap_stones"] else "B",
+             "initialStones": [["B", v] for v in pos["handicap_stones"]], "initialPlayer": ai_engines._to_play_at(pos, 0),
              "moves": [list(m) for m in pos["moves"]], "analyzeTurns": list(turnos), "maxVisits": visitas}
         out = {}
         try:
@@ -195,14 +221,27 @@ class KataGo:
             except ValueError:
                 continue
             if "error" in r:
-                raise Fallo(f"KataGo no acepta la partida: {r['error']}")
+                raise PartidaMala(f"KataGo no acepta la partida: {r['error']}")
             if r.get("id") != q["id"] or "rootInfo" not in r:
                 continue
-            best = min(r["moveInfos"], key=lambda m: m["order"])["move"] if r["moveInfos"] else "pass"
-            out[r["turnNumber"]] = {"lead": r["rootInfo"]["scoreLead"], "visitas": r["rootInfo"]["visits"], "mejor": best}
+            t = r["turnNumber"]
+            out[t] = {"lead": r["rootInfo"]["scoreLead"], "visitas": r["rootInfo"]["visits"], "datos": empaqueta(r, ai_engines._to_play_at(pos, t))}
             if avance:
                 avance(len(out), len(turnos))
         return out
+
+
+def empaqueta(r, juega):
+    """Una posición en el formato que guarda el servidor (ai_engines.pc_turns_ok). KataGo responde desde
+    el lado de blancas; las candidatas se guardan desde el de quien juega."""
+    b = juega == "B"
+    c = [[m["move"], m["visits"], round(1 - m["winrate"] if b else m["winrate"], 4), round(-m["scoreLead"] if b else m["scoreLead"], 2),
+          round(m["prior"], 4), " ".join(m.get("pv", [])[:ai_engines.AN_PV_MAX])]
+         for m in sorted(r["moveInfos"], key=lambda m: m["order"])[:ai_engines.PC_MAX_CANDIDATES]]
+    if not c:   # sin jugadas posibles
+        ri = r["rootInfo"]
+        c = [["pass", ri["visits"], round(1 - ri["winrate"] if b else ri["winrate"], 4), round(-ri["scoreLead"] if b else ri["scoreLead"], 2), 1.0, ""]]
+    return {"l": round(r["rootInfo"]["scoreLead"], 2), "c": c}
 
 
 # ── Comparación ──
@@ -247,6 +286,7 @@ def prueba(cfg, rapida, pid=None):
             print(f"  Listo en {dura(time.monotonic() - t0)}. {k.backend()}")
             turnos = sorted({round(n * j / 9) for j in range(1, 9)}) if rapida else list(range(n + 1))
             k.analiza(pos, [0, n], 50)   # calentar
+            print("  Calculando. El primer número puede tardar varios minutos en salir…", flush=True)
             res = {}
             for v in ([VISITAS] if rapida else [VISITAS_MENOS, VISITAS, VISITAS_REF]):
                 if not rapida:   # motor limpio en cada pasada: sin aprovechar lo ya calculado
@@ -277,22 +317,125 @@ def prueba(cfg, rapida, pid=None):
     print("\n".join(resumen))
 
 
+def subir(cfg, g, turnos, motor):
+    """Sube el análisis de una partida. Si se corta la conexión, lo reintenta un par de veces."""
+    body = {"id": g["id"], "key": g["key"], "model": ai_engines.PC_MODEL, "visits": VISITAS, "engine": motor, "turns": turnos}
+    for espera in (5, 30, None):
+        try:
+            return pedir(cfg, "/ai/pc/result", body)
+        except Fallo as e:
+            if espera is None or (e.codigo and e.codigo < 500):
+                raise
+            print(f"  {e}\n  Lo reintento en {espera} s…", flush=True)
+            time.sleep(espera)
+
+
+def mejorar(cfg, tope):
+    """Analiza las partidas pendientes y sube cada una al terminar."""
+    candado = socket.socket()
+    try:
+        candado.bind(("127.0.0.1", PUERTO_UNICO))
+    except OSError:
+        raise Fallo("Ya hay otro análisis en marcha en este PC")
+    k = None
+    try:
+        if os.path.basename(cfg["modelo"]) != MODELO:
+            raise Fallo(f"El modelo tiene que ser {MODELO}\n(está en {INI})")
+        try:
+            p = pedir(cfg, "/ai/pc/pending")
+        except Fallo as e:
+            if e.codigo == 404:
+                raise Fallo("El servidor todavía no guarda estos análisis: hay que desplegarlo antes")
+            raise
+        if (p["model"], p["visits"]) != (ai_engines.PC_MODEL, VISITAS):
+            raise Fallo("El servidor espera otro modelo u otras visitas: actualiza este repo con git pull")
+        todas = p["games"]
+        games = todas[:tope] if tope else todas
+        if not games:
+            print("No hay partidas pendientes.")
+            return 0
+        print(f"{len(todas)} partidas pendientes" + (f"; hoy, las {len(games)} más recientes" if len(games) < len(todas) else ""))
+        if "eigen" in os.path.basename(cfg["exe"]).lower():
+            print("⚠ Este KataGo solo usa el procesador (eigen): será muy lento. Con tarjeta gráfica, usa la versión opencl.")
+        print("Arrancando KataGo…", flush=True)
+        k = KataGo(cfg["exe"], cfg["modelo"], cfg["a_la_vez"])
+        hechas, t0 = 0, time.monotonic()
+        for i, g in enumerate(games, 1):
+            n, t = len(g["pos"]["moves"]), time.monotonic()
+            print(f"{i}/{len(games)} · {g['label']} · {n} jugadas", flush=True)
+            try:
+                r = k.analiza(g["pos"], list(range(n + 1)), VISITAS, barra("posiciones"))
+                if i == 1 and k.backend():
+                    print(f"  {k.backend()}")
+                subir(cfg, g, [r[j]["datos"] for j in range(n + 1)], (k.backend() or "KataGo")[:200])
+                hechas += 1
+                print(f"  subida · {dura(time.monotonic() - t)}", flush=True)
+            except PartidaMala as e:
+                print(f"  ⚠ {e}\n  La salto.")
+            except Fallo as e:
+                if e.codigo not in (404, 409):   # borrada o cambiada mientras se analizaba: no vale, pero las demás sí
+                    raise
+                print(f"  ⚠ {e}\n  La salto.")
+        print(f"Hecho: {hechas} de {len(games)} en {dura(time.monotonic() - t0)}." + (f" Quedan {len(todas) - len(games)} para otro día." if len(todas) > len(games) else ""))
+        return 0 if hechas == len(games) else 1
+    finally:
+        if k:
+            k.cierra()
+        candado.close()
+
+
+class Copia:
+    """Escribe en la ventana y en el registro."""
+
+    def __init__(self, *fs):
+        self.fs = fs
+
+    def write(self, s):
+        for f in self.fs:
+            f.write(s)
+
+    def flush(self):
+        for f in self.fs:
+            f.flush()
+
+    def isatty(self):
+        return False
+
+
 def main():
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="Analiza mis partidas con el KataGo de este PC")
     ap.add_argument("--rapida", action="store_true", help="solo velocidad, con 8 posiciones")
     ap.add_argument("--prueba", action="store_true", help="velocidad y calidad con una partida entera")
-    ap.add_argument("--partida", help="id de la partida (fox:…); por defecto, la última larga")
+    ap.add_argument("--partida", help="para las pruebas: id de la partida (fox:…); por defecto, la última larga")
+    ap.add_argument("--max", type=int, help="como mucho, estas partidas (por defecto, max_partidas del .ini)")
+    ap.add_argument("--auto", action="store_true", help="tarea diaria: copia la salida en mejorar_analisis.log")
     a = ap.parse_args()
+    if a.auto:
+        with open(REGISTRO, "w", encoding="utf-8") as f:
+            fuera = sys.stdout
+            sys.stdout = Copia(fuera, f)
+            try:
+                print(time.strftime("%Y-%m-%d %H:%M"))
+                return lanza(a)
+            finally:
+                sys.stdout = fuera
+    return lanza(a)
+
+
+def lanza(a):
     if not os.path.isfile(INI):
+        if a.auto:
+            print(f"Falta {INI}: lanza mejorar_analisis.bat a mano una vez")
+            return 1
         crear_ini()
         return 0
-    if not (a.rapida or a.prueba):
-        print("De momento solo está la prueba: usa --rapida o --prueba")
-        return 0
     try:
-        prueba(leer_ini(), a.rapida, a.partida)
+        cfg = leer_ini()
+        if not (a.rapida or a.prueba):
+            return mejorar(cfg, cfg["max"] if a.max is None else a.max)
+        prueba(cfg, a.rapida, a.partida)
         return 0
     except Fallo as e:
         print(f"\n⚠ {e}")

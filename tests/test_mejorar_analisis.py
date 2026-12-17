@@ -38,8 +38,8 @@ for ln in sys.stdin:
     for t in reversed(q["analyzeTurns"]):
         # error mio (B) de 10 en la jugada 11 con muchas visitas; con 100, ademas uno falso en la 15
         lead = (10 if t >= 11 else 0) + (8 if t >= 15 and q["maxVisits"] == 100 else 0)
-        print(json.dumps({"id": q["id"], "turnNumber": t, "moveInfos": [{"order": 0, "move": "Q16"}],
-                          "rootInfo": {"scoreLead": lead, "visits": q["maxVisits"]}}), flush=True)
+        print(json.dumps({"id": q["id"], "turnNumber": t, "moveInfos": [{"order": 0, "move": "Q16", "visits": 5, "winrate": 0.25, "scoreLead": lead, "prior": 0.4, "pv": ["Q16", "pass"]}],
+                          "rootInfo": {"scoreLead": lead, "visits": q["maxVisits"], "winrate": 0.25}}), flush=True)
 '''
 
 
@@ -53,7 +53,7 @@ def main():
               dict(id="fox:2", sgf=larga, my_color="B", played_at="2026-12-09", deleted=1),
               dict(id="fox:3", sgf=sgf, my_color="B", played_at="2026-12-08", deleted=0),
               dict(id="fox:4", sgf="(;SZ[13];B[aa])", my_color="B", played_at="2026-12-07", deleted=0)]
-    srv = {"modo": "ok", "vistas": []}
+    srv = {"modo": "ok", "vistas": [], "pend": None, "res": []}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -62,6 +62,13 @@ def main():
             srv["vistas"].append((self.path, self.headers.get("X-Auth-Token"), body))
             if srv["modo"] == "clave" and self.headers.get("X-Auth-Token") != "s3":
                 self.send_response(401); self.end_headers(); return
+            if self.path == "/ai/pc/pending":
+                if srv["pend"] is None:
+                    self.send_response(404); self.end_headers(); return
+                self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(srv["pend"]).encode()); return
+            if self.path == "/ai/pc/result":
+                c = srv["res"].pop(0) if srv["res"] else 200
+                self.send_response(c); self.end_headers(); self.wfile.write(b'{"error": "motivo"}'); return
             out = {"my_games": juegos} if body is None else {"white_leads": [16.0 if i >= 13 else 0.0 for i in range(body["to"] + 1)]}
             self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(out).encode())
 
@@ -122,6 +129,42 @@ def main():
     modo("muere"); c, o = run("--rapida"); check("KataGo no arranca: enseña lo que dijo", c == 1 and "No OpenCL devices" in o, o)
     modo("error"); c, o = run("--rapida"); check("KataGo rechaza la partida", c == 1 and "komi raro" in o, o)
     ini("s3", exe_=os.path.join(d, "nada.exe")); c, o = run("--rapida"); check("ruta mala", c == 1 and "No existe" in o, o)
+    # ── pasada de verdad ──
+    srv["modo"] = "ok"; modo("ok"); ini(); ma.time.sleep = lambda s: None; ma.REGISTRO = os.path.join(d, "r.log")
+    ai = ma.ai_engines
+    c, o = run(); check("servidor sin la parte nueva: lo dice", c == 1 and "desplegarlo" in o, o)
+    pos = ai.AiService._position(ai.sgf_to_position(larga))
+    P = lambda i, **k: dict({"id": i, "label": i, "key": "k" + i, "pos": dict(pos, moves=pos["moves"][:12 + len(i)])}, **k)  # noqa: E731
+    srv["pend"] = {"model": ai.PC_MODEL, "visits": ai.PC_VISITS, "games": [P("a"), P("bb"), P("ccc")], "skipped": 0}
+    subidas = lambda: [v[2] for v in srv["vistas"] if v[0] == "/ai/pc/result"]  # noqa: E731
+    srv["vistas"].clear(); c, o = run(); u = subidas()
+    check("sube cada partida en orden, con su clave, modelo y visitas", c == 0 and [(x["id"], x["key"], x["model"], x["visits"], x["engine"]) for x in u] == [(i, "k" + i, ai.PC_MODEL, 500, "KataGo v1.19.0 · Using OpenCL backend") for i in ("a", "bb", "ccc")], (o, [x["engine"] for x in u]))
+    check("el formato es el que exige el servidor", all(ai.pc_turns_ok(x["turns"], len(g["pos"]["moves"])) for x, g in zip(u, srv["pend"]["games"])) and len(u) == 3)
+    check("las posiciones llegan desordenadas y se guardan en orden", [t["l"] for t in u[0]["turns"]] == [0] * 11 + [10] * 3, u[0]["turns"][:2])
+    check("candidatas desde el lado de quien juega", u[0]["turns"][11]["c"][0] == ["Q16", 5, 0.25, 10, 0.4, "Q16 pass"] and u[0]["turns"][12]["c"][0][2:4] == [0.75, -10], u[0]["turns"][11:13])
+    srv["vistas"].clear(); c, o = run("--max", "1"); check("--max 1: solo la más reciente, y dice cuántas quedan", [x["id"] for x in subidas()] == ["a"] and "Quedan 2" in o, o)
+    with open(ma.INI, "a") as f: f.write("max_partidas = 2\n")
+    srv["vistas"].clear(); c, o = run(); check("max_partidas del .ini", len(subidas()) == 2, o); ini()
+    srv["res"] = [409, 404, 200]; c, o = run(); check("partida cambiada o borrada: la salta y sigue", c == 1 and o.count("La salto") == 2 and "Hecho: 1 de 3" in o, o)
+    srv["res"] = [500, 502, 200]; c, o = run(); check("fallo pasajero del servidor: reintenta", c == 0 and o.count("Lo reintento") == 2, o)
+    srv["res"] = [500, 500, 500]; srv["vistas"].clear(); c, o = run(); check("si no se recupera, para y lo explica", c == 1 and "motivo" in o and len(subidas()) == 3, o); srv["res"] = []
+    modo("error"); srv["vistas"].clear(); c, o = run(); check("KataGo no acepta las partidas: las salta", c == 1 and not subidas() and o.count("La salto") == 3, o)
+    modo("muere"); c, o = run(); check("KataGo muere: para", c == 1 and "se ha cerrado" in o and "Hecho" not in o, o); modo("ok")
+    c, o = run("--auto"); check("--auto: queda el registro", c == 0 and "Hecho: 3 de 3" in open(ma.REGISTRO, encoding="utf-8").read(), o)
+    import socket
+    with socket.socket() as otro:
+        otro.bind(("127.0.0.1", ma.PUERTO_UNICO)); c, o = run(); check("no hay dos a la vez", c == 1 and "otro análisis en marcha" in o, o)
+    srv["pend"]["visits"] = 900; c, o = run(); check("servidor más nuevo que el repo: git pull", c == 1 and "git pull" in o, o); srv["pend"]["visits"] = 500
+    otro = os.path.join(d, "otro.bin.gz"); open(otro, "w").close(); t = open(ma.INI, encoding="utf-8-sig").read().replace(modelo, otro); open(ma.INI, "w").write(t)
+    srv["vistas"].clear(); c, o = run(); check("con otro modelo no empieza", c == 1 and "El modelo tiene que ser" in o and not srv["vistas"], o); ini()
+    srv["pend"]["games"] = []; c, o = run(); check("nada pendiente", c == 0 and "No hay partidas pendientes" in o, o)
+    # ── qué KataGo elige ──
+    kh = os.path.join(d, "home"); os.makedirs(os.path.join(kh, ".katrain")); viejo = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE")}; os.environ.update(HOME=kh, USERPROFILE=kh)
+    for f in ("1.13.0-eigen", "1.13.0-eigenavx2", "1.13.0-opencl", "1.16.0-eigen", "1.16.0-eigenavx2", "1.16.0-opencl-windows-x64+bs50", "1.16.0-opencl", "1.9.0-opencl"):
+        open(os.path.join(kh, ".katrain", f"katago-v{f}.exe"), "w").close()
+    check("de las de KaTrain, la de tarjeta gráfica más nueva", os.path.basename(ma.buscar_katago()[0]) == "katago-v1.16.0-opencl.exe", ma.buscar_katago())
+    for k, v in viejo.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     h.shutdown(); ini("s3"); h.server_close(); c, o = run("--rapida"); check("sin conexión", c == 1 and "No hay conexión" in o, o)
     print(f"\n{'FALLOS: ' + str(len(fails)) if fails else 'RESULTADO MEJORAR: TODO OK'}")
     return 1 if fails else 0

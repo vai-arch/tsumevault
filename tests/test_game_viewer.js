@@ -126,6 +126,11 @@ const stones = () => run('wgoBoard.objs').filter(o => o.c === 1 || o.c === -1).m
     check('fin de partida: ▶ desactivado', els['gm-btn-next'].disabled === true && stones() === 'B15,15 B15,3 W3,15');
     run('gmPrev()');
     check('◀ quita la última jugada', stones() === 'B15,3 W3,15');
+    // PC2: el análisis dice qué partida es (solo si está guardada en el servidor)
+    run(`anPosition = () => ({ ok: true, body: { moves: [] } })`);
+    const sinId = run('anBody([])').game;
+    await run(`gmOpenGame({ name: 'mia.sgf', uuid: 'fox:1', sgf: '(;SZ[19];B[pd])' })`);
+    check('anBody: manda el id de la partida solo si lo tiene', sinId === undefined && run('anBody([])').game === 'fox:1', String(sinId));
     // variantes: tras B pd hay dos respuestas; ↩ vuelve al punto de decisión
     await run(`gmOpenGame({ name: 'var.sgf', sgf: '(;SZ[19];B[pd](;W[dp];B[pp])(;W[dd]))' })`);
     run('gmNext()');

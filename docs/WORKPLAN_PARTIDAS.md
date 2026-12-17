@@ -1,13 +1,13 @@
 # WORKPLAN_PARTIDAS — Análisis de mis partidas
 
-Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado el 17-dic; primero, la prueba de velocidad y calidad.**
+Estado: **bloque 1 desplegado y dado por bueno el 17-dic-2026 (servidor, app y vuelta al listado). Bloque 2 (repaso) aprobado, programado y probado el 17-dic y desplegado el mismo día; pendiente de que Victor lo pruebe. Bloque 3 (mejora desde el PC) aprobado, programado y probado el 17-dic (rama `mejora-pc-servidor`: servidor, app y programa del PC); pendiente de desplegar.**
 Base revisada: `main` en `456f927` (16-dic-2026), esquema de la BD v8.
 
 | Bloque | Qué da | Estado |
 |---|---|---|
 | **1. Fox en la app** | Partidas de Fox bajadas, analizadas y visibles en Play | Hecho |
 | 2. Repaso | Los 3 errores más caros de cada partida, con dos intentos | Desplegado; pendiente de probar (sección 8) |
-| 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Plan aprobado; prueba previa (sección 9) |
+| 3. Mejora desde el PC | Análisis de más calidad, diario y a mano | Programado y probado; pendiente de desplegar (sección 9) |
 | 4. Estadísticas | Medias y gráfica, con el mismo bloque para cada servidor | Requisitos cerrados |
 
 Los requisitos completos están en Notion (TVREQ-46).
@@ -208,7 +208,7 @@ Copia de la BD → `repaso-servidor` → `repaso-app`. Como en el bloque 1, la p
 - **Todo en git menos `mejorar_analisis.ini`**: rutas de ese PC y, si el servidor la pide, la clave. El repo es público.
 - **Modelo y visitas iguales en todos los PC**, fijos en el código, para no mezclar calidades. El servidor anota el modelo y rechaza los que no coincidan.
 - **Modelo: `kata1-b18c384nbt-s9996604416-d4316597426`.** Los transformers nuevos son más fuertes por visita, pero muy lentos sin una tarjeta gráfica buena. Medido el 17-dic en una CPU de 2 núcleos: b18, 4,7 visitas/s; el transformer pequeño (b10c384h6), 0,6.
-- **Visitas: 500 por posición**, a confirmar con la prueba.
+- **Visitas: 500 por posición**, confirmadas con la prueba (9.4).
 - **Guardado:** una fila por partida en la BD del servidor. La app la pide al abrir la partida; no se sincroniza.
 - **Jugadas probadas en el repaso que el PC no miró:** el servidor evalúa esa jugada y la mejor con su propio modelo. Mezclar modelos daría pérdidas falsas.
 - El análisis dentro del SGF queda para después.
@@ -217,8 +217,25 @@ Copia de la BD → `repaso-servidor` → `repaso-app`. Como en el bloque 1, la p
 
 **PC1 — Prueba** (rama `mejora-pc-prueba`): `mejorar_analisis.bat --rapida` (velocidad, 8 posiciones) y `--prueba` (partida entera con 100, 500 y 2000 visitas, comparada con el servidor). Solo lee. Pruebas: `python tests/test_mejorar_analisis.py`.
 
-**PC2 — Servidor y app**: guardado, uso del análisis y ✓✓.
+**PC2 — Servidor y app.**
+- Esquema v11: tabla `game_analysis` (una fila por partida, datos comprimidos, con el modelo, las visitas y una clave de la partida analizada). Si el SGF cambia, el análisis deja de valer.
+- `GET /ai/pc/pending`: partidas pendientes, con la posición ya preparada. `POST /ai/pc/result`: lo guarda tras comprobarlo entero.
+- La app manda el id de la partida en `/ai/graph`, `/ai/analyze` y `/ai/mistake_best`; el servidor responde con el análisis del PC si lo tiene. Una variante o una posición que no es de la partida va al motor del servidor.
+- Histórico ✓✓ y línea «Análisis del PC» en ⚙. Al arrancar, el servidor no analiza lo que ya hizo el PC.
+- Una partida con turnos que no se alternan se queda con el análisis del servidor.
 
-**PC3 — Programa y tarea diaria.**
+**PC3 — Programa y tarea diaria.** `mejorar_analisis.bat` (todas las pendientes), `--max N`, `--auto`; `mejorar_analisis_programar.bat` (21:37; registro en `mejorar_analisis.log`). Solo una pasada a la vez por PC. Busca primero el KataGo de tarjeta gráfica más nuevo y avisa si solo hay uno de procesador.
 
-Si la prueba dice que la mejora es pequeña, se replantea antes de PC2.
+Pruebas: `python tests/test_pc_analysis.py` (servidor) y `python tests/test_mejorar_analisis.py` (programa).
+
+### 9.4 Resultado de la prueba (17-dic)
+
+PC de casa, RTX 5060 Ti, una partida de 99 jugadas: 898 visitas/s; una de 130 jugadas a 500 visitas, 73 s. Comparado con 2000 visitas del mismo modelo:
+
+| Análisis | Desviación media | Posiciones con 3 puntos o más | Mis errores (11) |
+|---|---|---|---|
+| Servidor | 1,1 | 8 | 3 sin ver y 2 falsos |
+| PC, 100 visitas | 0,2 | 0 | Los 11 |
+| PC, 500 visitas | 0,1 | 0 | Los 11 |
+
+Portátil, solo con el procesador (eigen): 4 visitas/s, casi 5 horas por partida; no es viable. Con OpenCL, pendiente de medir.

@@ -55,6 +55,11 @@ Endpoints:
     GET  /sync/game_reviews/pull?since=ISO -> {game_reviews:[...]}
     POST /sync/game_reviews/push           {game_reviews:[{id, reviewed_at, result, updated_at}]}   (LWW)
 
+    PC (análisis hecho en el PC con tools/mejorar_analisis.py; tabla game_analysis):
+    GET  /ai/pc/pending   -> {model, visits, games:[{id, label, key, pos}], skipped}   (las más recientes primero)
+    POST /ai/pc/result    {id, key, model, visits, engine, turns} -> {ok, bytes}
+    /ai/graph, /ai/analyze y /ai/mistake_best lo usan si la app manda "game": id de la partida que está viendo.
+
     IA1 (jugar contra la IA; motor en ai_engines.py, SIN DB_LOCK):
     GET  /ai/status                   -> {available, engines, levels, labels}
     POST /ai/move    {level, rules, komi, handicap_stones, moves, to_play} -> {move, model, ms}
@@ -85,6 +90,7 @@ import sys
 import shutil
 import threading
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -740,6 +746,15 @@ def run_audit(con, limit=20, skip_integrity=False):
         add("RP1a", "GAME_REVIEWS", "repasos de una partida que no existe", rows, "WARNING",
             note="puede ser ventana de sync: el repaso y la partida viajan por separado", t=t)
 
+    # ── [GAME_ANALYSIS] (PC2) ──
+    if _audit_has_table(con, "game_analysis"):
+        t = time.perf_counter()
+        rows = q("""SELECT r.id, r.created_at FROM game_analysis r
+                    WHERE NOT EXISTS (SELECT 1 FROM my_games g WHERE g.id = r.id)
+                      AND NOT EXISTS (SELECT 1 FROM ai_games g WHERE g.uuid = r.id)""")
+        add("PC2a", "GAME_ANALYSIS", "análisis del PC de una partida que no existe", rows, "WARNING",
+            note="el servidor solo los guarda de partidas que tiene: indicaría una edición manual", t=t)
+
     # ── [VIRTUAL] ──
     if _audit_has_table(con, "virtual_items"):
         t = time.perf_counter()
@@ -1280,7 +1295,29 @@ def _migrate_v10_game_reviews(con):
     con.execute("CREATE INDEX IF NOT EXISTS idx_game_reviews_server_at ON game_reviews(server_at)")
     con.execute("PRAGMA user_version = 10")  # RP1: sellar la version
     con.commit()
-    log.info("[migrate] Migraciones completadas (schema_version=10).")
+    _migrate_v11_game_analysis(con)  # PC2: encadenar v11
+
+
+def _migrate_v11_game_analysis(con):
+    """PC2: schema v11 — análisis de partidas hecho en el PC (WORKPLAN_PARTIDAS.md, sección 9).
+
+    Una fila por partida (id = uuid de ai_games o id de my_games). game_key = la partida que se analizó
+    (ai_engines.pc_game_key). data = JSON comprimido con zlib, una entrada por posición (pc_turns_ok).
+    No se sincroniza: la app lo consulta al abrir la partida. Idempotente.
+    """
+    con.execute(
+        """CREATE TABLE IF NOT EXISTS game_analysis (
+            id         TEXT PRIMARY KEY,
+            game_key   TEXT NOT NULL,
+            model      TEXT NOT NULL,
+            visits     INTEGER NOT NULL,
+            engine     TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            data       BLOB NOT NULL)"""
+    )
+    con.execute("PRAGMA user_version = 11")  # PC2: sellar la version
+    con.commit()
+    log.info("[migrate] Migraciones completadas (schema_version=11).")
 
 
 def migrate_db():
@@ -1290,8 +1327,12 @@ def migrate_db():
         # CREATE ... IF NOT EXISTS y dedup re-ejecutable) quedan bajo la
         # version 1. Migraciones futuras: "if version < N: ...; sellar N".
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 10:
+        if version >= 11:
             log.info("[migrate] schema_version=%d — nada que migrar.", version)
+            return
+        if version >= 10:
+            # PC2: v10 ya aplicada — solo falta v11 (análisis del PC).
+            _migrate_v11_game_analysis(con)
             return
         if version >= 9:
             # RP1: v9 ya aplicada — solo falta v10 (repasos).
@@ -3507,7 +3548,7 @@ def _review_call(fn_name, body, *args):
     if not g:
         return {"error": "partida desconocida o que no se puede repasar"}, 404
     try:
-        return getattr(AI_SERVICE, fn_name)(g[0], g[1], *args)
+        return getattr(AI_SERVICE, fn_name)(g[0], g[1], *args, pc=_pc_analysis(body.get("id")))
     except ai_engines.AiError as e:
         return {"error": str(e)}, e.code
 
@@ -3518,6 +3559,86 @@ def handle_ai_review(body):  # RP2
 
 def handle_ai_review_move(body):  # RP3
     return _review_call("review_move", body, body.get("n"), body.get("move"))
+
+
+# ── PC2: análisis hecho en el PC (tabla game_analysis) ────────────────────────
+_PC_GAMES_SQL = (   # (id, sgf, fecha, etiqueta) de todas mis partidas, Fox e IA
+    "SELECT id, sgf, played_at, source || ' · ' || opp_name AS label FROM my_games WHERE deleted=0 AND analyze=1 "
+    "UNION ALL SELECT uuid, sgf, played_at, 'IA · ' || ai_level FROM ai_games WHERE deleted=0")
+
+
+def _pc_position(sgf):
+    """Posición de la partida si el PC la puede analizar; si no, None."""
+    try:
+        pos = ai_engines.AiService._position(ai_engines.sgf_to_position(sgf))
+    except (ValueError, ai_engines.AiError):
+        return None
+    return pos if ai_engines.pc_position_ok(pos) else None
+
+
+def _pc_analysis(gid):
+    """PcAnalysis de una partida, o None. Nunca lanza: sin él se usa el análisis del servidor."""
+    if not _focus_str(gid):
+        return None
+    try:
+        with DB_LOCK, db_connect() as con:
+            r = con.execute(f"SELECT a.game_key, a.data, g.sgf FROM game_analysis a JOIN ({_PC_GAMES_SQL}) g ON g.id=a.id WHERE a.id=?", (gid,)).fetchone()
+        pos = _pc_position(r[2]) if r else None
+        if not pos or ai_engines.pc_game_key(pos) != r[0]:
+            return None
+        return ai_engines.PcAnalysis(pos, json.loads(zlib.decompress(r[1])))
+    except Exception:  # noqa: BLE001
+        logging.getLogger("tsumevault").exception("[pc] leer el análisis de %r", gid)
+        return None
+
+
+def _pc_done_ids(con):
+    return {r[0] for r in con.execute("SELECT id FROM game_analysis").fetchall()} if _audit_has_table(con, "game_analysis") else set()
+
+
+def handle_ai_pc_pending(qs):
+    """PC2: partidas sin análisis del PC (o hecho con otro modelo o visitas), de la más reciente a la más antigua."""
+    if ai_engines is None:
+        return {"error": "ai engine not available"}, 503
+    with DB_LOCK, db_connect() as con:
+        rows = con.execute(f"""SELECT g.id, g.sgf, g.played_at, g.label FROM ({_PC_GAMES_SQL}) g LEFT JOIN game_analysis a ON a.id=g.id
+                               WHERE a.id IS NULL OR a.model<>? OR a.visits<>? ORDER BY g.played_at DESC, g.id""",
+                           (ai_engines.PC_MODEL, ai_engines.PC_VISITS)).fetchall()
+    games, skipped = [], 0
+    for gid, sgf, at, label in rows:
+        pos = _pc_position(sgf)
+        if pos is None:
+            skipped += 1
+            continue
+        games.append({"id": gid, "label": f"{at[:10]} · {label}", "key": ai_engines.pc_game_key(pos),
+                      "pos": dict(pos, moves=[list(m) for m in pos["moves"]])})
+    return {"model": ai_engines.PC_MODEL, "visits": ai_engines.PC_VISITS, "games": games, "skipped": skipped}
+
+
+def handle_ai_pc_result(body):
+    """PC2: guarda el análisis de una partida. Se comprueba entero antes de escribir."""
+    if ai_engines is None:
+        return {"error": "ai engine not available"}, 503
+    gid = body.get("id") if isinstance(body, dict) else None
+    if not _focus_str(gid) or not _focus_str(body.get("engine")):
+        return {"error": "invalid id or engine"}, 400
+    if body.get("model") != ai_engines.PC_MODEL or body.get("visits") != ai_engines.PC_VISITS:
+        return {"error": f"se espera {ai_engines.PC_MODEL} con {ai_engines.PC_VISITS} visitas"}, 409
+    with DB_LOCK, db_connect() as con:
+        r = con.execute(f"SELECT sgf FROM ({_PC_GAMES_SQL}) WHERE id=?", (gid,)).fetchone()
+    pos = _pc_position(r[0]) if r else None
+    if pos is None:
+        return {"error": "partida desconocida o que no se puede analizar"}, 404
+    if body.get("key") != ai_engines.pc_game_key(pos):
+        return {"error": "la partida ha cambiado desde que se pidió"}, 409
+    if not ai_engines.pc_turns_ok(body.get("turns"), len(pos["moves"])):
+        return {"error": "invalid turns"}, 400
+    data = zlib.compress(json.dumps(body["turns"], separators=(",", ":")).encode("utf-8"), 9)
+    with DB_LOCK, db_connect() as con:
+        con.execute("INSERT OR REPLACE INTO game_analysis (id, game_key, model, visits, engine, created_at, data) VALUES (?,?,?,?,?,?,?)",
+                    (gid, body["key"], body["model"], body["visits"], body["engine"], now_iso(), data))
+        con.commit()
+    return {"ok": True, "bytes": len(data)}
 
 
 def ai_startup_scan():
@@ -3533,7 +3654,9 @@ def ai_startup_scan():
                 f"SELECT {', '.join(_AI_GAME_COLS)} FROM ai_games WHERE deleted=0 ORDER BY played_at DESC").fetchall()]
             mine = [tuple(r) for r in con.execute(   # FP5
                 "SELECT sgf, played_at, source, opp_name, my_color FROM my_games WHERE deleted=0 AND analyze=1 "
-                "ORDER BY played_at DESC").fetchall()] if _audit_has_table(con, "my_games") else []
+                "AND id NOT IN (SELECT id FROM game_analysis) ORDER BY played_at DESC").fetchall()] if _audit_has_table(con, "my_games") else []
+            done = _pc_done_ids(con)   # PC2: las que ya analizó el PC no gastan tiempo del servidor
+            rows = [t for t in rows if t[_AI_GAME_COLS.index("uuid")] not in done]
         _ai_enqueue_games(rows)
         _my_games_enqueue(mine)
         logging.getLogger("tsumevault").info("[ai] revisión al arrancar: %d partidas a la cola de análisis", len(rows) + len(mine))
@@ -3584,7 +3707,7 @@ class AnalysisCache:
 
 try:
     import ai_engines
-    AI_SERVICE = ai_engines.AiService(cache=AnalysisCache())
+    AI_SERVICE = ai_engines.AiService(cache=AnalysisCache(), pc=_pc_analysis)
 except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
     logging.getLogger("tsumevault").exception("[ai] ai_engines no disponible")
     ai_engines = None
@@ -3644,9 +3767,10 @@ def handle_ai_analysis_status(body):  # PA6
     if any(not isinstance(u, str) or not u or len(u) > 64 for u in uuids):
         return {"error": "invalid uuid"}, 400
     uuids = list(dict.fromkeys(uuids))
-    rows = []
+    rows, done = [], set()
     if uuids:
         with DB_LOCK, db_connect() as con:
+            done = _pc_done_ids(con)
             if _audit_has_table(con, "ai_games"):
                 q = "SELECT uuid, sgf, my_color, ai_level FROM ai_games WHERE deleted=0 AND uuid IN (%s)" % ",".join("?" * len(uuids))
                 rows = [(u, s, _ai_game_mine(lv, c)) for u, s, c, lv in con.execute(q, uuids).fetchall()]
@@ -3658,6 +3782,8 @@ def handle_ai_analysis_status(body):  # PA6
     except Exception:  # noqa: BLE001 — el indicador nunca debe dar un 500
         logging.getLogger("tsumevault").exception("[ai] analysis_status")
         found = {}
+    for u in {r[0] for r in rows} & done:   # PC2: ✓✓, aunque el servidor no la haya analizado
+        found[u] = {"state": "done", "pc": True}
     return {"status": {u: found.get(u, {"state": "none"}) for u in uuids}}
 
 
@@ -3736,6 +3862,10 @@ def handle_server_status(qs):
         if FOX_IMPORTER is not None and _fox_account(con):
             fox = dict(_fox_public(_fox_account(con)),
                        games=con.execute("SELECT COUNT(*) FROM my_games WHERE source='fox' AND deleted=0").fetchone()[0])
+        pc = None   # PC2: partidas con análisis del PC
+        if _audit_has_table(con, "game_analysis"):
+            r = con.execute(f"SELECT COUNT(a.id), COUNT(*), MAX(a.created_at) FROM ({_PC_GAMES_SQL}) g LEFT JOIN game_analysis a ON a.id=g.id").fetchone()
+            pc = {"done": r[0], "total": r[1], "last_at": r[2]}
     try:
         du = shutil.disk_usage(os.path.dirname(os.path.abspath(DB_PATH)))
         disk = {"total": du.total, "free": du.free}
@@ -3751,6 +3881,7 @@ def handle_server_status(qs):
         "backups": _backups_status(),  # BK1
         "archivo": _archive_daily_status(),
         "fox": fox,
+        "pc": pc,
         "ai": AI_SERVICE.server_status() if AI_SERVICE is not None else {"available": False, "engine_reason": "ai_engines.py no cargado"},
     }
 
@@ -3785,6 +3916,7 @@ except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
 # segundos: bajo el candado, cualquier sync esperaria a que la IA piense).
 AI_GET_ROUTES = {
     "/ai/status": handle_ai_status,
+    "/ai/pc/pending": handle_ai_pc_pending,  # PC2
 }
 
 AI_POST_ROUTES = {
@@ -3797,6 +3929,7 @@ AI_POST_ROUTES = {
     "/ai/mistake_best": handle_ai_mistake_best,
     "/ai/review": handle_ai_review,            # RP2
     "/ai/review_move": handle_ai_review_move,  # RP3
+    "/ai/pc/result": handle_ai_pc_result,      # PC2
 }
 
 

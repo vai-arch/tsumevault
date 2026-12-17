@@ -787,6 +787,81 @@ def pick_review_mistakes(errs, analyses, mine):
     return sorted(top, key=lambda m: m["n"])
 
 
+# ── PC: análisis hecho en mi PC (WORKPLAN_PARTIDAS.md, sección 9) ─────────────────
+# El mismo modelo y las mismas visitas en todos los PC. El servidor rechaza lo que no coincida.
+PC_MODEL = "kata1-b18c384nbt-s9996604416-d4316597426"
+PC_VISITS = 500
+PC_MAX_CANDIDATES = 10
+
+
+def pc_position_ok(pos):
+    """¿Se puede mandar al PC? El motor de análisis supone que los turnos se alternan."""
+    mv = pos["moves"]
+    return 0 < len(mv) <= AN_GRAPH_MAX_MOVES and all(a[0] != b[0] for a, b in zip(mv, mv[1:]))
+
+
+def pc_game_key(pos):
+    """Identifica la partida analizada: si el SGF guardado cambia, el análisis deja de valer."""
+    return cache_key("", "pc_game", pos, [list(m) for m in pos["moves"]], {})
+
+
+def _num(v, lo, hi):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def pc_turns_ok(turns, n):
+    """Formato de un análisis: n+1 posiciones {"l": ventaja de blancas, "c": [[jugada, visitas, % de victoria,
+    ventaja, prior, "secuencia"], …]}, las candidatas desde el punto de vista de quien juega."""
+    if not isinstance(turns, list) or len(turns) != n + 1:
+        return False
+    for t in turns:
+        if not isinstance(t, dict) or set(t) != {"l", "c"} or not _num(t["l"], -1000, 1000):
+            return False
+        if not isinstance(t["c"], list) or not 1 <= len(t["c"]) <= PC_MAX_CANDIDATES:
+            return False
+        for c in t["c"]:
+            if not (isinstance(c, list) and len(c) == 6 and isinstance(c[0], str) and _num(c[1], 0, 10**7) and _num(c[2], 0, 1)
+                    and _num(c[3], -1000, 1000) and _num(c[4], 0, 1) and isinstance(c[5], str)):
+                return False
+            if any(v != "pass" and not VERTEX_RE.match(v) for v in [c[0]] + c[5].split()) or len(c[5].split()) > AN_PV_MAX:
+                return False
+    return True
+
+
+class PcAnalysis:
+    """Análisis del PC de una partida, con las mismas respuestas que da el del servidor."""
+
+    def __init__(self, pos, turns):
+        self.pos, self.turns = pos, turns
+
+    def covers(self, pos):
+        """¿Es pos esta partida, entera o hasta una jugada?"""
+        k = len(pos["moves"])
+        return (pos["rules"], pos["komi"], sorted(pos["handicap_stones"])) == (self.pos["rules"], self.pos["komi"], sorted(self.pos["handicap_stones"])) \
+            and k <= len(self.pos["moves"]) and [tuple(m) for m in pos["moves"]] == [tuple(m) for m in self.pos["moves"][:k]]
+
+    def leads(self):
+        return [round(t["l"], 1) for t in self.turns]
+
+    def candidates(self, i):
+        return [{"move": m, "visits": int(v), "winrate": round(w, 3), "scoreLead": round(s, 1), "prior": round(p, 3), "order": k, "pv": pv.split()}
+                for k, (m, v, w, s, p, pv) in enumerate(self.turns[i]["c"])]
+
+    def analyze(self, i, to_play, played):
+        """Como katago_analyze en la posición i. None si se pregunta por otra jugada o por otro turno."""
+        if to_play != _to_play_at(self.pos, i):
+            return None
+        if played and (i >= len(self.pos["moves"]) or self.pos["moves"][i][1] != played):
+            return None
+        cands, sg = self.candidates(i), 1 if to_play == "W" else -1
+        out = {"to_play": to_play, "candidates": cands[:AN_MAX_CANDIDATES], "played": None,
+               "root": {"visits": PC_VISITS, "winrate": cands[0]["winrate"], "scoreLead": round(sg * self.turns[i]["l"], 1)}}
+        if played:   # la posición siguiente también está analizada a fondo: su ventaja es la de la jugada hecha
+            lead = cands[0]["scoreLead"] if played == cands[0]["move"] else round(sg * self.turns[i + 1]["l"], 1)
+            out["played"] = {"move": played, "scoreLead": lead, "loss": round(cands[0]["scoreLead"] - lead, 1)}
+        return out
+
+
 class GraphWorker:
     """Cola de partidas cuya gráfica precisa se calcula en segundo plano, guardando cada
     posición en la caché (la misma que usa /ai/graph). Cede el motor a las peticiones
@@ -955,7 +1030,8 @@ class GraphWorker:
 
 
 class AiService:
-    def __init__(self, env=None, cache=None):
+    def __init__(self, env=None, cache=None, pc=None):
+        self.pc = pc         # función id -> PcAnalysis o None (la da el servidor)
         self.cache = cache   # AN3: objeto con get/get_many/put (lo da el servidor); None = sin caché
         self._waiting = 0                     # AN4: peticiones interactivas esperando al motor
         self._waiting_lock = threading.Lock()
@@ -1124,6 +1200,12 @@ class AiService:
         d = self.drivers["katago"]
         return os.path.basename(d.model)
 
+    def _pc_for(self, body, pos):
+        """Análisis del PC de la partida que la app dice estar viendo ("game"), si es la de esa posición."""
+        gid = body.get("game")
+        a = self.pc(gid) if self.pc and isinstance(gid, str) and gid else None
+        return a if a and a.covers(pos) else None
+
     def graph(self, body):
         pos = self._position(body)
         if len(pos["moves"]) > AN_GRAPH_MAX_MOVES:
@@ -1151,6 +1233,9 @@ class AiService:
         span_max = n + 1 if cached_only else AN_GRAPH_CHUNK_MAX
         if not (0 <= frm <= to <= n) or to - frm + 1 > span_max:
             raise AiError(400, f"invalid range (0 <= from <= to <= {n}, at most {AN_GRAPH_CHUNK_MAX} positions)")
+        pc = self._pc_for(body, pos)
+        if pc:
+            return {"from": frm, "to": to, "white_leads": pc.leads()[frm:to + 1], "cached": to - frm + 1, "complete": True, "pc": True, "ms": 0}
         model = self._model_id() if "katago" in self.drivers else ""
         params = {"visits": AN_GRAPH_VISITS}
         keys = {i: cache_key(model, "pos_eval", pos, pos["moves"][:i], params) for i in range(frm, to + 1)}
@@ -1242,6 +1327,9 @@ class AiService:
         n, idx = len(pos["moves"]), body.get("mistakes")
         if not isinstance(idx, list) or len(idx) > AN_PRE_MAX or any(isinstance(i, bool) or not isinstance(i, int) or not 1 <= i <= n for i in idx):
             raise AiError(400, f"mistakes must be a list of at most {AN_PRE_MAX} move numbers in 1..{n}")
+        pc = self._pc_for(body, pos)
+        if pc:
+            return {"best": {str(i): pc.candidates(i - 1)[0]["move"] for i in idx}}
         if not self.cache or not idx:
             return {"best": {}}
         model, keys = self._model_id(), {}
@@ -1270,11 +1358,15 @@ class AiService:
         before = dict(pos, moves=pos["moves"][:n - 1])
         return before, cache_key(self._model_id(), "analyze", before, before["moves"], {"visits": AN_VISITS_DEFAULT, "to_play": color, "played": vertex})
 
-    def review(self, sgf, mine):
+    def review(self, sgf, mine, pc=None):
         """RP2: errores para repasar, leídos SOLO de la caché (nunca usa el motor). {'state': 'pending'}
         si la partida aún no está analizada; si no, {'state': 'ready', 'mistakes': [...], 'ok_loss'}."""
         pos = self._review_pos(sgf)
         n = len(pos["moves"])
+        if pc:
+            errs = [i for i, _loss in graph_mistakes(pos, dict(enumerate(pc.leads()))) if pos["moves"][i - 1][0] == mine]
+            return {"state": "ready", "ok_loss": REVIEW_OK_LOSS, "pc": True,
+                    "mistakes": pick_review_mistakes(errs, {i: pc.analyze(i - 1, mine, pos["moves"][i - 1][1]) for i in errs}, mine)}
         if not self.cache:
             return {"state": "pending"}
         keys = [cache_key(self._model_id(), "pos_eval", pos, pos["moves"][:i], {"visits": AN_GRAPH_VISITS}) for i in range(n + 1)]
@@ -1289,7 +1381,7 @@ class AiService:
         return {"state": "ready", "ok_loss": REVIEW_OK_LOSS,
                 "mistakes": pick_review_mistakes(errs, {i: ahit[k] for i, k in akeys.items()}, mine)}
 
-    def review_move(self, sgf, mine, n, move):
+    def review_move(self, sgf, mine, n, move, pc=None):
         """RP3: cuánto pierde jugar 'move' en lugar de mi jugada n. Al momento si KataGo ya la miró a fondo
         (AN_PLAYED_VISITS o más) o ya se preguntó; si no, búsqueda corta. {'move', 'loss', 'ok', 'cached'}."""
         pos = self._review_pos(sgf)
@@ -1298,7 +1390,7 @@ class AiService:
         if not isinstance(move, str) or not (move == "pass" or VERTEX_RE.match(move)):
             raise AiError(400, "invalid move")
         before, akey = self._mistake_key(pos, n)
-        a = self.cache.get(akey) if self.cache else None
+        a = pc.analyze(n - 1, mine, pos["moves"][n - 1][1]) if pc else self.cache.get(akey) if self.cache else None
         if not a:
             raise AiError(409, "la jugada aún no está analizada")
         best = a["candidates"][0]["scoreLead"]
@@ -1308,14 +1400,21 @@ class AiService:
             return {"move": move, "loss": loss, "ok": loss <= REVIEW_OK_LOSS, "cached": cached}
         if move == a["played"]["move"]:
             return answer(a["played"]["scoreLead"], True)
-        known = next((c for c in a["candidates"] if c["move"] == move and (c["visits"] >= AN_PLAYED_VISITS or c is a["candidates"][0])), None)
+        cands = pc.candidates(n - 1) if pc else a["candidates"]
+        known = next((c for c in cands if c["move"] == move and (c["visits"] >= AN_PLAYED_VISITS or c is cands[0])), None)
         if known:
             return answer(known["scoreLead"], True)
+        if pc:   # el PC no la miró: el servidor evalúa la mejor y esta con su modelo. Restar entre modelos distintos daría pérdidas falsas
+            best = self._move_lead(before, mine, cands[0]["move"])[0]
+        return answer(*self._move_lead(before, mine, move))
+
+    def _move_lead(self, before, mine, move):
+        """(ventaja para mine tras jugar move, ¿estaba guardada?), con el modelo del servidor."""
         params = {"visits": AN_PLAYED_VISITS, "to_play": mine, "move": move}
         key = cache_key(self._model_id(), "move_eval", before, before["moves"], params)
-        hit = self.cache.get(key)
+        hit = self.cache.get(key) if self.cache else None
         if hit:
-            return answer(hit["lead"], True)
+            return hit["lead"], True
         self._check_available("katago")
         d = self.drivers["katago"]
 
@@ -1323,9 +1422,10 @@ class AiService:
             d.set_position(eng, before)
             eng.must("kata-set-param humanSLChosenMoveProp 0")
             lead = katago_lead_after(eng, mine, move)
-            self.cache.put(key, "move_eval", params, {"lead": lead})
+            if self.cache:
+                self.cache.put(key, "move_eval", params, {"lead": lead})
             return lead
-        return answer(self._run("katago", go), False)
+        return self._run("katago", go), False
 
     def analyze(self, body):
         pos = self._position(body)
@@ -1338,6 +1438,10 @@ class AiService:
         played = body.get("played")
         if played is not None and (not isinstance(played, str) or not (played == "pass" or VERTEX_RE.match(played))):
             raise AiError(400, "invalid played move")
+        pc = self._pc_for(body, pos) if visits <= PC_VISITS else None
+        res = pc.analyze(len(pos["moves"]), to_play, played) if pc else None
+        if res:
+            return dict(res, cached=True, pc=True, ms=0)
         params = {"visits": visits, "to_play": to_play, "played": played}
         key = cache_key(self._model_id(), "analyze", pos, pos["moves"], params) if "katago" in self.drivers else None
         if self.cache and key:

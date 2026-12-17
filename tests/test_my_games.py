@@ -186,7 +186,7 @@ sql("INSERT INTO ai_games VALUES ('prev','2026-11-13T18:00:00Z','B','katago:rank
 proc = start()
 try:
     tabs = {r[0] for r in sql("SELECT name FROM sqlite_master WHERE type='table'")}
-    check("v8 → v9: crea las dos tablas, sella 10 (RP1 encadenada) y conserva lo anterior", {"my_games", "game_accounts"} <= tabs and sql("PRAGMA user_version")[0][0] == 10 and sql("SELECT COUNT(*) FROM ai_games")[0][0] == 1)
+    check("v8 → v9: crea las dos tablas, sella 11 (RP1 encadenada) y conserva lo anterior", {"my_games", "game_accounts"} <= tabs and sql("PRAGMA user_version")[0][0] == 11 and sql("SELECT COUNT(*) FROM ai_games")[0][0] == 1)
     check("rutas: sin token → 401", all(req(x, b, token=None)[0] == 401 for x, b in (("/fox/account", None), ("/fox/account", {"account": "1"}), ("/fox/import", None), ("/fox/import", {}), ("/sync/my_games/pull", None), ("/sync/my_games/push", {"my_games": []}))))
     check("rutas: origen ajeno → 403", req("/fox/import", {}, origin="https://evil.example")[0] == 403)
     check("bajar sin UID → 400", req("/fox/import", {})[0] == 400)
@@ -254,7 +254,7 @@ try:
     check("avance visible", bool(mid) and mid["total"] == 4, str(mid))   # 3 nuevas + la ilegible, que se reintenta
     wait_until(idle); FOX["delay"] = 0
     sb = req("/server/status")[1]
-    check("⚙ estado del servidor: última bajada y número de partidas", sb["schema_version"] == 10 and sb["fox"]["last_ok_at"] and sb["fox"]["games"] == 7, str(sb.get("fox")))
+    check("⚙ estado del servidor: última bajada y número de partidas", sb["schema_version"] == 11 and sb["fox"]["last_ok_at"] and sb["fox"]["games"] == 7, str(sb.get("fox")))
 
     check("⚙ estado del servidor: versión del código desplegado", sb["server_version"] == "2026-12-17 11:26 (abc1234)", repr(sb.get("server_version")))
 
