@@ -204,7 +204,7 @@ Copia de la BD → `repaso-servidor` → `repaso-app`. Como en el bloque 1, la p
 
 ### 9.2 Decisiones
 
-- **En el PC de casa** (RTX 5060 Ti). Desde el portátil, solo a mano y si la prueba dice que es viable.
+- **En el PC de casa** (RTX 5060 Ti). Desde el portátil, solo a mano y para partidas sueltas.
 - **Todo en git menos `mejorar_analisis.ini`**: rutas de ese PC y, si el servidor la pide, la clave. El repo es público.
 - **Modelo y visitas iguales en todos los PC**, fijos en el código, para no mezclar calidades. El servidor anota el modelo y rechaza los que no coincidan.
 - **Modelo: `kata1-b18c384nbt-s9996604416-d4316597426`.** Los transformers nuevos son más fuertes por visita, pero muy lentos sin una tarjeta gráfica buena. Medido el 17-dic en una CPU de 2 núcleos: b18, 4,7 visitas/s; el transformer pequeño (b10c384h6), 0,6.
@@ -238,4 +238,4 @@ PC de casa, RTX 5060 Ti, una partida de 99 jugadas: 898 visitas/s; una de 130 ju
 | PC, 100 visitas | 0,2 | 0 | Los 11 |
 | PC, 500 visitas | 0,1 | 0 | Los 11 |
 
-Portátil, solo con el procesador (eigen): 4 visitas/s, casi 5 horas por partida; no es viable. Con OpenCL, pendiente de medir.
+Portátil, solo con el procesador (eigen): 4 visitas/s, casi 5 horas por partida; no es viable. Con OpenCL (Intel Iris Xe): 50 visitas/s, 22 minutos por partida; sirve para partidas sueltas, con `--max 1`.
