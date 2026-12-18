@@ -317,3 +317,13 @@ En la página de Fox, bajo las medias: a qué rango de Fox se parecen los puntos
 - **El cambio** se calcula con los números redondeados que se ven.
 
 `METRICS_VERSION` 3: el servidor rehace los números al arrancar.
+
+### 10.8 Histórico desplegable (pedido por Victor el 18-dic)
+
+El histórico de la IA y el de Fox, con el mismo código. Cada partida ocupa una línea también en el móvil: fecha corta, color, rival, handicap, resultado, Accuracy, estado del análisis, 🎓 y 👁. Al tocarla se despliega el resto:
+
+- **Números de la partida**, los de Rendimiento, junto a la media de las últimas 10 partidas con todos los handicaps (no sigue al filtro de Rendimiento). Sin colores: una sola partida varía mucho. Los errores graves van en número, no por cada 100 jugadas. Las métricas que la partida no tiene no salen.
+- **Datos:** fecha y hora, jugadas, cómo acabó y, según la página, reloj, byoyomi y esperas saltadas (IA) o rival, rangos, duración, komi y reglas (Fox). Sustituyen al tooltip de la fila.
+- **⬇ y 🗑.**
+
+Lo desplegado se recuerda mientras la app está abierta, porque la lista se repinta sola. Sin cambios en el servidor.

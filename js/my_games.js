@@ -13,7 +13,7 @@ function psEl(tag, css, text) { const e = document.createElement(tag); if (css) 
 function psTitle(t) { return psEl('div', 'font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:16px 0 8px;', t); }
 
 // ── Ficha común: lo que el histórico necesita de una partida, venga de donde venga ──
-// {id, at, dot, opp, hc, result, tone ('win'|'loss'|''), note, time ({short,long}|null), tip, status
+// {id, at, dot, opp, hc, result, tone ('win'|'loss'|''), time (tcHistoryText|null), info (datos del desplegable), status
 //  ('poll' = se pregunta al servidor | 'none' = no se analiza), noan (motivo), sgf, persp, name, file, delText}
 // Las funciones mgCard* son puras: levelLabel llega de fuera porque depende de los motores publicados.
 function mgDateText(at) {
@@ -26,8 +26,8 @@ function mgCardAi(g, levelLabel) {
   return {
     id: g.uuid, at: g.played_at, dot: hum ? '' : g.my_color === 'B' ? '●' : '○', opp: lv, hc: signed(g.handicap),
     result: hum ? aiResultString(g.end_type, g.score, 'B') : signed(g.score), tone: hum ? '' : g.score > 0 ? 'win' : 'loss',
-    note: hum ? '' : g.end_type === 'resign_me' ? 'abandono' : g.end_type === 'resign_ai' ? 'abandona la IA' : '',
-    time: tcHistoryText(tcSgfSummary(g.sgf, g.my_color)), tip: '', status: 'poll', noan: '', sgf: g.sgf,
+    time: tcHistoryText(tcSgfSummary(g.sgf, g.my_color)), status: 'poll', noan: '', sgf: g.sgf,
+    info: [`${gsSgfMoves(g.sgf)} jugadas`, hum ? '' : g.end_type === 'resign_me' ? 'abandono' : g.end_type === 'resign_ai' ? 'abandona la IA' : ''].filter(Boolean),
     persp: hum ? null : g.my_color,   // contra humano: sin perspectiva (errores de los dos)
     name: hum ? `${day} · Humano · H${g.handicap} · ${aiResultString(g.end_type, g.score, 'B')}`
       : `${day} · IA ${lv} · H${signed(g.handicap)} · ${signed(g.score)}`,
@@ -55,9 +55,10 @@ function mgCardServer(g) {
   return {
     id: g.id, at: g.played_at, dot: g.my_color === 'B' ? '●' : '○', opp: g.opp_rank || '?', hc, result: res,
     tone: g.won == null ? '' : g.won ? 'win' : 'loss',
-    note: g.end_type === 'resign' ? 'abandono' : g.end_type === 'time' ? 'por tiempo' : g.end_type === 'score' ? 'por puntos' : '', time: null,
-    tip: [`${who} · tú ${g.my_rank || '?'}`, [`${g.moves} jugadas`, mgDuration(g.duration_s)].filter(Boolean).join(' · '),
-      [g.komi != null && `komi ${g.komi}`, g.rules === 'chinese' ? 'chinas' : g.rules === 'japanese' ? 'japonesas' : '', g.size !== 19 && `${g.size}×${g.size}`, !g.ranked && 'amistosa'].filter(Boolean).join(' · ')].join('\n'),
+    time: null,
+    info: [who, `tú ${g.my_rank || '?'}`, `${g.moves} jugadas`, mgDuration(g.duration_s),
+      g.end_type === 'resign' ? 'abandono' : g.end_type === 'time' ? 'por tiempo' : g.end_type === 'score' ? 'por puntos' : '',
+      g.komi != null && `komi ${g.komi}`, g.rules === 'chinese' ? 'chinas' : g.rules === 'japanese' ? 'japonesas' : '', g.size !== 19 && `${g.size}×${g.size}`, !g.ranked && 'amistosa'].filter(Boolean),
     status: noan ? 'none' : 'poll', noan, sgf: g.source === 'fox' ? mgFoxSgf(g) : g.sgf, persp: g.my_color,
     name: [day, src, who, hc, res].filter(Boolean).join(' · '),
     file: `${g.source}_${day}_${String(g.opp_name || 'rival').replace(/[\\/:*?"<>|\s]+/g, '_')}.sgf`,
@@ -66,40 +67,72 @@ function mgCardServer(g) {
 }
 
 // ── Histórico compartido. onDelete(id) borra y repinta la página. ──
-function mgHistoryRow(c, onDelete, rev) {   // rev: su repaso (game_reviews), si lo hay
-  const when = mgDateText(c.at);
-  const row = psEl('div', 'display:flex;align-items:center;gap:10px;padding:3px 0;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--dim);flex-wrap:wrap;');
-  if (c.tip) row.title = c.tip;
-  if (c.id === psMark) { row.style.background = 'rgba(212,168,74,.16)'; row.dataset.mark = '1'; }   // la que se acaba de revisar
-  row.appendChild(psEl('span', 'min-width:118px;', `${when.day} ${when.time}`));
-  row.appendChild(psEl('span', 'min-width:20px;', c.dot));
-  row.appendChild(psEl('span', 'min-width:56px;color:var(--text);', c.opp));
-  row.appendChild(psEl('span', 'min-width:28px;text-align:right;', c.hc));
-  row.appendChild(psEl('span', `min-width:56px;text-align:right;color:${{ win: 'var(--ok-bright)', loss: 'var(--accent)' }[c.tone] || 'var(--text)'};`, c.result));
-  row.appendChild(psEl('span', 'color:var(--dim2);', c.note));
-  const tt = c.time;   // RL4
-  const ts = psEl('span', `flex:1;color:${tt && /⏰/.test(tt.short) ? 'var(--accent)' : 'var(--dim2)'};`, tt ? tt.short : '');
-  if (tt) ts.title = tt.long;
-  row.appendChild(ts);
-  const an = psEl('span', 'min-width:14px;text-align:center;color:var(--ok-bright);');   // PA6: ✓ / ⏳
+// Una línea por partida; al tocarla se despliega lo demás (mgDetail). det: {e, avg, shared}, sus números de
+// Rendimiento (gsEntry, si los tiene) y mis medias (gsAverages).
+const mgOpen = new Set();   // desplegadas: la lista se repinta sola al llegar análisis y al volver del visor
+function mgHistoryRow(c, onDelete, rev, det) {   // rev: su repaso (game_reviews), si lo hay
+  const day = mgDateText(c.at).day, e = det.e;
+  const box = psEl('details', 'border-bottom:1px solid var(--border);font-family:var(--mono);font-size:10px;color:var(--dim);');
+  if (c.id === psMark) { box.style.background = 'rgba(212,168,74,.16)'; box.dataset.mark = '1'; }   // la que se acaba de revisar
+  const row = psEl('summary', 'display:flex;align-items:center;gap:4px;padding:3px 0;cursor:pointer;user-select:none;white-space:nowrap;list-style:none;');
+  box.appendChild(row);
+  const cell = (css, text) => row.appendChild(psEl('span', 'flex-shrink:0;' + css, text));
+  const arrow = cell('width:8px;color:var(--dim2);', '▸');
+  cell('', `${day.slice(8)}-${day.slice(5, 7)}`);
+  cell('width:10px;', c.dot);
+  const opp = psEl('span', 'flex:0 0 clamp(50px,14vw,110px);overflow:hidden;text-overflow:ellipsis;color:var(--text);', c.opp); opp.title = c.opp; row.appendChild(opp);
+  cell('width:18px;text-align:right;', c.hc);
+  cell(`min-width:46px;text-align:right;color:${{ win: 'var(--ok-bright)', loss: 'var(--accent)' }[c.tone] || 'var(--text)'};`, c.result);
+  cell('min-width:26px;text-align:right;', e && e.acc != null ? gsFmt(e.acc, 1) : '').title = 'Accuracy';
+  const an = cell('margin-left:auto;min-width:14px;text-align:center;color:var(--ok-bright);');   // PA6: ✓ / ⏳
   if (c.status === 'poll') an.dataset.anUuid = c.id; else { an.textContent = '–'; an.title = c.noan; an.style.color = 'var(--dim2)'; }
-  row.appendChild(an);
-  const btn = (text, title, fn) => { const b = psEl('button', null, text); b.className = 'chap-btn'; if (title) b.title = title; b.addEventListener('click', fn); row.appendChild(b); return b; };
+  const btn = (to, text, title, fn) => { const b = psEl('button', null, text); b.className = 'chap-btn'; b.title = title; b.addEventListener('click', fn); to.appendChild(b); return b; };
   if (c.persp && !c.noan) {   // RP6: repaso; oculto hasta saber que está analizada (mgPaintReviewBtns), salvo si ya se repasó
-    const b = btn(rvBtnText(rev), rvBtnTitle(rev), () => rvStart(c, b));
+    const b = btn(row, rvBtnText(rev), rvBtnTitle(rev), () => rvStart(c, b));
     b.dataset.rvId = c.id;
+    b.style.padding = '2px 4px';
     if (rev) { b.dataset.rvDone = '1'; b.style.color = 'var(--ok-bright)'; } else b.style.display = 'none';
   }
-  btn('👁', 'Revisar la partida en el visor de Games', () => mgReview(c));
-  btn('⬇', 'Descargar el SGF', () => mgDownload(c));
-  btn('🗑', 'Borrar del histórico', () => { if (confirm(c.delText)) onDelete(c.id); });
-  return row;
+  btn(row, '👁', 'Revisar la partida en el visor de Games', () => mgReview(c));
+  let body = null;   // se pinta al desplegar
+  const sync = () => {
+    arrow.textContent = box.open ? '▾' : '▸';
+    if (box.open) mgOpen.add(c.id); else mgOpen.delete(c.id);
+    if (!box.open || body) return;
+    body = mgDetail(c, det);
+    const bar = psEl('div', 'display:flex;gap:6px;margin-top:6px;'); body.appendChild(bar);
+    btn(bar, '⬇', 'Descargar el SGF', () => mgDownload(c));
+    btn(bar, '🗑', 'Borrar del histórico', () => { if (confirm(c.delText)) onDelete(c.id); });
+    box.appendChild(body);
+  };
+  box.addEventListener('toggle', sync);
+  if (mgOpen.has(c.id)) { box.open = true; sync(); }
+  return box;
 }
-function mgRenderHistory(body, cards, onDelete) {
+// Desplegable: los números de la partida junto a mis medias, y debajo los datos que no caben en la línea.
+function mgDetail(c, { e, avg, shared }) {
+  const d = psEl('div', 'padding:2px 0 8px 14px;line-height:1.6;white-space:normal;');
+  const rows = e ? gsGameRows(e, avg, shared) : [];
+  if (rows.length) {
+    const tb = psEl('table', 'border-collapse:collapse;width:100%;max-width:340px;font-size:10px;'), num = 'padding:1px 0 1px 8px;text-align:right;white-space:nowrap;';
+    const tr = (cells, tip) => { const r = psEl('tr'); cells.forEach(([css, text]) => r.appendChild(psEl('td', css, text))); if (tip) r.title = tip; tb.appendChild(r); };
+    tr([['', ''], [num, ''], [num + 'color:var(--dim2);', 'Media']], `Media de tus últimas ${GS_N} partidas`);
+    for (const r of rows) tr([['padding:1px 0;', r.label], [num + 'color:var(--text);', r.value], [num + 'color:var(--dim2);', r.avg]], r.tip);
+    d.appendChild(tb);
+  }
+  const line = (text, css) => { if (text) d.appendChild(psEl('div', css || '', text)); };
+  if (c.noan) line(c.noan, 'color:var(--gold);'); else if (e && !e.pc) line('Pendiente del análisis del PC', 'color:var(--gold);');
+  const when = mgDateText(c.at);
+  line([`${when.day} ${when.time}`, ...c.info].join(' · '), 'margin-top:4px;');
+  if (c.time) line(e ? c.time.more.join(' · ') : c.time.long);
+  return d;
+}
+// entries: los de gsRender; shared: los segundos son de los dos.
+function mgRenderHistory(body, cards, onDelete, entries, shared) {
   body.appendChild(psTitle(`Histórico (${cards.length})`));
   if (!cards.length) body.appendChild(psEl('div', 'font-family:var(--mono);font-size:10px;color:var(--dim2);', 'Todavía no hay partidas.'));
-  const revs = localReviews();
-  for (const c of cards) body.appendChild(mgHistoryRow(c, onDelete, revs[c.id]));
+  const revs = localReviews(), byId = new Map(entries.map(e => [e.id, e])), avg = gsAverages(entries);
+  for (const c of cards) body.appendChild(mgHistoryRow(c, onDelete, revs[c.id], { e: byId.get(c.id) || null, avg, shared }));
 }
 function mgPaintReviewBtns() {
   document.querySelectorAll('#ai-stats-body [data-rv-id]').forEach(b => {
@@ -350,8 +383,9 @@ function renderFoxStats() {
   if (foxSt.msg) { const m = psEl('div', `font-family:var(--mono);font-size:10px;margin-top:6px;color:${foxSt.msg.startsWith('⚠') ? 'var(--gold)' : 'var(--dim)'};`, foxSt.msg); m.id = 'fox-msg'; body.appendChild(m); }
   const games = acc.account ? localMyGames('fox', acc.account) : [];
   const cards = games.map(mgCardServer);
-  if (cards.length) gsRender(body, gsFromServer(games, localMetrics()), cards, true);   // ES3
-  mgRenderHistory(body, cards, (id) => { localMyGameDelete(id); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderPlayStats(); });
+  const entries = gsFromServer(games, localMetrics());
+  if (cards.length) gsRender(body, entries, cards, true);   // ES3
+  mgRenderHistory(body, cards, (id) => { localMyGameDelete(id); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderPlayStats(); }, entries, true);
   if (typing != null) uIn.focus();
   body.scrollTop = scroll;
   aiStatsPaintStatus();

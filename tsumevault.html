@@ -10171,8 +10171,9 @@
 
       // ── histórico ──
       const cards = games.map(g => mgCardAi(g, aiLevelLabel));
-      gsRender(body, gsFromAi(games, localMetrics()), cards, false);   // ES3
-      mgRenderHistory(body, cards, (uuid) => { localAiGameDelete(uuid); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderAiStats(); });
+      const entries = gsFromAi(games, localMetrics());
+      gsRender(body, entries, cards, false);   // ES3
+      mgRenderHistory(body, cards, (uuid) => { localAiGameDelete(uuid); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderAiStats(); }, entries, false);
       body.scrollTop = scroll;
       aiStatsPaintStatus();   // PA6: con lo último consultado (se refresca aparte)
     }

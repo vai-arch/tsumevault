@@ -544,21 +544,22 @@ function tcSgfSummary(sgf, myColor) {
   const ot = /\bOT\[([^\]]*)\]/.exec(String(sgf || '')), tm = /\bTM\[([\d.]+)\]/.exec(String(sgf || ''));
   return { avgMs: cnt ? Math.round(sum / cnt * 1000) : null, timed: cnt, byoMove, timeoutMove, clock: hasClock, ot: ot ? ot[1] : null, tm: tm ? parseFloat(tm[1]) : null, skips };
 }
-// RL4: texto del histórico a partir de tcSgfSummary: corto para la fila y largo para el título.
+// RL4: texto de los tiempos a partir de tcSgfSummary: corto para la fila de Play y largo para su título;
+// more = lo del largo sin la media (el desplegable del histórico la pone aparte).
 // null si la partida no tiene tiempos (anteriores al reloj).
 function tcHistoryText(sm) {
   if (!sm || sm.avgMs == null) return null;
   const sec = sm.avgMs / 1000, avg = sec < 60 ? `${sec < 10 ? sec.toFixed(1) : Math.round(sec)} s` : tcFmt(sm.avgMs);
-  let short = `⏱ ${avg}/jug`, long = `Media pensada por jugada: ${avg} (${sm.timed} jugadas)`;
+  let short = `⏱ ${avg}/jug`; const more = [];
   if (sm.ot) {
     const m = /^(\d+)x(\d+) byo-yomi$/.exec(sm.ot), c = /^(\d+)\/(\d+) Canadian$/.exec(sm.ot), main = sm.tm || 0;
     const dur = (s) => s % 60 ? `${s} s` : `${s / 60} min`;
-    long += ` · reloj ${m ? `${dur(main)} + ${m[1]} × ${m[2]} s` : c ? `${dur(main)} + ${c[1]} piedras / ${dur(+c[2])}` : sm.ot}`;
+    more.push(`reloj ${m ? `${dur(main)} + ${m[1]} × ${m[2]} s` : c ? `${dur(main)} + ${c[1]} piedras / ${dur(+c[2])}` : sm.ot}`);
   }
-  if (sm.byoMove != null) { short += ` · byo ${sm.byoMove}`; long += ` · entraste en byoyomi en la jugada ${sm.byoMove}`; }
-  if (sm.timeoutMove != null) { short += ` · ⏰ ${sm.timeoutMove}`; long += ` · se te acabó el tiempo en la jugada ${sm.timeoutMove}`; }
-  if (sm.skips) { short += ` · ⏭ ${sm.skips}`; long += ` · te saltaste la espera ${sm.skips} ${sm.skips === 1 ? 'vez' : 'veces'}`; }
-  return { short, long };
+  if (sm.byoMove != null) { short += ` · byo ${sm.byoMove}`; more.push(`entraste en byoyomi en la jugada ${sm.byoMove}`); }
+  if (sm.timeoutMove != null) { short += ` · ⏰ ${sm.timeoutMove}`; more.push(`se te acabó el tiempo en la jugada ${sm.timeoutMove}`); }
+  if (sm.skips) { short += ` · ⏭ ${sm.skips}`; more.push(`te saltaste la espera ${sm.skips} ${sm.skips === 1 ? 'vez' : 'veces'}`); }
+  return { short, long: [`Media pensada por jugada: ${avg} (${sm.timed} jugadas)`, ...more].join(' · '), more };
 }
 // RL3: qué decir y cómo vibrar en cada aviso del reloj. key = nombre de la grabación propia
 // (audio/clock/<key>.mp3); si no existe, se dice text con la voz del navegador.

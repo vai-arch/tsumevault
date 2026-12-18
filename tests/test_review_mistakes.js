@@ -103,7 +103,7 @@ class El {
   delete net['/ai/review']; const bt = new El(); ctx.__b = bt; await run('rvStart(__card, __b)'); check('servidor antiguo: avisa y el botón vuelve', /No se pudo abrir/.test(alerts[2]) && bt.disabled === false);
 
   // ── fila: cuándo se ve 🎓 ──
-  const row = (c, rev) => { ctx.__c = Object.assign({ id: 'x', at: '2026-12-17T12:00:00Z', dot: '', opp: '', hc: '', result: '', tone: '', note: '', time: null, tip: '', status: 'poll', noan: '', persp: 'B' }, c); ctx.__r = rev; return run('mgHistoryRow(__c, () => {}, __r)').children.find(e => e.dataset.rvId); };
+  const row = (c, rev) => { ctx.__c = Object.assign({ id: 'x', at: '2026-12-17T12:00:00Z', dot: '', opp: '', hc: '', result: '', tone: '', time: null, info: [], status: 'poll', noan: '', persp: 'B' }, c); ctx.__r = rev; return run('mgHistoryRow(__c, () => {}, __r, { e: null, avg: {} })').children[0].children.find(e => e.dataset.rvId); };
   check('🎓: oculto hasta que esté analizada; visible si ya se repasó', row({}).style.display === 'none' && row({}, { result: '[]', reviewed_at: '2026-12-17T12:00:00Z' }).style.display !== 'none');
   check('🎓: no en partidas contra otra persona ni en las que no se analizan', !row({ persp: null }) && !row({ noan: 'x', status: 'none' }));
   const b1 = row({}); ctx.document.querySelectorAll = () => [b1]; run("aiAnSt.map = { x: { state: 'done' } }; mgPaintReviewBtns()"); const v1 = b1.style.display; run("aiAnSt.map = { x: { state: 'running' } }; mgPaintReviewBtns()");

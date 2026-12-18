@@ -38,14 +38,26 @@ class El {
     { uuid: 'b', played_at: '2026-12-03', ai_level: 'gnugo:10', my_color: 'W', handicap: -3, sgf: sg(120) }];
   ctx.__m = { a: M(), h: M() };
   let r = run('gsFromAi(__ai, __m)');
-  check('IA: números, segundos míos y sin las de otra persona', J(r[0]) === J({ id: 'a', at: '2026-12-01', kind: 'even', moves: 120, pc: true, acc: 50, la: 1.8, l0: 1, l1: 2, l2: 3, bl: 5, rp: 4, s: 6 }) && r.length === 2, J(r));
-  check('sin análisis del PC ni tiempos: vacío, no cero; handicap dado', J(r[1]) === J({ id: 'b', at: '2026-12-03', kind: 'give', moves: 120, pc: false, acc: null, la: null, l0: null, l1: null, l2: null, bl: null, rp: null, s: null }), J(r[1]));
+  check('IA: números, segundos míos y sin las de otra persona', J(r[0]) === J({ id: 'a', at: '2026-12-01', kind: 'even', moves: 120, pc: true, acc: 50, la: 1.8, l0: 1, l1: 2, l2: 3, bl: 5, bn: 3, rp: 4, s: 6 }) && r.length === 2, J(r));
+  check('sin análisis del PC ni tiempos: vacío, no cero; handicap dado', J(r[1]) === J({ id: 'b', at: '2026-12-03', kind: 'give', moves: 120, pc: false, acc: null, la: null, l0: null, l1: null, l2: null, bl: null, bn: null, rp: null, s: null }), J(r[1]));
   ctx.__fx = [{ id: 'fox:1', played_at: 'x', my_color: 'W', handicap: 1, moves: 200, duration_s: 1500 }, { id: 'fox:2', played_at: 'x', my_color: 'W', handicap: 2, moves: 200, duration_s: null }, { id: 'fox:3', played_at: 'x', my_color: 'B', handicap: 2, moves: 200 }, { id: 'fox:4', played_at: 'x', my_color: 'W', handicap: 0, moves: 200 }]; ctx.__m2 = { 'fox:1': M({ cnt: [25, 47, 9] }) };
   r = run('gsFromServer(__fx, __m2)');
   check('Fox: handicap 1 es igualada; con 2, doy con blancas y recibo con negras; segundos entre todas las jugadas', r.map(e => e.kind).join() === 'even,give,get,even' && r[0].s === 7.5 && r[1].s === null, J(r));
   check('una fase con menos de 10 jugadas mías no cuenta', r[0].l1 === 2 && r[0].l2 === null);
   const E = (i, o) => Object.assign({ id: 'p' + i, at: '2026-11-' + String(i).padStart(2, '0'), kind: ['give', 'get', 'even'][i % 3], moves: 200, pc: true, acc: 50, la: 1, l0: 1, l1: 1, l2: 1, bl: 4, rp: 2, s: 5 }, o);
   ctx.__e = [E(3), E(1), E(2), E(4, { moves: 49 }), E(5, { moves: 50 })];
+  // ── una sola partida (desplegable del histórico) ──
+  ctx.__g = Array.from({ length: 12 }, (_, i) => E(i + 1, { la: i < 2 ? 100 : 2, bn: i < 2 ? 90 : i % 2, kind: i % 2 ? 'get' : 'even' }));
+  run(`gsSetPrefs({ filter: 'give' })`);
+  let av = run('gsAverages(__g)');
+  check('medias: las últimas 10, con todos los handicaps aunque Rendimiento esté filtrado', av.la === 2 && av.bn === 0.5 && run('gsPrefs().filter') === 'give', J(av));
+  run(`gsSetPrefs({ filter: 'all' })`);
+  ctx.__one = E(1, { acc: 71.26, la: 3.4, l2: null, bn: 4, rp: null, s: 12.34 });
+  r = run('gsGameRows(__one, gsAverages(__g), false)');
+  check('filas: errores graves en número, y sin las métricas que la partida no tiene', J(r.map(x => [x.label, x.value, x.avg])) === J([['Accuracy', '71.3', '50.0'], ['Pérdida por jugada', '3.40', '2.00'],
+    ['Pérdida en apertura', '1.00', '1.00'], ['Pérdida en medio juego', '1.00', '1.00'], ['Errores graves', '4', '0.5'], ['Segundos por jugada', '12.3', '5.0']]), J(r));
+  check('filas: el tooltip de errores graves no habla de «por 100»', !/100/.test(r[4].tip) && /12 puntos/.test(r[4].tip), r[4].tip);
+  check('filas: en Fox los segundos son de los dos; sin medias, un guion', run('gsGameRows(__one, gsAverages([]), true)').pop().label === 'Segundos (los dos)' && run('gsGameRows(__one, gsAverages([]), true)')[0].avg === '–');
   const ids = (f) => run(`gsPick(__e, '${f}')`).map(e => e.id).join();
   check('de antigua a reciente, sin las de menos de 50 jugadas, y filtros', ids('all') === 'p1,p2,p3,p5' && ids('even') === 'p2,p5' && ids('get') === 'p1' && ids('give') === 'p3', [ids('all'), ids('even'), ids('get'), ids('give')]);
 

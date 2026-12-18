@@ -41,7 +41,7 @@ function gsSetPrefs(x) { lsSet(GS_KEY, JSON.stringify(Object.assign(gsPrefs(), x
 // hc: handicap con signo, + recibo y − doy. m = números del servidor ({n, acc, all, loss, cnt, bl, rep}) o null; secs = segundos por jugada o null.
 function gsEntry(id, at, hc, moves, m, secs) {
   const ph = (k) => m && m.cnt[k] >= GS_MIN_PHASE ? m.loss[k] : null;
-  return { id, at, kind: Math.abs(hc || 0) <= 1 ? 'even' : hc > 0 ? 'get' : 'give', moves, pc: !!m, acc: m ? m.acc : null, la: m && m.all != null ? m.all : null, l0: ph(0), l1: ph(1), l2: ph(2), bl: m ? 100 * m.bl / m.n : null, rp: m && m.bl && m.rep ? m.rep / m.bl : null, s: secs > 0 ? secs : null };   // handicap 1 = sin piedras
+  return { id, at, kind: Math.abs(hc || 0) <= 1 ? 'even' : hc > 0 ? 'get' : 'give', moves, pc: !!m, acc: m ? m.acc : null, la: m && m.all != null ? m.all : null, l0: ph(0), l1: ph(1), l2: ph(2), bl: m ? 100 * m.bl / m.n : null, bn: m ? m.bl : null, rp: m && m.bl && m.rep ? m.rep / m.bl : null, s: secs > 0 ? secs : null };   // handicap 1 = sin piedras
 }
 const gsSgfMoves = (sgf) => (String(sgf || '').match(/;[BW]\[/g) || []).length;
 // Contra otra persona en el mismo tablero no hay un color mío: no cuentan.
@@ -84,6 +84,19 @@ function gsCompare(list, id) {
   const sq = (x) => { const m = gsMean(x); return x.reduce((s, y) => s + (y - m) ** 2, 0) / (x.length - 1) / x.length; };
   out.clear = Math.abs(out.diff) > 2 * Math.sqrt(sq(a) + sq(b));
   return out;
+}
+// ── Una sola partida (desplegable del histórico) ──
+// Los errores graves, en número y no por cada 100 jugadas: en una partida se entiende mejor.
+const GS_GAME_METRICS = GS_METRICS.map(m => m.id === 'bl' ? { id: 'bn', label: 'Errores graves', dec: 0, avgDec: 1, tip: m.tip.replace(' por cada 100 jugadas mías', '') } : m);
+// Mis medias de las últimas GS_N, con todos los handicaps (sin el filtro de Rendimiento).
+function gsAverages(entries) {
+  const list = gsPick(entries, 'all'), out = {};
+  for (const m of GS_GAME_METRICS) out[m.id] = gsCompare(list, m.id).avg;
+  return out;
+}
+// Filas {label, value, avg, tip}, sin las métricas que esta partida no tiene.
+function gsGameRows(e, avg, shared) {
+  return GS_GAME_METRICS.filter(m => e[m.id] != null).map(m => ({ label: gsLabel(m, shared), value: gsFmt(e[m.id], m.dec), avg: gsFmt(avg[m.id], m.avgDec ?? m.dec), tip: gsTip(m, shared) }));
 }
 // Posición de una pérdida en GS_REF (0 = 15k), con decimales; en un tramo plano, su centro. Fuera de la tabla, -1 o GS_RANKS.length.
 function gsRankPos(id, x) {
