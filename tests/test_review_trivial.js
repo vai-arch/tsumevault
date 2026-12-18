@@ -54,13 +54,13 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr',
     'trivialHorizonStr', 'localTrivialIds', 'trivSetting', 'trivialEnabled', 'syncTrivialCheck', 'trivialTitle', 'localGetReviewProblems', 'localCountReviewPending',
     'localGetFutureLoadWeekly', 'localGetFutureLoadDaily', 'localGetTodayTomorrowFails', 'futureLoadColor',
-    'renderFutureLoad', 'renderGlobalPending', 'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity',
+    'renderFutureLoad', 'renderGlobalPending', 'bylevelLoad', 'bylevelPick', 'localGetSourceLevels', 'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity',
     'sourceGroupRank', 'sortSourcesByGroup', 'isRunFromReviewSource',
     'diffLabel', 'runItemCounts', 'localGetLastRunStatsAll', 'localRunCandidates', 'rvRunButton', 'localSourceRunDoneToday', 'runCandidateTitle', 'launchChapterRun'];
   vm.runInContext(names.map(n => (src.includes('async function ' + n + '(') ? 'async ' : '') + fnSource(n)).join('\n\n'), ctx);
   vm.runInContext(src.match(/const SOURCE_GROUPS = \[[\s\S]*?\n\s*\];/)[0], ctx);
   vm.runInContext(src.match(/const CH_HAS_VISIBLE = [^\n]*/)[0], ctx);
-  vm.runInContext(`var LL_SOURCES = new Set(), PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
+  vm.runInContext(`var BYLEVEL_KEY = 'bylevel_selections', LL_SOURCES = new Set(), PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a';
     var TRIV_MIN = 3, TRIV_SECS = 5, TRIV_WEEKS = 4, rvTrivial = false;
     function changeSource(src, opts) { changeSourceCalls.push(src); }
     function startRun(o) { }`, ctx);
@@ -137,7 +137,7 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   // ---------- Pending today ----------
   run(`renderGlobalPending()`);
   const txt = rowsText(byId['rv-global-pending']).join('\n');
-  check('Pending today con el check: All y cada fuente dicen "trivial"', /All \| 64 trivial/.test(txt) && /a \| 3 trivial/.test(txt) && !/pending/.test(txt), txt);
+  check('Pending today con el check: All y cada fuente dicen "trivial"', /All \| 64 trivial/.test(txt) && /a \|  \| 3 trivial/.test(txt) && !/pending/.test(txt), txt);
   run(`rvTrivial = false; renderGlobalPending()`);
   const txt2 = rowsText(byId['rv-global-pending']).join('\n');
   check('sin el check vuelve a "pending"', /pending/.test(txt2) && !/trivial/.test(txt2), txt2);

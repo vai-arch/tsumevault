@@ -47,11 +47,12 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
 
 (async () => {
   const SQL = await initSqlJs();
-  const ctx = { console, document, db: new SQL.Database(), changeSourceCalls: [] };
+  const store = {};
+  const ctx = { console, document, db: new SQL.Database(), changeSourceCalls: [], localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } } };
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr', 'localCountReviewPending',
     'localGetFutureLoadWeekly', 'localGetFutureLoadDaily', 'localGetTodayTomorrowFails', 'futureLoadColor',
-    'renderFutureLoad', 'renderGlobalPending',
+    'renderFutureLoad', 'renderGlobalPending', 'bylevelLoad', 'bylevelPick', 'localGetSourceLevels',
     'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity', 'refreshReviewMaturity',   // TVREQ-77
     'sourceGroupRank', 'sortSourcesByGroup', 'isRunFromReviewSource',
     'diffLabel', 'runItemCounts', 'localGetLastRunStatsAll', 'localRunCandidates', 'rvRunButton', 'localSourceRunDoneToday', 'runCandidateTitle', 'launchChapterRun', 'launchSourceReview'];   // Run desde Review: orden de filas (fuentes 'a'/'b' sin grupo → sin ▶)
@@ -61,6 +62,7 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   // Globales de la página (en la página son let; aquí var para poder cambiarlas desde el test).
   vm.runInContext(`var PCT_GREEN = 90, LOAD_THRESHOLD = 100, rvFutureLoadAll = false, rvFutureLoadMode = 'daily', currentSource = 'a', rvTrivial = false;
     async function changeSource(src, opts) { changeSourceCalls.push(src); await null; currentSource = src; }
+    var BYLEVEL_KEY = 'bylevel_selections';
     var LL_SOURCES = new Set(['awesome_lessons', 'guo_juan']); function localLessonCandidates() { return []; } function llSourceStudiedToday() { return false; } function rvLessonButton() { return null; }   // 📖: tests/test_review_lesson.js
     var sourceReviewStarting = false, reviewCalls = []; async function startReview() { reviewCalls.push(currentSource + '|' + document.getElementById('rv-col').value); await null; }
     var startRunCalls = []; function startRun(o) { startRunCalls.push(o); }`, ctx);
@@ -178,11 +180,11 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   ctx.renderGlobalPending();
   const rowNames = () => [...rows()].map(r => r.children[0].textContent);
   check('Run desde Review: filas All, puras, lecciones y sin grupo', J(rowNames()) === J(['All', 'tsumego_hero', 'guo_juan', 'a', 'b']), J(rowNames()));
-  const thRow = rows()[1], btn = thRow.children[1];
+  const thRow = rows()[1], btn = thRow.children[2];
   check('Run desde Review: la fuente pura con candidato lleva ▶ con tooltip y conserva el contador',
     btn && btn.textContent === '▶ 1' && btn.title === '1 capítulo por trabajar (1 sin intentar · 0 flojos)\nSiguiente: Col TH · TH1 · 17k · sin intentar' &&   // RC1: ▶ N
-    thRow.children[2].textContent === '✓ done', btn && btn.title);
-  check('Run desde Review: una fuente de lecciones no lleva ▶', rows()[2].children[1].textContent === '✓ done' && rows()[2].children.length === 2);
+    thRow.children[3].textContent === '✓ done', btn && btn.title);
+  check('Run desde Review: una fuente de lecciones no lleva ▶', rows()[2].children[2].textContent === '✓ done' && rows()[2].children.length === 3);
   ((btn && btn.listeners.click) || []).forEach(f => f({ stopPropagation() { } }));
   await new Promise(r => setTimeout(r, 0));
   check('Run desde Review: ▶ cambia de fuente y lanza el Run del capítulo',
@@ -190,16 +192,16 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   run(`dbExec("INSERT INTO runs (id,source,set_id,chapter_id,type,status,total,done,started_at,closed_at) VALUES (900,'tsumego_hero',5,10,'chapter','closed',1,1,'2026-01-01T00:00:00Z',?)", [new Date().toISOString()])`);
   run(`dbExec("INSERT INTO run_items (run_id,source,problem_id,order_in_run,result) VALUES (900,'tsumego_hero','t1',0,'wrong')", [])`);
   ctx.renderGlobalPending();
-  const doneBtn = rows()[1].children[1];
+  const doneBtn = rows()[1].children[2];
   check('Run desde Review: tras un Run completado hoy (aunque flojo) el ▶ queda atenuado e inactivo, con tooltip',
     !!doneBtn && doneBtn.textContent === '▶ 1' && doneBtn.title === 'Run de hoy hecho · 1 capítulo por trabajar (0 sin intentar · 1 flojo)' && doneBtn.style.opacity === '.4' && !(doneBtn.listeners.click || []).length && doneBtn.attrs['aria-disabled'] === 'true'
-    && rows()[1].children[2].textContent === '✓ done', doneBtn && doneBtn.title);
+    && rows()[1].children[3].textContent === '✓ done', doneBtn && doneBtn.title);
   run(`startRunCalls.length = 0`); ((doneBtn && doneBtn.listeners.click) || []).forEach(f => f({ stopPropagation() { } }));
   check('Run desde Review: pulsar el ▶ atenuado no lanza nada', run('startRunCalls.length') === 0);
 
   // ── «N pending»: columnas alineadas y lanza el review de esa fuente ──
   const cells3 = () => [...rows()].map(r => r.children[r.children.length - 1]);
-  check('Columnas: todos los contadores en la 3.ª y el ▶ en la 2.ª', cells3().length === 5 && cells3().every(c => c.style['grid-column'] === '3') && rows()[1].children[1].style['grid-column'] === '2');
+  check('Columnas: todos los contadores en la 4.ª, el ▶ en la 3.ª y el nivel en la 2.ª', cells3().length === 5 && cells3().every(c => c.style['grid-column'] === '4') && rows()[1].children[2].style['grid-column'] === '3' && rows()[1].children[1].style['grid-column'] === '2');
   const tap = async (c, times = 1) => { for (let i = 0; i < times; i++) (c.listeners.click || []).forEach(f => f({ stopPropagation() { } })); await new Promise(r => setTimeout(r, 5)); };
   run(`currentSource = 'a'; rvFutureLoadAll = false; changeSourceCalls.length = 0`); byId['rv-col'].value = '1';
   ctx.renderGlobalPending();
@@ -212,7 +214,22 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   run(`reviewCalls.length = 0`); await tap(cells3()[1]); await tap(cells3()[0]);
   check('«✓ done» y el total de All no lanzan nada', run('reviewCalls.length') === 0);
 
+  // ── nivel «Up to level» de By Level en la fila de cada fuente ──
+  run(`dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name,diff_avg) VALUES (12,'tsumego_hero',5,2,0,'TH2',900),(13,'tsumego_hero',5,3,0,'TH3',1250)", [])`);
+  const lvlOf = saved => {
+    if (saved === undefined) delete store.bylevel_selections; else store.bylevel_selections = JSON.stringify({ tsumego_hero: saved });
+    ctx.renderGlobalPending(); return rows()[1].children[1].textContent;
+  };
+  check('Nivel: sin elegir, el más difícil de la fuente', lvlOf(undefined) === run('diffLabel(1250)'), lvlOf(undefined));
+  check('Nivel: el elegido en By Level', lvlOf(900) === '12k' && rows()[1].children[1].title === 'Up to level (By Level)', lvlOf(900));
+  check('Nivel: el guardado ya no existe pero sí su escalón', lvlOf(1280) === run('diffLabel(1250)') && lvlOf(1210) === run('diffLabel(1250)'));
+  check('Nivel: el guardado ya no existe → el inmediatamente más fácil, no el primero', lvlOf(1100) === '12k', lvlOf(1100));
+  check('Nivel: guardado por debajo de todos → el más fácil', lvlOf(100) === '17k', lvlOf(100));
+  check('Nivel: fuente sin dificultades → celda vacía y sin tooltip', rows()[3].children[0].textContent === 'a' && rows()[3].children[1].textContent === '' && !rows()[3].children[1].title);
+  check('Nivel: la fila All no lleva', rows()[0].children.length === 2);
+
   // ── cableado en la página ──
+  check('By Level usa el mismo cálculo y, al cambiar el nivel, repinta Review', /bylevelPick\(levels, selections\[source\]\)/.test(fnSource('renderByLevel')) && /renderGlobalPending\(\)/.test(fnSource('renderByLevel')));
   check('changeSource resetea rvFutureLoadAll (también desde el desplegable)', /rvFutureLoadAll = false/.test(fnSource('changeSource')));
   check('rvFutureLoadAll declarada antes de renderGlobalPending (sin zona muerta)', src.indexOf('let rvFutureLoadAll') > 0 && src.indexOf('let rvFutureLoadAll') < src.indexOf('function renderGlobalPending('));
   check('Run desde Review: endRun repinta Pending today (el ▶ desaparece sin cambiar de pestaña)', /renderGlobalPending\(\)/.test(fnSource('endRun')));

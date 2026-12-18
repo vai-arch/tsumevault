@@ -1834,7 +1834,7 @@
             <span id="rv-pending-label">Pending today</span>
             <input type="checkbox" id="rv-trivial" style="margin:0;accent-color:var(--gold);cursor:pointer;">
           </div>
-          <div id="rv-global-pending" style="font-family:var(--mono);font-size:10px;display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:4px 8px;"></div>
+          <div id="rv-global-pending" style="font-family:var(--mono);font-size:10px;display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:4px 8px;"></div>
         </div>
         <div class="fp-section">
           <div class="fp-label">Collection</div>
@@ -5099,6 +5099,24 @@
     function bylevelLoad() {
       try { return JSON.parse(localStorage.getItem(BYLEVEL_KEY)) || {}; } catch { return {}; }
     }
+    // Niveles de una fuente, de mas facil a mas dificil: un diff_avg (el menor) por escalon de 100.
+    function localGetSourceLevels(source) {
+      return dbQuery(`
+        SELECT MIN(diff_avg) AS difficulty_num
+        FROM chapters
+        WHERE source = ? AND diff_avg IS NOT NULL
+        GROUP BY ROUND(diff_avg / 100)
+        ORDER BY difficulty_num
+      `, [source]).map(r => r.difficulty_num);
+    }
+    // Nivel "Up to level" de una fuente (By Level y Review): el guardado; si ya no existe tal cual
+    // (recalibraciones), el de su mismo escalon o el inmediatamente mas facil. Sin guardar, el mas dificil.
+    function bylevelPick(levels, saved) {
+      if (!levels.length) return null;
+      if (saved == null) return levels[levels.length - 1];
+      const step = n => Math.floor(n / 100);   // mismo escalon que el GROUP BY (division entera)
+      return levels.filter(l => step(l) <= step(saved)).pop() ?? levels[0];
+    }
     // T32: filtro 'Solo capitulos mostrados' de By Level (por defecto activo)
     const BYLEVEL_ONLY_SHOWN_KEY = 'bylevel_only_shown';
     function bylevelOnlyShown() {
@@ -5287,17 +5305,11 @@
 
       for (const { source } of sources) {
         // Niveles disponibles para esta fuente (ordenados de más fácil a más difícil)
-        const levels = dbQuery(`
-          SELECT MIN(ch.diff_avg) AS difficulty_num
-          FROM chapters ch
-          WHERE ch.source = ? AND ch.diff_avg IS NOT NULL
-          GROUP BY ROUND(ch.diff_avg / 100)
-          ORDER BY ch.diff_avg ASC
-        `, [source]);
+        const levels = localGetSourceLevels(source);
 
         if (!levels.length) continue;
 
-        const savedNum = selections[source] != null ? selections[source] : levels[levels.length - 1].difficulty_num;
+        const selNum = bylevelPick(levels, selections[source]);
 
         const tr = document.createElement('tr');
         tr.style.borderBottom = '1px solid var(--border)';
@@ -5306,7 +5318,7 @@
         // Selector de nivel
         const selId = 'bylevel-sel-' + esc(source); // T10/R11: coherente en atributo y lookup
         let opts = levels.map(l =>
-          `<option value="${l.difficulty_num}" ${l.difficulty_num === savedNum ? 'selected' : ''}>${diffLabel(l.difficulty_num)}</option>`
+          `<option value="${l}" ${l === selNum ? 'selected' : ''}>${diffLabel(l)}</option>`
         ).join('');
 
         tr.innerHTML = `
@@ -5334,6 +5346,7 @@
           saved[source] = num;
           bylevelSave(saved);
           bylevelUpdateRow(source, num);
+          renderGlobalPending();   // columna de nivel de Review, que puede estar debajo
         });
 
         // Listener del boton de aplicar visibilidad (por fila, no global)
@@ -6795,7 +6808,7 @@
       // siguen en la fuente actual). Tocar una fuente vuelve a la vista por fuente.
       const counts = sources.map(({ source }) => ({ source, n: localCountReviewPending(source) }));
       const total = counts.reduce((acc, c) => acc + c.n, 0);
-      // Las filas reparten sus celdas en la rejilla del contenedor (nombre · ▶ · pendientes): así los ▶
+      // Las filas reparten sus celdas en la rejilla del contenedor (nombre · nivel · ▶ · pendientes): así los ▶
       // quedan en una misma columna, ocupe lo que ocupe el texto de la derecha.
       const allRow = document.createElement('div');
       allRow.style.cssText = 'display:contents;';
@@ -6805,10 +6818,11 @@
       allName.title = rvFutureLoadAll ? 'Maturity and Scheduled ahead: all sources' : 'Show maturity and Scheduled ahead for all sources';
       if (!rvFutureLoadAll) allName.addEventListener('click', () => { rvFutureLoadAll = true; renderGlobalPending(); refreshReviewMaturity(); });
       const allCnt = document.createElement('span');
-      allCnt.style.cssText = `grid-column:3;text-align:right;color:${total > 0 ? 'var(--gold)' : 'var(--ok-bright)'};`;
+      allCnt.style.cssText = `grid-column:4;text-align:right;color:${total > 0 ? 'var(--gold)' : 'var(--ok-bright)'};`;
       allCnt.textContent = total > 0 ? total + (rvTrivial ? ' trivial' : ' pending') : '✓ done';
       allRow.appendChild(allName); allRow.appendChild(allCnt);
       container.appendChild(allRow);
+      const levelSel = bylevelLoad();
       for (const { source, n } of counts) {
         const color = n > 0 ? 'var(--gold)' : 'var(--ok-bright)';
         const row = document.createElement('div');
@@ -6825,10 +6839,15 @@
         if (isCur && rvFutureLoadAll) nameSpan.addEventListener('click', () => { rvFutureLoadAll = false; renderGlobalPending(); refreshReviewMaturity(); });
         else if (!isCur) nameSpan.addEventListener('click', () => changeSource(source, { keepTab: true }));
         const cntSpan = document.createElement('span');
-        cntSpan.style.cssText = `grid-column:3;text-align:right;color:${color};${n > 0 ? 'cursor:pointer;' : ''}`;
+        cntSpan.style.cssText = `grid-column:4;text-align:right;color:${color};${n > 0 ? 'cursor:pointer;' : ''}`;
         cntSpan.textContent = n > 0 ? n + (rvTrivial ? ' trivial' : ' pending') : '✓ done';
         if (n > 0) { cntSpan.title = 'Start review'; cntSpan.addEventListener('click', () => launchSourceReview(source)); }
         row.appendChild(nameSpan);
+        const lvl = bylevelPick(localGetSourceLevels(source), levelSel[source]);
+        const lvlSpan = document.createElement('span');
+        lvlSpan.style.cssText = 'grid-column:2;text-align:right;color:var(--dim);';
+        if (lvl != null) { lvlSpan.textContent = diffLabel(lvl); lvlSpan.title = 'Up to level (By Level)'; }
+        row.appendChild(lvlSpan);
         // ▶ siguiente Run "Needs work" (solo fuentes puras, maximo uno completado al dia).
         // Con el Run de hoy hecho el ▶ queda atenuado e inactivo (distinto de "nada que lanzar",
         // que no muestra ▶). Sin `disabled`: asi el tooltip sigue saliendo al pasar el S Pen.
@@ -6843,7 +6862,7 @@
           runBtn.className = 'rv-run-btn';
           runBtn.textContent = rb.text;
           runBtn.title = rb.title;
-          runBtn.style.cssText = `grid-column:2;background:transparent;border:1px solid var(--border2);color:${cand ? 'var(--gold)' : 'var(--dim2)'};cursor:${cand ? 'pointer' : 'default'};font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;${cand ? '' : 'opacity:.4;'}`;
+          runBtn.style.cssText = `grid-column:3;background:transparent;border:1px solid var(--border2);color:${cand ? 'var(--gold)' : 'var(--dim2)'};cursor:${cand ? 'pointer' : 'default'};font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;${cand ? '' : 'opacity:.4;'}`;
           if (cand) runBtn.addEventListener('click', e => { e.stopPropagation(); if (lesson) launchLesson(cand); else launchChapterRun(cand); });
           else runBtn.setAttribute('aria-disabled', 'true');
           row.appendChild(runBtn);
