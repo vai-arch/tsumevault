@@ -1,0 +1,24 @@
+{
+  "torneo": "world-go-immortal",
+  "nombre": "World Go Immortal",
+  "nombre_local": "신한은행 세계 기선전",
+  "ficha": {
+    "patrocinador": "Shinhan Bank",
+    "organizador": "Maekyung Media Group",
+    "gestion": "Hanguk Kiwon",
+    "reloj": "Fischer, 30 min + 20 s",
+    "premios": "400M KRW / 100M KRW"
+  },
+  "cuadro": 32,
+  "fases": [
+    {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 3},
+    {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
+    {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
+    {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": 8},
+    {"id": "r32", "nombre": "Round of 32", "nivel": "principal", "partidas": 16},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar", "por_pais": true}
+  ],
+  "buscar": "shinhan|kiseon championship|go immortal|기선전|棋仙",
+  "traducciones": [],
+  "ediciones": {}
+}
