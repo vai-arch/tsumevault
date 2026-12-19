@@ -3,6 +3,7 @@
 
     python kifumaster/competicion_informe.py world-go-immortal
 
+0. Cómo llama cada fuente a la competición, también con nombres que no tenemos apuntados.
 1. Cómo está hoy en archive.db: ediciones, secciones, fases, niveles y fuentes.
 2. Cómo llama cada fuente a sus rondas.
 3. Cómo quedaría con kifumaster/competiciones/<torneo>.json: GtE manda; lo que no tenga, por el nombre en otra fuente.
@@ -100,12 +101,37 @@ def informe(slug):
     gte = gte_games(slug)
     kb_names = {ev for ev, v in cat.read_kb_torneos().items() if v[0] == slug}
     kbp = os.path.join(DATA, "kifubara", "games.tsv")
-    kb = []
+    kb_todas = []
     if os.path.exists(kbp):
         with open(kbp, encoding="utf-8") as f:
-            kb = [r for r in csv.DictReader(f, delimiter="\t") if r["torneo"] in kb_names]
+            kb_todas = list(csv.DictReader(f, delimiter="\t"))
+    kb = [r for r in kb_todas if r["torneo"] in kb_names]
     rx = re.compile(conf.get("buscar") or "(?!)", re.I)
-    pg = pc.pick_names([g for g in pc.read_playgo("1900-01-01") if rx.search(g["ev"])], resolve)
+    pg_todas = pc.read_playgo("1900-01-01")
+    pg = pc.pick_names([g for g in pg_todas if rx.search(g["ev"])], resolve)
+
+    # nombres de la competición: los que ya conocemos, los que se parecen («buscar») y, sin mirar el nombre, los torneos
+    # donde otra fuente tiene una partida nuestra (misma pareja, mismo día)
+    w("\n== 0. CÓMO LLAMA CADA FUENTE A LA COMPETICIÓN ==")
+    nuestras = {(frozenset((g["black_id"], g["white_id"])), g["date"][:10]) for g in ar if g["date"]}
+    dias = {d for _, d in nuestras}
+    for n, k in sorted(collections.Counter(g["event_name"] or "(vacío)" for g in ar).items()):
+        w(f"archivo | {n} | {k} partidas")
+    for n in sorted({g["edicion"] for g in gte}):
+        w(f"gte | {slug}, edición {n} (por su dirección, no por el nombre)")
+    for fu, filas, conocido in (
+            ("kifubara", [(r["torneo"], (r["fecha"] or "")[:10], [r["negras"]], [r["blancas"]]) for r in kb_todas], lambda n: n in kb_names),
+            ("playgo", [(g["ev"], g["date"], g["names_b"], g["names_w"]) for g in pg_todas], lambda n: bool(rx.search(n)))):
+        tot, comunes, fechas = collections.Counter(), collections.Counter(), collections.defaultdict(list)
+        for n, d, bs, ws in filas:
+            tot[n] += 1
+            fechas[n].append(d)
+            if d in dias and any((pk, d) in nuestras for b in bs for x in ws for pk in pairs(b, x)):
+                comunes[n] += 1
+        for n in sorted(tot):
+            if conocido(n) or rx.search(n) or comunes[n]:
+                w(f"{fu} | {n or '(vacío)'} | {tot[n]} partidas, {min(fechas[n])} a {max(fechas[n])} | {comunes[n]} también en el archivo"
+                  + ("" if conocido(n) else " | NOMBRE NUEVO: no se está usando"))
     F = []                                                    # (fuente, sección, ronda, jugador, jugador, fecha, ganador, kifu, edición)
     for g in gte:
         F.append(("gte", g["fase"], g["ronda"], g["ganador"], g["perdedor"], g["fecha"], g["ganador"], g["kifu"], g["edicion"]))

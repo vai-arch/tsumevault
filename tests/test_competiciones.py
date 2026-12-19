@@ -78,6 +78,8 @@ with open(os.path.join(DATA, "kifubara", "games.tsv"), "w", encoding="utf-8") as
     f.write(f"u2\t{P[16]}\t{P[24]}\t2025-12-29\tShinhan Bank World Baduk Immortal\tSemifinal\tB+R\t\n")
     f.write(f"u3\t{P[6]}\t{P[32]}\t2026-10-28\tShinhan Bank World Baduk Immortal\tChinese Qualifier\tB+R\t\n")
     f.write(f"u4\t{P[6]}\t{P[32]}\t2026-10-28\tOtro torneo\tFinal\tB+R\t\n")
+    f.write(f"u5\t{P[6]}\t{P[32]}\t2026-10-29\t2nd World Qixian\tFinal\tB+R\t\n")
+    f.write(f"u6\t{P[0]}\t{P[1]}\t2025-12-24\tNombre Raro\tR32\tB+R\t\n")
 json.dump({"wr/world-go-immortal": {"slug": "world-go-immortal", "ediciones": {"1": {"modificada": "2026-02-27"}}}},
           open(os.path.join(DATA, "gte", "estado.json"), "w"))
 open(os.path.join(DATA, "gte", "wr", "world-go-immortal", "1.html"), "w").write("<main></main>")
@@ -98,6 +100,11 @@ check("ganador distinto", "Ganador distinto en otra fuente: 1" in t, t)
 check("partida que no está en el archivo (y otro torneo no cuenta)", "En una fuente y no en el archivo: 1" in t and "u3" in t and "u4" not in t, t)
 check("el cuadro cuadra: sin avisos de fases", "Fases: sin avisos" in t, t)
 check("participantes y clasificados", "Participantes: 32" in t and P[2] + " (clasificado)" in t and P[0] + " (clasificado)" not in t, t)
+
+check("nombres: el conocido, sin aviso", "kifubara | Shinhan Bank World Baduk Immortal | 3 partidas, 2025-10-28 a 2026-10-28 | 2 también en el archivo\n" in t, t)
+check("nombres: uno parecido que no tenemos", "2nd World Qixian | 1 partidas, 2026-10-29 a 2026-10-29 | 0 también en el archivo | NOMBRE NUEVO" in t, t)
+check("nombres: uno que no se parece, por sus partidas", "Nombre Raro | 1 partidas, 2025-12-24 a 2025-12-24 | 1 también en el archivo | NOMBRE NUEVO" in t, t)
+check("nombres: otro torneo no sale; Kiseong no es Kiseon", "Otro torneo" not in t and not ci.re.search(C["buscar"], "Women's Kiseong", ci.re.I))
 
 # el cuadro detecta a alguien que no ganó la ronda anterior
 db = sqlite3.connect(os.path.join(DATA, "archive.db"))

@@ -61,6 +61,18 @@ Esto solo se aplica a las competiciones ya configuradas. Las demás siguen como 
 **Sale solo, sin escribirlo:** fechas, campeón, partidas por fase, huecos y participantes. Los participantes son los
 jugadores de la primera ronda; quien ganó la final de su preliminar aparece como clasificado y el resto como directo.
 
+### Nombres de la competición
+
+Cada fuente la llama a su manera («Shinhan Bank Cup», «World Go Immortal Championship», «Shinhan Bank World Baduk
+Immortal»…). Hoy esas equivalencias están en tres ficheros (`promocionados.txt`, `gte_torneos.txt` y
+`kifubara_torneos.txt`). Al configurar una competición pasan a su JSON, en `nombres`, por fuente, y se quitan de los otros.
+
+- En la app solo se ve **nuestro** nombre.
+- Los números de edición se ignoran al comparar («2nd …» y «3rd …» son el mismo nombre).
+- **Nombre nuevo** (cambia el patrocinador, por ejemplo): se detecta porque se parece o porque trae partidas que ya
+  tenemos de esa competición. Sale en Audit con un botón para aceptarlo; nunca se une solo, porque hay torneos distintos
+  con nombres casi iguales (Kiseon / Kiseong, Lanke Cup nacional / mundial).
+
 ## 4. Correcciones a mano
 
 ### Cómo es hoy
@@ -145,7 +157,7 @@ escribir su fichero, sin cambiar código. Conviene que sea otra eliminatoria (LG
 
 `competicion_informe.bat [torneo]` → `kifumaster/competicion_informe.py` (solo lee; ni red ni cambios) deja
 `kifumaster/data/competiciones/<torneo>.txt`: cómo está hoy, cómo llama cada fuente a sus rondas, cómo quedaría y las
-dudas. Las reglas están en `kifumaster/competiciones.py`, que usará también CO1. Tests: `tests/test_competiciones.py` (37).
+dudas. Las reglas están en `kifumaster/competiciones.py`, que usará también CO1. Tests: `tests/test_competiciones.py`.
 
 Para CO1: `kifu_sync.py codigo` solo sube `*.py`, `*.txt` y `*.sh` de la raíz de `kifumaster/`; hay que añadir
 `competiciones/*.json` para que el servidor los tenga.
