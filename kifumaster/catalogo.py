@@ -219,6 +219,8 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
 
     def player_id(name):
         r = ids(name)
+        if pid_by_name.get(name) in r:                       # «Lin Xinchen» (errata) no puede llevarse las partidas del Chen Linxin de verdad
+            return pid_by_name[name]
         if r:
             return min(r)
         if name not in pid_by_name:

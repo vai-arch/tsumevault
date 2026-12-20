@@ -302,6 +302,21 @@ def en_kifubara(torneo):
         open(kb_tsv, "w", encoding="utf-8").write(antes_tsv)
 check("la de kifubara es la misma si es del mismo torneo; si la pone en otro de los nuestros, no", (en_kifubara("Honinbo"), en_kifubara("Women's League")) == ([True], [False]))
 
+# dos jugadores a los que lleva el mismo nombre: si uno se llama justo así, es ese
+def de_quien(nombre):
+    al = os.path.join(TMP, "no.txt"); open(al, "w").write("Kono Rin = Otake Yu\n")
+    open(kb_tsv, "w", encoding="utf-8").write(antes_tsv + "\t".join(("aaaaaaaa-bbbb-cccc-dddd-0000000000f2", nombre, "Nyu Eiko", "2026-06-20", "Women's League", "Final", "B+R", "")) + "\n")
+    try:
+        c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)
+        c.executemany("INSERT INTO ar_players (id, name) VALUES (?,?)", [(1, "Kono Rin"), (2, "Otake Yu"), (3, "Nyu Eiko")])
+        c.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('wl', 'WL', 'promocionado')")
+        c.execute("INSERT INTO ar_editions (id, tournament_slug, slug, label, ord) VALUES (1, 'wl', '2026', '2026', 0)")
+        catalogo.ampliar(c, DATA, LISTS, lambda *a: None)
+        return c.execute("SELECT black_id FROM ar_games WHERE kifubara LIKE '%f2'").fetchall()
+    finally:
+        os.remove(al); open(kb_tsv, "w", encoding="utf-8").write(antes_tsv)
+check("un alias no se lleva las partidas de quien se llama justo así", (de_quien("Otake Yu"), de_quien("Kono Rin")) == ([(2,)], [(1,)]), (de_quien("Otake Yu"), de_quien("Kono Rin")))
+
 # jugadores_iguales.txt
 def juntos(sgf1, sgf2, fecha2="2025-06-01", res2="B+R"):
     c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)

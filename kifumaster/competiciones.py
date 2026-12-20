@@ -431,6 +431,8 @@ def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir, orden=(
         nuestra = [x for p in ids.parejas(r["negras"], r["blancas"]) if len(p) == 2 for x in con.execute(f"""SELECT g.id, t.kind, substr(g.date, 1, 10), g.black_id, g.white_id
             FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug
             WHERE substr(g.date, 1, 10) IN ({','.join('?' * 5)}) AND ((black_id = ? AND white_id = ?) OR (black_id = ? AND white_id = ?))""", (*cerca, *p, *reversed(list(p)))).fetchall()]
+        if any(x[0] in casadas and x[2] == r["fecha"][:10] and x[3] in ids(r["negras"]) and x[4] in ids(r["blancas"]) for x in nuestra):
+            continue                                          # kifubara da dos veces la misma final, con las fechas corridas un día: la del mismo día ya está
         nuestra = [x for x in nuestra if x[0] not in traidas and x[0] not in casadas]     # las otras partidas de la misma final
         nuestra.sort(key=lambda x: abs((_dia(x[2]) - d).days))
         if nuestra:

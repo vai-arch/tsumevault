@@ -328,6 +328,10 @@ check("completar: la que no se sabía de qué torneo era se trae, visible; la de
       and hb.execute("SELECT visible, kifubara FROM ar_games WHERE id = 'h1'").fetchone() == (1, "k-h1") and tra["h1"][:3] == (9, None, 0), (hay, tra))
 check("completar: ni preliminares, ni 1 de enero (sin fecha), ni jugadores desconocidos, ni cuadros de doble eliminación, ni cerca de una fecha suelta", set(hay) == {"kt3", "h1", "o1"}, hay)
 check("completar: en una edición abierta, nada", comp._completar(hb, HC, jugadas(), [fila("k-n", "2025-05-20", 3, 1, "Final, Game 2")], {}, Ids(), {1, 2}, TMP) == (set(), {}))
+pon("t1", "2025-05-12", 3, 1, "B+R", 1, nivel="titulo")
+rep_ = lambda f, n, b: comp._completar(hb, HC, jugadas(), [fila("k-t1", "2025-05-11", n, b, "Title Match 1"), fila("k-rep", f, n, b, "Final, Game 1")], {"k-t1": "t1"}, Ids(), {}, TMP)[0]
+check("completar: la misma final dos veces en kifubara, corrida un día: la del día que ya tenemos no entra; otro día, sí", (rep_("2025-05-12", 3, 1), rep_("2025-05-13", 3, 1)) == (set(), {"krep"}))
+hb.execute("DELETE FROM ar_games WHERE id IN ('t1', 'krep')")
 pon("sr", "2025-02-07", 2, 5, None, 1)
 gm_ = jugadas()
 comp._resultados(hb, [fila("r1", "2025-02-07", 5, 2, "", "B+3.5")], {"r1": "sr"}, gm_, Ids())
