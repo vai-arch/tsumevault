@@ -632,7 +632,7 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
     have = set(aa.sgf_ids())
     known = {r[0] for r in con.execute("SELECT id FROM ar_games")}
     add("F1", "SGF", "SGF en el servidor sin partida en el catálogo", [{"id": x} for x in sorted(have - known)], "WARNING",
-        "sobran o el catálogo subido es viejo", t0)
+        "la pasada siguiente de kifu_build los aparta en kifudata/sgf_sobrantes (y los devuelve si su partida reaparece); si siguen, el catálogo subido es viejo", t0)
     t0 = time.perf_counter()
     add("F2", "SGF", "partidas del último año con las mismas 60 primeras jugadas",
         same_moves(con, aa.sgf_map(), (today - datetime.timedelta(days=400)).isoformat()), "WARNING",

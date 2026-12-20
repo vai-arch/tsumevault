@@ -240,10 +240,11 @@ try:
     check("otros ocultos: sin carpetas otros-… en lists/ y sus partidas con visible=0 y sin sgf_path", lanke == "otros-lanke-cup"
           and not any(d.startswith("otros-") for d in os.listdir(os.path.join(DATA, "lists")))
           and q("SELECT visible, sgf_path FROM ar_games WHERE id=?", E(1)) == [(0, None)] and q("SELECT visible FROM ar_games WHERE id=?", M[0]) == [(1,)])
-    check("carpetas que se quedan vacías se borran; las que tienen un SGF, no", not os.path.exists(os.path.join(DATA, "lists", "otros-viejo"))
-          and os.path.isdir(os.path.join(DATA, "lists", "viejo", "1")))
-    check("carpeta vieja: se quita su games.txt pero el SGF desconocido no se toca (y se avisa)",
-          not os.path.exists(os.path.join(DATA, "lists", "viejo", "1", "games.txt")) and os.path.exists(os.path.join(DATA, "lists", "viejo", "1", "f" * 32 + ".sgf")) and "no está en el catálogo" in out, out[-600:])
+    SOB = os.path.join(DATA, "sgf_sobrantes", "viejo", "1", "f" * 32 + ".sgf")
+    check("carpetas que se quedan vacías se borran (también la del SGF que se aparta)", not os.path.exists(os.path.join(DATA, "lists", "otros-viejo"))
+          and not os.path.exists(os.path.join(DATA, "lists", "viejo")))
+    check("SGF de una partida que no está en el catálogo: apartado en sgf_sobrantes/, con su ruta (no se borra)",
+          os.path.exists(SOB) and open(SOB).read() == "(;GM[1])" and "apartados" in out, out[-600:])
     check("ya no hay carpeta _sin_clasificar", not os.path.exists(os.path.join(DATA, "lists", "_sin_clasificar")))
     fs = dict(q("SELECT id, first_seen FROM ar_games"))
     db.close()
@@ -253,6 +254,7 @@ try:
     rc, out = build()
     db = sqlite3.connect(os.path.join(DATA, "archive.db"))
     check("reconstruir conserva first_seen y no cuenta nuevas", rc == 0 and dict(db.execute("SELECT id, first_seen FROM ar_games")) == fs and "nuevas: 0" in out, out[-300:])
+    check("al reconstruir, el apartado sigue apartado (y no se pierde)", os.path.exists(SOB) and not os.path.exists(os.path.join(DATA, "lists", "viejo", "1", "f" * 32 + ".sgf")))
     check("reconstruir no borra los SGF de las carpetas", os.path.exists(os.path.join(L52, M[0] + ".sgf")) and os.path.exists(os.path.join(L52, M[1] + ".sgf")) and "sgf_movidos: 0" in out)
     since = lambda gid: db.execute("SELECT sgf_since FROM ar_games WHERE id=?", (gid,)).fetchone()[0]
     check("sgf_since: las que ya tenían SGF desde el primer catálogo, sin fecha (no se sabe)", since(M[0]) is None and since(M[1]) is None and since(M[2]) is None)
@@ -265,8 +267,13 @@ try:
     open(os.path.join(DATA, "playgo", "descargas.tsv"), "w", encoding="utf-8").write(
         f"cuando\tid\tgame_key\testado\n2026-12-10T08:00:00\t{M[3]}\tk\tok\n2026-12-11T08:00:00\t{M[5]}\tk\thttp 404\n")
     open(os.path.join(DATA, "gogod_origen.txt"), "a", encoding="utf-8").write(f"{M[4]}\t1970-00-00h\t2026-12-16_163738\n")
+    os.makedirs(os.path.join(DATA, "sgf_sobrantes", "meijin", "51"), exist_ok=True)              # una apartada cuya partida reaparece
+    open(os.path.join(DATA, "sgf_sobrantes", "meijin", "51", TM + ".sgf"), "w").write("(;GM[1]C[vuelve])")
     rc, out = build()
     db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    check("un SGF apartado cuya partida está en el catálogo vuelve, a la carpeta de su edición", open(os.path.join(L52, TM + ".sgf")).read() == "(;GM[1]C[vuelve])"
+          and db.execute("SELECT has_sgf FROM ar_games WHERE id=?", (TM,)).fetchone() == (1,) and not os.path.exists(os.path.join(DATA, "sgf_sobrantes", "meijin", "51", TM + ".sgf"))
+          and os.path.exists(SOB))
     check("sgf_since: la que acaba de llegar, con la fecha de este catálogo", rc == 0 and (since(M[2]) or "")[:4] >= "2026" and since(M[2]) == db.execute("SELECT value FROM ar_meta WHERE key='built_at'").fetchone()[0])
     check("sgf_since: la del registro de PlayGo, con su fecha; la de GoGoD, con la de origen", since(M[3]) == "2026-12-10T08:00:00" and since(M[4]) == "2026-12-16T16:37:38", (since(M[3]), since(M[4])))
     check("sgf_since: la que no tiene SGF, nada (aunque el registro la nombre sin ok)", since(M[5]) is None)

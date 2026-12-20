@@ -293,3 +293,4 @@ competición configurada lo decide su fase).
 - Correcciones: semifinal del Women's Kisei 30 (Mukai Chiaki, no Okuda Aya dos veces); fuera una partida de GtE sin rival (Judan 64).
 - Sin arreglar, para el Fix o a mano: K11 de la NHK 22 y del Women's Honinbo 17 (resultado o SGF), P2 de kifumaster (casi todas
   partidas anuladas y vueltas a jugar: comparar los SGF), y las rondas viejas a las que les faltan partidas en todas las fuentes.
+- F1 (SGF sin partida, 101): copias de GtE de partidas que ahora son una sola. kifu_build las aparta en `sgf_sobrantes/` y las devuelve si la partida reaparece.

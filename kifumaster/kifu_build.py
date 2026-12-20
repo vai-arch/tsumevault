@@ -15,7 +15,7 @@ propios SGF, guardados a mano como <id>.sgf en esa misma carpeta. Si un SGF apar
 partida cambió de edición, o está en el antiguo archive/sgf/<xx>/), kifu_build lo mueve a la suya y avisa. Las partidas de eventos que kifumaster no organiza en torneos (~37 %) se agrupan en "otros eventos"
 (kind='otros', slug otros-…) por la regla de otros_family: el número o año del principio es la edición.
 """
-import collections, csv, datetime, hashlib, io, json, os, re, sqlite3, sys
+import collections, csv, datetime, hashlib, io, json, os, re, shutil, sqlite3, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("KIFU_DATA", os.path.join(HERE, "data"))
@@ -23,6 +23,9 @@ RAW = os.path.join(DATA, "raw")
 REPO = os.environ.get("KIFU_REPO", os.path.dirname(HERE))      # raíz del repo: allí estaba el antiguo archive/sgf/
 DB = os.path.join(DATA, "archive.db")
 LISTS = os.path.join(DATA, "lists")
+# SGF de partidas que ya no están en el catálogo (sobre todo copias de GtE de una partida que ahora es una sola): se apartan
+# aquí, con la misma estructura, y vuelven solos a lists/ en la pasada siguiente, por si la partida reaparece. No se borra nada
+SOBRANTES = os.path.join(DATA, "sgf_sobrantes")
 SCHEMA_VERSION = 10
 
 SCHEMA = """
@@ -568,6 +571,13 @@ def main():
         "SELECT e.id, e.tournament_slug, e.slug FROM ar_editions e JOIN ar_tournaments t ON t.slug = e.tournament_slug WHERE t.kind <> 'otros'")}
     hidden_ed = {r[0] for r in con.execute(
         "SELECT e.id FROM ar_editions e JOIN ar_tournaments t ON t.slug = e.tournament_slug WHERE t.kind = 'otros'")}
+    for d, _, files in os.walk(SOBRANTES):                 # lo apartado vuelve a su sitio; al final se aparta otra vez lo que siga sobrando
+        for n in files:
+            src = os.path.join(d, n)
+            dst = os.path.join(LISTS, os.path.relpath(src, SOBRANTES))
+            if not os.path.exists(dst):
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.move(src, dst)
     found = find_sgf()
     n_sgf, moved = 0, []
     dups = read_duplicates(warn)
@@ -635,9 +645,22 @@ def main():
             con.execute("UPDATE ar_games SET sgf_since = ? WHERE id = ?", (v, gid))
     extra_ids = {r[0] for r in con.execute("SELECT id FROM ar_games WHERE fuente IN ('gte', 'kifubara')")} if cat else set()
     n_sgf += cat.get("nuevas_con_sgf", 0)
+    apartados = 0
     for gid in found:
         if gid not in games and gid not in extra_ids:
-            warn(f"SGF de una partida que no está en el catálogo: {found[gid][0]} (no lo toco)")
+            for p in found[gid]:
+                rel = os.path.relpath(p, LISTS)
+                if rel.startswith(".."):                   # fuera de lists/ (el antiguo archive/sgf): no se toca
+                    warn(f"SGF de una partida que no está en el catálogo: {p} (no lo toco)")
+                    continue
+                dst = os.path.join(SOBRANTES, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.move(p, dst)
+                apartados += 1
+    if apartados:
+        open(os.path.join(LISTS, ".stamp"), "a").close()      # en el servidor lists es sgf/: que lo vea al momento
+        os.utime(os.path.join(LISTS, ".stamp"))
+        print(f"  {apartados} SGF de partidas que ya no están en el catálogo, apartados en {SOBRANTES} (vuelven solos si reaparecen)")
 
     # país de cada torneo visible: excepción de paises.txt o, si no, el idioma de su nombre original
     overrides = read_countries(warn)
