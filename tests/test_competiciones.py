@@ -333,7 +333,7 @@ rep_ = lambda f, n, b: comp._completar(hb, HC, jugadas(), [fila("k-t1", "2025-05
 check("completar: la misma final dos veces en kifubara, corrida un día: la del día que ya tenemos no entra; otro día, sí", (rep_("2025-05-12", 3, 1), rep_("2025-05-13", 3, 1)) == (set(), {"krep"}))
 hb.execute("DELETE FROM ar_games WHERE id IN ('t1', 'krep')")
 pon("t2", "2025-05-12", 3, 1, "B+R", 9, 0)
-n2_, t2_ = comp._completar(hb, HC, jugadas(), [fila("k-t1", "2025-05-11", 3, 1, "Title Match 1"), fila("k-rep", "2025-05-12", 3, 1, "Final, Game 1")], {}, Ids(), {}, TMP)
+n2_, t2_ = comp._completar(hb, HC, jugadas(), [fila("k-t1", "2025-05-11", 3, 1, "Title Match 1"), fila("k-rep", "2025-05-12", 3, 1, "Final, Game 1")], {"k-t3": "kt3"}, Ids(), {}, TMP)
 check("completar: …tampoco si la nuestra se acaba de traer de «otros»", (n2_, set(t2_)) == (set(), {"t2"}), (n2_, t2_))
 hb.execute("DELETE FROM ar_games WHERE id IN ('t2', 'krep')")
 pon("sr", "2025-02-07", 2, 5, None, 1)
