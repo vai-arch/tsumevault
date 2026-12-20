@@ -460,6 +460,23 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
             if e is None:
                 warn(f"GtE {torneo} {ed}: no sé a qué edición del archivo corresponde; se salta")
                 continue
+            # liga por equipos: GtE pone a toda la jornada la fecha en que empieza (o la prevista, si se aplazó) y kifumaster la de
+            # cada partida. La misma pareja, con los mismos colores y ganador, a menos de cinco semanas, es la misma (la vuelta es más tarde)
+            if any(g["tipo"] == "equipos" for g, *_ in resolved):
+                libres = collections.defaultdict(list)
+                for x, f, b, w, r in con.execute("SELECT id, substr(date, 1, 10), black_id, white_id, result FROM ar_games WHERE edition_id = ? AND visible = 1 AND length(date) >= 10", (e["id"],)):
+                    if x not in claimed_ar and re.match(r"[BW]\+", r or ""):
+                        libres[(b, w, r[0])].append((x, f))
+                for i, (g, d, ar, kbr) in enumerate(resolved):
+                    if ar or kbr or g["tipo"] != "equipos" or not d or not re.match(r"[BW]\+", g["resultado"] or ""):
+                        continue
+                    c = g["resultado"][0]
+                    otra = {y for a in ids(g["ganador"]) for b in ids(g["perdedor"]) for y in libres.get((a, b, c) if c == "B" else (b, a, c), ())
+                            if y[0] not in claimed_ar and abs((day(y[1]) - day(d)).days) <= 35}
+                    if len(otra) == 1:
+                        x, f = otra.pop()
+                        claimed_ar.add(x)
+                        resolved[i] = (g, f, x, None)
             ed_map[(torneo, str(ed))] = e["id"]
             if str(ed) == str(st.get("en_curso", "")):
                 gte_cur[slug] = (e, max((x[1] for x in resolved if x[1]), default=(ficha.get("modificada") or ficha.get("leida") or "")[:10]))
