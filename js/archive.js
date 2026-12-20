@@ -15,8 +15,9 @@ const AR_COUNTRIES = [['japan', 'Japan'], ['korea', 'Korea'], ['china', 'China']
 function arEmptyState() {
   // tab: pestaña de la izquierda ('archive' | 'follow'); fol: solo torneos seguidos en el árbol;
   // res: se ven los resultados (false = sin spoilers en ninguna vista);
+  // br: las eliminatorias, como cuadro (false = lista de partidas);
   // fv: vista de seguimiento abierta en el centro ({k:'edition', id} | {k:'champions', t} | {k:'audit'}) o null
-  return { t: null, e: null, s: null, ph: null, p1: null, color: 'any', p2: null, y1: '', y2: '', sgf: false, tab: 'archive', fol: false, res: true, fv: null };
+  return { t: null, e: null, s: null, ph: null, p1: null, color: 'any', p2: null, y1: '', y2: '', sgf: false, tab: 'archive', fol: false, res: true, br: true, fv: null };
 }
 
 // el estado guardado puede venir de otra versión o estar roto: solo se acepta lo que tiene la forma esperada
@@ -35,6 +36,7 @@ function arSanitizeState(o) {
   if (o.tab === 'follow') s.tab = 'follow';
   s.fol = o.fol === true;
   s.res = o.res !== false;
+  s.br = o.br !== false;
   s.fv = arSanitizeView(o.fv);
   return s;
 }
@@ -551,7 +553,8 @@ async function arOpenGame(g, row) {
     document.querySelectorAll('.g-row.sel').forEach(r => r.classList.remove('sel'));
     if (row) row.classList.add('sel');
     document.getElementById('t-info').style.display = 'none';
-    document.getElementById('f-view').style.display = 'none';
+    const view = document.getElementById('f-view');
+    view.style.display = 'none'; view.classList.remove('wide');          // el cuadro ancho tapa el panel Game
     arInfoVisible = false; arViewVisible = false;
     const event = [g.tournament_name ? `${g.tournament_name} ${g.edition || ''}`.trim() : arViewTitle, g.ronda].filter(Boolean).join(' · ');
     const hidden = document.getElementById('board-wrap').style.display === 'none';
@@ -737,7 +740,7 @@ async function arOpenView(fv, jump) {
   for (const id of ['welcome', 'board-wrap', 'gm-controls', 'comment-box', 't-info']) document.getElementById(id).style.display = 'none';
   arInfoVisible = false; arViewVisible = true;
   box.style.display = 'block';
-  box.innerHTML = '';
+  box.innerHTML = ''; box.classList.remove('wide'); arBracketDraw = null;
   box.appendChild(arEl('div', 'msg', 'Loading…'));
   if (jump) switchToBoard();
   if (arFollow) arRenderFollow();
@@ -780,7 +783,8 @@ function arViewTop(box) {
 }
 
 function arHideView() {
-  document.getElementById('f-view').style.display = 'none';
+  const box = document.getElementById('f-view');
+  box.style.display = 'none'; box.classList.remove('wide');
   const was = arViewVisible;
   arViewVisible = false;
   if (gmActive) {
@@ -867,7 +871,15 @@ function arRenderEdition(box, d) {
     }
   }
   if (!d.blocks.length) box.appendChild(arEl('div', 'msg', 'No games'));
-  for (const b of d.blocks) {
+  const rounds = d.bracket && arBracket(d.bracket, d.blocks);
+  if (rounds) {
+    arRenderBracketOrList(box, d, rounds);
+    arRenderBlocks(box, d.blocks.filter(b => !d.bracket.some(p => p.name === b.section)));
+  } else arRenderBlocks(box, d.blocks);
+}
+
+function arRenderBlocks(box, blocks) {
+  for (const b of blocks) {
     const title = [b.section || '', b.phase || '', b.group || ''].filter(Boolean).join(' · ');
     const games = b.rounds.flatMap(([, gs]) => gs);
     if (b.fold) {
@@ -888,6 +900,200 @@ function arRenderEdition(box, d) {
     else arRenderRounds(sec, b.rounds);
     box.appendChild(sec);
   }
+}
+
+// ── cuadro de una eliminatoria ──
+// Rondas de la primera a la final: [{name, wins, slots: [cruce | null]}]. Cada cruce: {games, a, b, na, nb, winner}. Los huecos
+// van de la última ronda jugada hacia atrás: las partidas 2j y 2j+1 de una ronda son las de los dos jugadores del cruce j de la
+// siguiente. Así las líneas cuadran aunque los cruces se sorteen de nuevo entre rondas. null si no cabe en un cuadro.
+function arBracket(phases, blocks) {
+  const rounds = phases.map(p => {
+    const ties = new Map();
+    for (const b of blocks) if (b.section === p.name) for (const [, gs] of b.rounds) for (const g of gs) {
+      const k = [g.black_id, g.white_id].sort().join('-');
+      if (!ties.has(k)) ties.set(k, { games: [], a: { id: g.black_id, name: g.black }, b: { id: g.white_id, name: g.white } });
+      ties.get(k).games.push(g);
+    }
+    for (const t of ties.values()) {
+      t.games.sort((x, y) => (x.date || '') < (y.date || '') ? -1 : (x.date || '') > (y.date || '') ? 1 : 0);
+      t.na = t.games.filter(g => g.winner_id === t.a.id).length;
+      t.nb = t.games.filter(g => g.winner_id === t.b.id).length;
+      t.winner = t.na >= p.wins && t.na > t.nb ? t.a.id : t.nb >= p.wins && t.nb > t.na ? t.b.id : null;
+    }
+    return { name: p.name, wins: p.wins, size: p.slots, ties: [...ties.values()] };
+  });
+  if (rounds.some(r => r.ties.length > r.size)) return null;
+  let next = null;
+  for (const r of [...rounds].reverse()) {
+    const free = new Set(r.ties);
+    r.slots = new Array(r.size).fill(null);
+    if (next) next.slots.forEach((t, j) => {
+      if (t) [t.a, t.b].forEach((p, i) => {
+        const from = r.ties.find(x => free.has(x) && x.winner === p.id);
+        if (from) { r.slots[2 * j + i] = from; free.delete(from); }
+      });
+    });
+    for (const t of free) r.slots[r.slots.indexOf(null)] = t;
+    delete r.ties; delete r.size;
+    next = r;
+  }
+  return rounds;
+}
+
+// de qué partida de la ronda anterior viene un jugador, y contra quién juega después el que pasa
+function arBracketFrom(rounds, k, j, player) {
+  return k ? [rounds[k - 1].slots[2 * j], rounds[k - 1].slots[2 * j + 1]].find(t => t && t.winner === player.id) || null : null;
+}
+function arBracketNext(rounds, k, j) {
+  const t = rounds[k].slots[j], up = rounds[k + 1] && rounds[k + 1].slots[j >> 1];
+  if (!t || t.winner === null || !up) return null;
+  return up.a.id === t.winner ? up.b : up.b.id === t.winner ? up.a : null;
+}
+
+// nombre de un jugador en el cuadro. Sin resultados no se dice quién ha pasado: en la segunda ronda, los dos de la partida de
+// la que sale («Shi Yue / Shin Minjun»); más adelante, nada
+function arBracketName(rounds, k, j, player, res) {
+  if (res || !k) return player.name || '?';
+  const from = k === 1 && arBracketFrom(rounds, k, j, player);
+  return from ? `${from.a.name} / ${from.b.name}` : 'Hidden';
+}
+
+// fechas de una ronda: las de sus partidas o, si no se ha jugado, las anunciadas («… 2nd round», «… semifinals»)
+function arBracketWhen(rounds, k, events) {
+  const days = rounds[k].slots.flatMap(t => t ? t.games.map(g => (g.date || '').slice(0, 10)) : []).filter(Boolean).sort();
+  const of = (name) => { const m = /(\d+)(?:st|nd|rd|th) round/i.exec(name); return m && !/final/i.test(name) ? m[1] - 1 : /quarter/i.test(name) ? rounds.length - 3 : /semi/i.test(name) ? rounds.length - 2 : /final/i.test(name) ? rounds.length - 1 : -1; };
+  if (!days.length) for (const v of events || []) if (of(v.name) === k) days.push(v.date, v.until || v.date);
+  if (!days.length) return '';
+  const [a, b] = [days[0], days[days.length - 1]].map(arShortDate);
+  return a === b ? a : `${a} – ${b}`;
+}
+
+const AR_CC = { Korea: 'KR', China: 'CN', Japan: 'JP', Taiwan: 'TW', Vietnam: 'VN' };
+const AR_WIDE = 1060;                                   // ancho sin el panel izquierdo desde el que cabe el cuadro entero (tapa el derecho)
+let arBracketTab = { id: null, k: 0 }, arBracketDraw = null;
+
+// el cuadro o, si se prefiere, la lista de partidas de siempre (se recuerda)
+function arRenderBracketOrList(box, d, rounds) {
+  const sec = arEl('div', 'fv-block'), head = arEl('div', 'bk-h'), body = arEl('div', '');
+  const buttons = [['Bracket', true], ['List', false]].map(([label, v]) => {
+    const b = arEl('button', 'bk-sw', label);
+    b.onclick = () => { arState.br = v; arSaveState(); arBracketDraw(); };
+    head.appendChild(b);
+    return [b, v];
+  });
+  sec.appendChild(head); sec.appendChild(body); box.appendChild(sec);
+  if (arBracketTab.id !== d.edition.id) {                // la última ronda con partidas
+    let k = rounds.length - 1;
+    while (k > 0 && !rounds[k].slots.some(Boolean)) k--;
+    arBracketTab = { id: d.edition.id, k };
+  }
+  const cc = new Map((d.players || []).flatMap(([c, ps]) => ps.map(p => [p.id, AR_CC[c] || ''])));
+  arBracketDraw = () => {
+    for (const [b, v] of buttons) { b.classList.toggle('on', arState.br === v); b.setAttribute('aria-pressed', arState.br === v); }
+    const wide = document.getElementById('app').clientWidth - document.getElementById('left').offsetWidth >= AR_WIDE;
+    box.classList.toggle('wide', arState.br && wide);
+    body.innerHTML = '';
+    if (!arState.br) arRenderBlocks(body, d.blocks.filter(b => rounds.some(r => r.name === b.section)));
+    else if (wide) arRenderBracketWide(body, d, rounds, cc);
+    else arRenderBracketTabs(body, d, rounds, cc);
+  };
+  arBracketDraw();
+}
+
+// un cruce: cabecera opcional, los dos jugadores y, si hay varias partidas, un botón por partida. Tocarlo abre la partida
+function arBracketTie(rounds, k, j, cc, opts) {
+  const t = rounds[k].slots[j], res = arState.res;
+  const c = arEl('div', 'bk-t');
+  const one = t.games.length === 1 && rounds[k].wins === 1 ? t.games[0] : null;
+  const main = arEl(one && one.has_sgf ? 'button' : 'div', 'bk-g' + (t.games.some(g => g.has_sgf) ? '' : ' no'));
+  if (one) {
+    main.title = one.has_sgf ? 'Open the game' : 'Not downloaded yet';
+    if (one.has_sgf) main.onclick = () => arOpenGame(one, null);
+  }
+  if (opts.date) {
+    const h = arEl('div', 'bk-d');
+    h.appendChild(arEl('span', '', arShortDate(t.games[0].date || '')));
+    h.appendChild(arEl('span', '', one && res ? one.result || '' : ''));
+    main.appendChild(h);
+  }
+  [[t.a, t.na], [t.b, t.nb]].forEach(([p, n], i) => {
+    const row = arEl('div', 'bk-p');
+    if (one && !(k && !res)) { const s = arEl('span', 'bk-s ' + (i ? 'w' : 'b')); s.title = i ? 'White' : 'Black'; row.appendChild(s); }
+    row.appendChild(arEl('span', res && t.winner !== null ? (t.winner === p.id ? 'win-n' : 'lose-n') : '', arBracketName(rounds, k, j, p, res)));
+    row.lastChild.title = row.lastChild.textContent;
+    if (res || !k) row.appendChild(arEl('span', 'bk-c', cc.get(p.id) || ''));
+    const from = opts.date && res && arBracketFrom(rounds, k, j, p);
+    const extra = !one && res ? String(n) : from ? 'beat ' + (from.a.id === p.id ? from.b : from.a).name : !opts.date && one && res && !i ? one.result || '' : '';
+    if (extra) row.appendChild(arEl('span', 'bk-x', extra));
+    main.appendChild(row);
+  });
+  c.appendChild(main);
+  if (!one) {
+    const gs = arEl('div', 'bk-gs');
+    t.games.forEach((g, i) => {
+      const b = arEl('button', '', `${i + 1}${res && g.result ? ' · ' + g.result : ''}`);
+      b.title = g.has_sgf ? `Game ${i + 1} · ${arShortDate(g.date || '')}` : 'Not downloaded yet';
+      b.disabled = !g.has_sgf;
+      b.onclick = () => arOpenGame(g, null);
+      gs.appendChild(b);
+    });
+    c.appendChild(gs);
+  }
+  return c;
+}
+
+// pantallas estrechas: una ronda cada vez
+function arRenderBracketTabs(body, d, rounds, cc) {
+  const k = arBracketTab.k, go = (n) => { arBracketTab.k = n; arBracketDraw(); };
+  const tabs = arEl('div', 'bk-tabs');
+  rounds.forEach((r, i) => {
+    const b = arEl('button', i === k ? 'on' : '', i === rounds.length - 1 ? 'Final' : String(2 * r.slots.length));
+    b.title = r.name; b.setAttribute('aria-pressed', i === k);
+    b.onclick = () => go(i);
+    tabs.appendChild(b);
+  });
+  body.appendChild(tabs);
+  const h = arEl('div', 'bk-r'), n = rounds[k].slots.filter(Boolean).length;
+  h.appendChild(arEl('span', '', rounds[k].name + (rounds[k].slots.length > 1 ? ` ${n}/${rounds[k].slots.length}` : '')));
+  h.appendChild(arEl('span', '', arBracketWhen(rounds, k, d.events)));
+  body.appendChild(h);
+  rounds[k].slots.forEach((t, j) => {
+    if (!t) return;
+    const c = arBracketTie(rounds, k, j, cc, { date: true });
+    const next = arState.res && arBracketNext(rounds, k, j);
+    if (next) {
+      const b = arEl('button', 'bk-n', `${(t.winner === t.a.id ? t.a : t.b).name} → ${next.name}`);
+      b.title = 'Next opponent: see the next round';
+      b.onclick = () => go(k + 1);
+      c.appendChild(b);
+    }
+    body.appendChild(c);
+  });
+  if (n < rounds[k].slots.length) body.appendChild(arEl('div', 'bk-e', n ? `${rounds[k].slots.length - n} to be played` : 'To be played'));
+}
+
+// el cuadro entero, con líneas de cada partida a la siguiente
+function arRenderBracketWide(body, d, rounds, cc) {
+  const scroll = arEl('div', 'fv-scroll'), grid = arEl('div', 'bk-w');
+  rounds.forEach((r, k) => {
+    const col = arEl('div', 'bk-col'), h = arEl('div', 'bk-ch'), cells = arEl('div', 'bk-cells');
+    cells.style.height = rounds[0].slots.length * 56 + 'px';
+    h.appendChild(arEl('div', '', r.name));
+    h.appendChild(arEl('div', '', arBracketWhen(rounds, k, d.events)));
+    r.slots.forEach((t, j) => {
+      const cell = arEl('div', 'bk-cell');
+      if (t) {
+        const from = [t.a, t.b].map(p => arBracketFrom(rounds, k, j, p));
+        if (from[0]) cell.appendChild(arEl('i', 'up'));
+        if (from[1]) cell.appendChild(arEl('i', 'down'));
+        if (from[0] || from[1]) cell.appendChild(arEl('i', 'in'));
+        cell.appendChild(arBracketTie(rounds, k, j, cc, {}));
+      } else cell.appendChild(arEl('div', 'bk-tbd', 'To be played'));
+      cells.appendChild(cell);
+    });
+    col.appendChild(h); col.appendChild(cells); grid.appendChild(col);
+  });
+  scroll.appendChild(grid); body.appendChild(scroll);
 }
 
 // datos de la ficha (patrocinador, reloj, premios…): una línea cada uno
@@ -1166,7 +1372,10 @@ function arInit() {
   let rt = null;
   window.addEventListener('resize', () => {
     clearTimeout(rt);
-    rt = setTimeout(() => { if (gmActive && wgoBoard && !arInfoVisible && !arViewVisible) { initBoard(boardSize); gmRenderCurrentNode(); } }, 200);
+    rt = setTimeout(() => {
+      if (arViewVisible) { if (arBracketDraw) arBracketDraw(); }
+      else if (gmActive && wgoBoard && !arInfoVisible) { initBoard(boardSize); gmRenderCurrentNode(); }
+    }, 200);
   });
   arApplyTab();
   arLoadTree().then(() => {

@@ -195,6 +195,15 @@ Cuando empieza una edición nueva, Audit recuerda repasar la ficha si tiene más
 Con los datos reales: 1.ª edición completa (32, 16, 8, 4 y final); 2.ª, 16 de 16 en la ronda de 32; ninguna partida sin fase;
 ninguna partida de otro torneo cambia.
 
+### Cuadro (20-dic, rama `archivo-cuadro`)
+
+La vista de la edición enseña las eliminatorias como cuadro, con un botón Bracket / List que se recuerda (`br` en el estado). El
+servidor da las rondas en `bracket` ([{name, slots, wins}], de `ar_phases`), solo si cada una tiene la mitad de cruces que la
+anterior; un torneo con otro formato se queda en la lista sin tocar nada. `arBracket` (js/archive.js) coloca los cruces de la final
+hacia atrás, porque GtE puede volver a sortear entre rondas; si en una ronda hay más cruces de los que caben, sale la lista. Con
+menos de 1060 px libres, una ronda cada vez con pestañas; con más, el cuadro entero (tapa el panel Game, que ahí está vacío). Sin
+resultados, la segunda ronda dice «A / B» y las siguientes «Hidden». Los próximos cruces no están en las fuentes: salen al jugarse.
+
 Pendiente: CO3 (corregir desde la app), SGF de GtE primero (CO4), los alias de los 30 jugadores parecidos (K10). En CO3, las
 correcciones de fase tienen que aplicarse después de `competiciones.aplicar` (hoy el «nivel» de `correcciones.txt` va antes y en una
 competición configurada lo decide su fase).

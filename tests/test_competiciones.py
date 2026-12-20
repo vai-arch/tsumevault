@@ -221,6 +221,7 @@ check("edición: bloques con lo esperado, preliminares plegadas, la ronda no rep
       == [("Final", "2–3", False, ["Game 1", "Game 2"]), ("Semifinals", "2", False, [""]), ("Preliminary · Korea", None, True, [""]), ("Unsorted", None, True, [""])], ed["blocks"])
 check("edición: ficha (lo de la edición pisa lo general), jugadores y campeón", ed["info"] == [["Time", "1 h"], ["Prizes", "20"]] and ed["players"][0][0] == "Korea" and ed["champion"]["name"] == "Ana"
       and ed["champion"]["score"] == "2–0", (ed["info"], ed["players"], ed["champion"]))
+check("edición: rondas del cuadro, de la primera a la final", ed["bracket"] == [{"name": "Semifinals", "slots": 2, "wins": 1}, {"name": "Final", "slots": 1, "wins": 2}], ed["bracket"])
 check("torneo sin configurar: nada nuevo", "info" not in af.handle_edition({"id": ["2"]}) and "fold" not in af.handle_edition({"id": ["2"]})["blocks"][0])
 tr = {t_["slug"]: t_ for t_ in aa.handle_tree({})["tournaments"]}
 check("árbol: nombre nuestro y los otros, para buscar", tr["copa"]["name"] == "Copa" and "La Copa" in tr["copa"]["names"] and tr["otro"]["names"] == [])

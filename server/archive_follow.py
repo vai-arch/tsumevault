@@ -338,7 +338,7 @@ def _layout(games):
 
 
 def _competition(con, slug, eid, blocks):
-    """Lo de los torneos configurados (kifumaster/competiciones.py): ficha, participantes por país y, en cada bloque, cuántas
+    """Lo de los torneos configurados (kifumaster/competiciones.py): ficha, participantes por país, rondas del cuadro y, en cada bloque, cuántas
     partidas tocan («expected») y si se pliega (las preliminares). {} si no está configurado."""
     if not _cols(con, "ar_phases"):
         return {}
@@ -351,6 +351,12 @@ def _competition(con, slug, eid, blocks):
         b["fold"] = b["nivel"] == "preliminar"
         if len(b["rounds"]) == 1 and b["rounds"][0][0] == b["section"]:
             b["rounds"][0][0] = ""                            # la ronda es la propia fase: no se repite
+    # cuadro: las rondas de la primera a la final, si es una eliminatoria (cada una con la mitad de cruces que la anterior)
+    cuadro = con.execute("""SELECT nombre, nivel, min_partidas, max_partidas FROM ar_phases WHERE tournament_slug = ? AND nivel IN ('titulo', 'principal')
+                            ORDER BY ord DESC""", (slug,)).fetchall()
+    cruces = [2 ** (len(cuadro) - 1 - i) for i in range(len(cuadro))]
+    es = len(cuadro) >= 2 and all(r[3] for r in cuadro) and all(r[1] == "titulo" or r[2] == n for r, n in zip(cuadro, cruces))
+    bracket = [{"name": r[0], "slots": n, "wins": r[2] if r[1] == "titulo" else 1} for r, n in zip(cuadro, cruces)] if es else None   # wins: partidas para pasar
     info = {}
     for campo, valor, ed in con.execute("""SELECT campo, valor, edition_id FROM ar_tournament_info WHERE tournament_slug = ? AND (edition_id IS NULL OR edition_id = ?)
                                            ORDER BY edition_id IS NOT NULL, ord""", (slug, eid)):
@@ -359,7 +365,7 @@ def _competition(con, slug, eid, blocks):
     for pais, pid, name, forma in con.execute("""SELECT COALESCE(p.pais, '?'), p.player_id, pl.name, p.forma FROM ar_participants p
                                                  JOIN ar_players pl ON pl.id = p.player_id WHERE p.edition_id = ? ORDER BY pl.name""", (eid,)):
         players.setdefault(pais, []).append({"id": pid, "name": name, "how": forma})
-    return {"info": [[k, v] for k, v in info.items()], "players": sorted(([k, v] for k, v in players.items()), key=lambda x: (-len(x[1]), x[0]))}
+    return {"bracket": bracket, "info": [[k, v] for k, v in info.items()], "players": sorted(([k, v] for k, v in players.items()), key=lambda x: (-len(x[1]), x[0]))}
 
 
 def _split_league(b):

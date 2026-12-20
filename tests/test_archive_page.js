@@ -17,7 +17,7 @@ check('buscar un torneo por cualquiera de sus nombres', R(`arMatchTournament({ n
 // ── estado guardado ──
 check('estado roto o de otra versión → vacío', eq(R('arSanitizeState("x")'), R('arEmptyState()')) && eq(R('arSanitizeState(null)'), R('arEmptyState()')));
 const dirty = R(`arSanitizeState({ t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, p2: { id: 'x' }, color: 'rojo', y1: '20x', y2: '2026', sgf: 'si', extra: 1 })`);
-check('estado: se queda solo lo válido', eq(dirty, { t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, color: 'any', p2: null, y1: '', y2: '2026', sgf: false, tab: 'archive', fol: false, res: true, fv: null }), JSON.stringify(dirty));
+check('estado: se queda solo lo válido', eq(dirty, { t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, color: 'any', p2: null, y1: '', y2: '2026', sgf: false, tab: 'archive', fol: false, res: true, br: true, fv: null }), JSON.stringify(dirty));
 check('estado: sin jugador 1 no hay jugador 2 ni color', eq(R(`arSanitizeState({ p2: { id: 2, name: 'B' }, color: 'b' })`), R('arEmptyState()')));
 check('estado: fase sin sección se descarta', R(`arSanitizeState({ e: 3, ph: '' }).ph`) === null);
 
@@ -91,6 +91,28 @@ const CI = `{ tournaments: [{ slug: 'x', name: 'X', games: 1, sgf: 0, info: [['T
 check('ficha: datos del torneo; con edición elegida, los suyos pisan los generales', eq(R(`arTournamentCard(${CI}, ${JSON.stringify(S({ t: 'x' }))}).info`), [['Time', '1 h'], ['Prizes', '10']])
   && eq(R(`arTournamentCard(${CI}, ${JSON.stringify(S({ t: 'x', e: 5 }))}).info`), [['Time', '1 h'], ['Prizes', '20'], ['Venue', 'Seoul']]));
 check('ficha: nombre local igual al nombre no se repite', R(`arTournamentCard({ tournaments: [{ slug: 'x', name: 'X', local: 'X', games: 1, sgf: 0, editions: [] }] }, ${JSON.stringify(S({ t: 'x' }))}).local`) === '');
+
+// ── cuadro ──
+const BG = (id, b, w, win, date) => ({ id, date, black_id: b, black: 'P' + b, white_id: w, white: 'P' + w, winner_id: win, result: win === b ? 'B+R' : 'W+R', has_sgf: true });
+const PH = [{ name: 'QF', slots: 4, wins: 1 }, { name: 'SF', slots: 2, wins: 1 }, { name: 'Final', slots: 1, wins: 2 }];
+const BB = (qf, sf, f) => [['QF', qf], ['SF', sf], ['Final', f]].map(([section, gs]) => ({ section, rounds: [['', gs]] }));
+const QF = [BG('a', 1, 2, 1, '2026-01-01'), BG('b', 3, 4, 4, '2026-01-01'), BG('c', 5, 6, 6, '2026-01-02'), BG('d', 7, 8, 7, '2026-01-02')];
+const br = (qf, sf, f) => R(`arBracket(${JSON.stringify(PH)}, ${JSON.stringify(BB(qf, sf, f))})`);
+const ids = (rs) => rs.map(r => r.slots.map(t => t && t.games.map(g => g.id).join('')));
+const full = br(QF, [BG('e', 7, 1, 7, '2026-01-03'), BG('f', 6, 4, 4, '2026-01-03')], [BG('g', 4, 7, 4, '2026-02-01'), BG('i', 4, 7, 7, '2026-02-03'), BG('h', 7, 4, 7, '2026-02-02')]);
+check('cuadro: cada ronda ordenada por la siguiente, aunque se sortee; la final junta sus partidas por fecha', eq(ids(full), [['c', 'b', 'd', 'a'], ['f', 'e'], ['ghi']]), JSON.stringify(ids(full)));
+check('cuadro: final al mejor de tres: marcador y ganador', full[2].slots[0].na === 1 && full[2].slots[0].nb === 2 && full[2].slots[0].winner === 7);
+const half = br(QF, [BG('e', 7, 1, 7, '2026-01-03')], []);
+check('cuadro a medias: huecos donde falta, y el resto detrás', eq(ids(half), [['d', 'a', 'b', 'c'], ['e', null], [null]]), JSON.stringify(ids(half)));
+check('cuadro: una final 1–0 no tiene ganador todavía', br(QF, [], [BG('g', 4, 7, 4, '2026-02-01')])[2].slots[0].winner === null);
+check('cuadro: más partidas de las que caben → no hay cuadro (se queda la lista)', br(QF, [BG('e', 1, 4, 1, 'x'), BG('f', 6, 7, 6, 'x'), BG('z', 2, 3, 2, 'x')], []) === null);
+ctx.FB = full;
+check('cuadro: de dónde viene y contra quién va', R(`arBracketFrom(FB, 1, 0, FB[1].slots[0].a).games[0].id`) === 'c' && R(`arBracketNext(FB, 0, 2).name`) === 'P1' && R(`arBracketNext(FB, 2, 0)`) === null);
+check('cuadro sin resultados: no desvela quién pasó', R(`arBracketName(FB, 0, 0, FB[0].slots[0].a, false)`) === 'P5' && R(`arBracketName(FB, 1, 0, FB[1].slots[0].a, false)`) === 'P5 / P6'
+  && R(`arBracketName(FB, 2, 0, FB[2].slots[0].a, false)`) === 'Hidden' && R(`arBracketName(FB, 2, 0, FB[2].slots[0].a, true)`) === 'P4');
+ctx.HB = half;
+check('cuadro: fechas de la ronda, jugadas o anunciadas', R(`arBracketWhen(HB, 0, [])`) === R(`arShortDate('2026-01-01') + ' – ' + arShortDate('2026-01-02')`)
+  && R(`arBracketWhen(HB, 2, [{ date: '2026-02-01', until: null, name: 'Copa semifinals' }, { date: '2026-02-05', until: null, name: 'Copa final' }])`) === R(`arShortDate('2026-02-05')`));
 
 // ── SGF con nombres en coreano o chino ──
 const KO = '(;GM[1]SZ[19]PB[스웨]PW[신민준]BR[9단]WR[九段]EV[2026 신한은행배 32강]GN[2026 신한은행배]RE[W+0.5];B[pd]C[PB\\[스웨\\]])';
