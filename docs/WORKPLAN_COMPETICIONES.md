@@ -285,3 +285,11 @@ competición configurada lo decide su fase).
   «← Back» de la cabecera y el «atrás» del teléfono vuelven a la anterior, con su desplazamiento y lo que estuviera desplegado.
 - **Nombres**: en la ficha de la partida, los del archivo. Si el SGF parece de otra partida o tiene los colores al revés, se ven los suyos.
 - **Tiempo**: en coreano, chino o japonés se traduce («30 min + 30 s per move»); en segundos, sale en horas y minutos.
+
+### Repaso del Audit (20-dic, noche, rama `finales-tipo-b`)
+- La partida que falta de una final va con las otras de esos dos aunque sea meses después (Chunlan 8); la Ing 9 fue al mejor de tres.
+- Si GtE da una ronda, caben las suyas (`_caben`, también las ocultas): lo que otra fuente pone de más es de la previa u otro torneo (GBA 5).
+- «U Boi» = «Wu Boyi» (呉柏毅): con dos fichas, la previa A del Judan 65 y la Gosei 52 salía en el cuadro y en el título.
+- Correcciones: semifinal del Women's Kisei 30 (Mukai Chiaki, no Okuda Aya dos veces); fuera una partida de GtE sin rival (Judan 64).
+- Sin arreglar, para el Fix o a mano: K11 de la NHK 22 y del Women's Honinbo 17 (resultado o SGF), P2 de kifumaster (casi todas
+  partidas anuladas y vueltas a jugar: comparar los SGF), y las rondas viejas a las que les faltan partidas en todas las fuentes.

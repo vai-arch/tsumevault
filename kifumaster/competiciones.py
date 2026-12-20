@@ -543,7 +543,7 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
     por_ed = collections.defaultdict(list)
     for g in games:
         g["gana"] = g["b"] if (g["result"] or "").upper().startswith("B+") else g["w"] if (g["result"] or "").upper().startswith("W+") else None
-        g["fase"], g["pais"], g["rd"], g["dicen"] = None, "", "", None
+        g["fase"], g["pais"], g["rd"], g["dicen"], g["por_gte"] = None, "", "", None, None
         g["formato"] = g["eid"] in otro_formato
         for fu, sec, rd in etiquetas[g["id"]]:
             fase, ps, r = clasificar(dict(conf, cuadro=tamanos.get(g["eid"], conf.get("cuadro"))), fu, sec, rd)
@@ -552,13 +552,16 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
             if fase in cuadro and fu != "gte" and g["eid"] not in abiertas and not g["formato"]:
                 g["dicen"] = g["dicen"] or fase               # edición terminada: primero el cuadro, y esto para los huecos
             elif fase:
-                g.update(fase=fase, pais=ps, rd=r)
+                g.update(fase=fase, pais=ps, rd=r, por_gte=fase if fu == "gte" else None)
                 break
         if g["fase"] is None and g["nivel"] == "titulo" and "titulo" in fases:      # kifumaster separa las partidas del título
             g["fase"] = "titulo"
         por_ed[g["eid"]].append(g)
     nuevas = {r[0] for r in con.execute("SELECT id FROM ar_editions WHERE tournament_slug = ? ORDER BY COALESCE(date_to, '') DESC LIMIT 3", (slug,))}
     for eid, gs in por_ed.items():
+        topes = collections.Counter(f for f, _ in {(g["por_gte"], frozenset((g["b"], g["w"]))) for g in gs if g["por_gte"]})
+        for g in gs:                                          # también las ocultas: el hueco está, aunque la partida de GtE estuviera mal
+            g["topes"] = topes
         if eid not in otro_formato:
             _homonimos(con, gs, cuadro)
         grupos = next((f for f in conf["fases"] if slug_de.get(eid) in f.get("en", ())), None)
@@ -736,6 +739,13 @@ def _dias(g, x):
     return abs((a - b).days) if a and b else 9999
 
 
+def _caben(gs, f, fases):
+    """Cruces que caben en una ronda. Si Go to Everyone la da, los suyos: su página trae la ronda entera (con kifu o sin él), y
+    lo que otra fuente ponga de más en ella es de otro torneo o de la previa."""
+    gte = next((g["topes"] for g in gs if g.get("topes")), {}).get(f)
+    return gte or min(cruces(f), (esperadas(fases[f]) or (0, 999))[1])
+
+
 def _hacia_atras(gs, cuadro, fases, modo="fecha"):
     """De la final a la primera ronda: cada jugador de una ronda ganó la anterior, así que su última victoria antes de ella es
     esa partida (con las demás de los mismos dos, si era a varias o hubo que repetirla). Quien no la tiene entró directo, o
@@ -778,7 +788,7 @@ def _hacia_atras(gs, cuadro, fases, modo="fecha"):
         # si en la ronda siguiente entra gente directa, su última victoria puede ser de la preliminar. En los torneos que juegan cada
         # ronda en un día se nota en que está lejos de las demás («ventana»: cuántos días como mucho)
         dias = sorted(_dia(g["date"]) for g in nuevas + [g for g in gs if g["fase"] == abajo] if _dia(g["date"]))
-        ventana, caben = fases[abajo].get("ventana"), min(cruces(abajo), (esperadas(fases[abajo]) or (0, 999))[1])
+        ventana, caben = fases[abajo].get("ventana"), _caben(gs, abajo, fases)
         if len({frozenset((g["b"], g["w"])) for g in gs if g["fase"] == abajo}) >= caben:
             nuevas = []                                       # ya están todas: la última victoria de los demás es de la preliminar
         for g in nuevas:
@@ -802,7 +812,7 @@ def _como_dicen(gs, cuadro, fases):
     ya = {f: collections.Counter(frozenset((g["b"], g["w"])) for g in gs if g["fase"] == f) for f in cuadro}
     for g in sorted(gs, key=lambda g: g["date"] or ""):
         f, par = g["dicen"], frozenset((g["b"], g["w"]))
-        if g["fase"] is None and f in ya and (par in ya[f] and fases[f].get("al_mejor_de") or len(ya[f]) < min(cruces(f), (esperadas(fases[f]) or (0, 999))[1])
+        if g["fase"] is None and f in ya and (par in ya[f] and fases[f].get("al_mejor_de") or len(ya[f]) < _caben(gs, f, fases)
                                         and not any(par & x for x in ya[f])):
             g["fase"] = f
             ya[f][par] += 1

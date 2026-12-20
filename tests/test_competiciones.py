@@ -57,6 +57,17 @@ def deduce(partidas, abierta=False, fases=T["fases"]):
     for g in gs:
         out.setdefault(g["fase"], []).append(g["id"])
     return out
+def con_gte(gte, oculta=()):
+    oculta = [dict(b=5, w=6, por_gte="r8")] if oculta else []
+    gs = [dict(id=i, b=b, w=w, gana=b, date=d, fase=f, dicen=dc, por_gte=f if gte else None, pais="", nb="JP", nw="JP", visible=1)
+          for i, b, w, d, f, dc in [("q1", 1, 2, "2026-02-03", "r8", None), ("q2", 3, 4, "2026-02-03", "r8", None), ("x", 7, 8, "2026-02-01", None, "r8"),
+                                     ("s1", 1, 3, "2026-03-01", "r4", None), ("tt", 1, 9, "2026-06-01", "titulo", None)]]
+    import collections as co
+    t = co.Counter(f for f, _ in {(g["por_gte"], frozenset((g["b"], g["w"]))) for g in gs + oculta if g["por_gte"]})
+    for g in gs: g["topes"] = t
+    comp._deducir(gs, comp.del_cuadro(T), {f["id"]: f for f in T["fases"]}, False)
+    return next(g["fase"] for g in gs if g["id"] == "x")
+check("si GtE da la ronda, caben las suyas (también una suya oculta): lo que otra fuente pone de más no entra", (con_gte(True), con_gte(False), con_gte(True, True)) == ("pre", "r8", "r8"), (con_gte(True), con_gte(False), con_gte(True, True)))
 PRE = [("p1", 1, 20, "2026-01-02"), ("p2", 5, 21, "2026-01-03"), ("p3", 22, 20, "2026-02-03")]
 R8 = [("q1", 1, 2, "2026-02-01"), ("q2", 3, 4, "2026-02-02")]
 R4 = [("s1", 5, 1, "2026-03-01"), ("s2", 3, 6, "2026-03-02")]                                   # 5 y 6 entran en semifinales
