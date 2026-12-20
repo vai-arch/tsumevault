@@ -3,7 +3,7 @@
   "nombre": "Supreme Player (Sopalcosanol)",
   "nombre_local": "쏘팔코사놀 최고기사 결정전",
   "playgo": ["Sopalcosanol"],
-  "buscar": "^(?:\\d+\\w* )?sopalcosanol|최고기사",
+  "buscar": "^(?:\\d+\\w* )?sopalcosanol(?! (?:world|strongest))|최고기사",
   "cuadro": 64,
   "ficha": [
     {"campo": "Format", "valor": "Knockout for the challenger with 4 players seeded into the quarterfinals, then best-of-5 against the holder (a league until the 5th edition)", "fuente": "GtE", "fecha": "2026-12-20"}

@@ -27,6 +27,7 @@ GTE_TORNEOS = os.environ.get("GTE_TORNEOS", os.path.join(HERE, "gte_torneos.txt"
 KB_TORNEOS = os.environ.get("KIFUBARA_TORNEOS", os.path.join(HERE, "kifubara_torneos.txt"))
 KB_FASES = os.environ.get("KIFUBARA_FASES", os.path.join(HERE, "kifubara_fases.txt"))
 FULL = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ACTUALIZADA = re.compile(r"(20\d\d-\d\d-\d\d)[-~,\d]* ?Updated")
 NIVELES = ("titulo", "principal", "preliminar final", "preliminar")
 
 
@@ -336,8 +337,11 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
             f = os.path.join(gte_dir, cc, code, f"{ed}.html")
             if not os.path.exists(f):
                 continue
-            _, games = gp.parse_page(open(f, encoding="utf-8", errors="replace").read())
-            fulls = [g["fecha"] for g in games if FULL.match(g["fecha"])]
+            pagina = open(f, encoding="utf-8", errors="replace").read()
+            _, games = gp.parse_page(pagina)
+            # hasta cuándo llega la página: su última fecha con año, también la de «2025-06-23,27 Updated.» (la final puede venir sin año
+            # y ser del año siguiente al de las semifinales)
+            fulls = [g["fecha"] for g in games if FULL.match(g["fecha"])] + ACTUALIZADA.findall(pagina)
             ref = day(max(fulls)) if fulls else day(ficha.get("modificada") or ficha.get("leida", ""))
             ref = ref or (today or datetime.date.today())
             resolved = []

@@ -283,7 +283,8 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
             con.execute("UPDATE ar_editions SET date_from = ?, date_to = ? WHERE id = ?", (min(dias), max(dias), eid))
         _participantes(con, eid, gs, cuadro, data_dir, info, ids)
         if eid in nuevas and eid not in otro_formato:                                     # a las antiguas les faltan partidas que ya no van a aparecer: no se avisa
-            _comprobar(eid, [g for g in gs if g["visible"]], fases, cuadro, eid in abiertas, aviso)
+            suyo = [f for f in cuadro if f[0] != "r" or int(f[1:]) <= tamanos.get(eid, 999)]
+            _comprobar(eid, [g for g in gs if g["visible"]], fases, suyo, eid in abiertas, aviso)
     return len(games)
 
 
@@ -371,14 +372,32 @@ def _ficha(con, conf):
             con.execute("INSERT INTO ar_tournament_info VALUES (?,?,?,?,?,?,?)", (slug, eds.get(ed), d["campo"], d["valor"], d.get("fuente"), d.get("fecha"), i))
 
 
+def _cuentas(gs):
+    """Victorias y derrotas de cada jugador fuera de las preliminares."""
+    gano, perdio = collections.Counter(), collections.Counter()
+    for g in gs:
+        if g["fase"] != "pre" and g["gana"]:
+            gano[g["gana"]] += 1
+            perdio[g["w"] if g["gana"] == g["b"] else g["b"]] += 1
+    return gano, perdio
+
+
 def _ultima(gs, cuadro, fases):
     """La serie que decide una edición terminada, si GtE no la dice: la que otra fuente llama así o, si ninguna, las últimas
-    partidas, todas de los mismos dos."""
+    partidas, todas de los mismos dos. Si la final es a una partida no hace falta la fecha, que a veces falta o está mal: es la
+    del único que no ha perdido nunca contra el que más ganó."""
     gs = sorted((g for g in gs if g["fase"] is None and g["date"]), key=lambda g: g["date"])
     if not gs:
         return
     dicen = [frozenset((g["b"], g["w"])) for g in gs if g["dicen"] == cuadro[-1]]
     par = collections.Counter(dicen).most_common(1)[0][0] if dicen else {gs[-1]["b"], gs[-1]["w"]}
+    if not dicen and "titulo" not in fases and esperadas(fases["final"]) == (1, 1):
+        gano, perdio = _cuentas(gs)
+        invicto = max((p for p in gano if not perdio[p] and gano[p] > 1), key=lambda p: gano[p], default=None)
+        suyas = [g for g in gs if g["gana"] == invicto]
+        if suyas:
+            x = max(suyas, key=lambda g: gano[g["w"] if g["gana"] == g["b"] else g["b"]])
+            par = {x["b"], x["w"]}
     serie = [g for g in gs if {g["b"], g["w"]} == par]
     # con título: una sola partida y los dos vienen del cuadro → es la decisión del aspirante, y faltan las del título
     del_torneo = all(any(g["gana"] == p and {g["b"], g["w"]} != par for g in gs) for p in par)
@@ -391,10 +410,13 @@ def _dias(g, x):
     return abs((a - b).days) if a and b else 9999
 
 
-def _hacia_atras(gs, cuadro, fases):
+def _hacia_atras(gs, cuadro, fases, modo="fecha"):
     """De la final a la primera ronda: cada jugador de una ronda ganó la anterior, así que su última victoria antes de ella es
     esa partida (con las demás de los mismos dos, si era a varias o hubo que repetirla). Quien no la tiene entró directo, o
-    falta la partida."""
+    falta la partida. La última se busca por fecha; pero quien pierde una sola vez ganó antes todas las demás, y el rival de la
+    última es el que más ganó: modo «dudosas» lo usa solo con las partidas sin día o con una fecha imposible, y «rival», con todas."""
+    gano, perdio = _cuentas(gs)
+    rival = lambda g, p: g["w"] if g["b"] == p else g["b"]
     for g in gs:
         g["deducida"] = g["fase"] is None
     arriba = [g for g in gs if cuadro and g["fase"] == cuadro[-1]]
@@ -415,10 +437,15 @@ def _hacia_atras(gs, cuadro, fases):
         pasan = {g["gana"] for g in gs if g["fase"] == abajo}
         nuevas = []
         for p, d in ini.items():
-            mias = [g for g in gs if g["gana"] == p and g["fase"] is None and g["date"] and g["date"] <= d]
-            if p in pasan or not mias:
+            todas = [g for g in gs if g["gana"] == p and g["fase"] is None and g["date"]]
+            mias = [g for g in todas if g["date"] <= d and (modo == "fecha" or len(g["date"]) == 10)]
+            x = max(mias, key=lambda g: g["date"], default=None)
+            if modo != "fecha" and perdio[p] <= 1:
+                for g in todas if modo == "rival" else [g for g in todas if g not in mias]:
+                    if x is None or gano[rival(g, p)] > gano[rival(x, p)]:
+                        x = g
+            if p in pasan or x is None:
                 continue
-            x = max(mias, key=lambda g: g["date"])
             nuevas += [x] + [g for g in gs if g is not x and g["fase"] is None and {g["b"], g["w"]} == {x["b"], x["w"]} and g["date"] and g["date"] <= d
                              and _dias(g, x) <= 30 and (g["gana"] is None or fases[abajo].get("al_mejor_de"))]
         # si en la ronda siguiente entra gente directa, su última victoria puede ser de la preliminar. En los torneos que juegan cada
@@ -461,7 +488,17 @@ def _deducir(gs, cuadro, fases, abierta, formato=()):
         return
     if not abierta and cuadro and not any(g["fase"] in cuadro[-2:] and g["fase"] != "r4" for g in vis):
         _ultima(vis, cuadro, fases)
-    _hacia_atras(vis, cuadro, fases)
+    antes, mejor = [g["fase"] for g in vis], None
+    # hay fechas mal puestas y resultados mal apuntados: de las tres formas de buscar la ronda anterior, la que más partidas coloca
+    for modo in ("fecha",) if abierta or "titulo" in fases else ("fecha", "dudosas", "rival"):
+        for g, f in zip(vis, antes):
+            g["fase"] = f
+        _hacia_atras(vis, cuadro, fases, modo)
+        n = sum(g["fase"] in cuadro for g in vis)
+        if mejor is None or n > mejor[0]:
+            mejor = n, [g["fase"] for g in vis]
+    for g, f in zip(vis, mejor[1]):
+        g["fase"] = f
     ini = min((g["date"] for g in gs if g["fase"] in cuadro and g["date"]), default=None)
     con_pre = {g["pais"] for g in gs if g["fase"] == "pre" and g["pais"]}
     for g in gs if "pre" in fases else ():

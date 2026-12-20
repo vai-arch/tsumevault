@@ -3,7 +3,7 @@
   "nombre": "NHK Cup",
   "nombre_local": "NHK杯",
   "playgo": [],
-  "buscar": "\\bnhk\\b",
+  "buscar": "^(?!japanese).*\\bnhk\\b",
   "cuadro": 64,
   "ficha": [
     {"campo": "Format", "valor": "50-player knockout, 14 seeded into the round of 32", "fuente": "GtE", "fecha": "2026-12-20"}

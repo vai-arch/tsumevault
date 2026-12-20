@@ -79,6 +79,11 @@ suelta = [("z", 1, 20, "2026-01-02")] + r4 + R4 + [("f", 3, 5, "2026-04-01")] + 
 check("empezó con menos jugadores: una victoria suelta de antes no hace una ronda más", deduce(suelta, fases=F16).get("r16") is None and deduce(suelta, fases=F16)["r8"] == ["a1", "a2", "a3", "a4"]
       and deduce([suelta[0] + (None, "r16")] + suelta[1:], fases=F16)["r16"] == ["z"], deduce(suelta, fases=F16))
 
+# fechas sin día o mal puestas y un resultado mal apuntado (copa de 8, final a una partida)
+K8 = [{"id": "final", "nivel": "titulo", "al_mejor_de": 1}, {"id": "r4", "nivel": "principal", "partidas": 2}, {"id": "r8", "nivel": "principal", "partidas": 4}]
+copa = [("q1", 1, 2, "1997"), ("q2", 3, 4, "1997-04-02"), ("q3", 5, 6, "1997-04-03"), ("q4", 7, 8, "1997-12-04"), ("s1", 1, 3, "1997-05-01"), ("s2", 5, 7, "1997-05-02"), ("f", 1, 5, "1997")]
+check("sin fiarse de la fecha: quién perdió y cuánto ganó cada rival bastan", deduce(copa, fases=K8) == {"r8": ["q1", "q2", "q3", "q4"], "r4": ["s1", "s2"], "final": ["f"]}, deduce(copa, fases=K8))
+
 # ── ediciones con otro formato (una liga), y reglas por sección ──
 L = dict(T, fases=T["fases"] + [{"id": "liga", "nivel": "principal", "formato": True, "patron": r"\bleague\b(?! qualif)"}, {"id": "otras", "nivel": "preliminar", "patron": "exhibition"}],
          traducciones=[{"fuente": "gte", "seccion": "1st tournament", "ronda": "1st round", "fase": "r8"}])
@@ -151,7 +156,7 @@ check("la semifinal que no está en GtE entra por kifubara; las fechas sin año 
 check("preliminar sin país en el nombre: por nacionalidad de los dos", "    Korea · Preliminary: 1" in t, t)
 check("la que nadie conoce queda sin clasificar", "Sin clasificar: 1" in t and raro in t.split("Sin clasificar: 1")[1].split("Ganador distinto")[0], t)
 check("ganador distinto", "Ganador distinto en otra fuente: 1" in t, t)
-check("partida que no está en el archivo (y otro torneo no cuenta)", "En una fuente y no en el archivo: 1" in t and "u3" in t and "u4" not in t, t)
+check("partida que no está en el archivo (y otro torneo no cuenta)", "En una fuente y no en el archivo: 1" in t and "u3" in t and "u4" not in t.replace(TMP, ""), t)
 check("el cuadro cuadra: sin avisos de fases", "Fases: sin avisos" in t, t)
 check("participantes y clasificados", "Participantes: 32" in t and P[2] + " (clasificado)" in t and P[0] + " (clasificado)" not in t, t)
 
