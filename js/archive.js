@@ -531,6 +531,19 @@ async function arLoadMore() {
   } catch (err) { /* el botón se queda para reintentar */ }
 }
 
+// SGF para el visor: los nombres, rangos y evento en coreano o chino (los de PlayGo), como en las listas. Lo que ya está
+// en letras latinas no se toca. Solo cambia lo que se enseña, no el fichero.
+function arReadableSgf(sgf, g, event) {
+  const set = (text, prop, f) => text.replace(new RegExp(`(^|[^A-Z])${prop}\\[((?:[^\\]\\\\]|\\\\[\\s\\S])*)\\]`), (all, pre, v) => `${pre}${prop}[${f(v).replace(/([\]\\])/g, '\\$1')}]`);
+  const name = (ours) => (v) => v.trim() && !/[A-Za-z]/.test(v) && ours ? ours : v.replace(/\\([\s\S])/g, '$1');
+  const rank = (v) => { const m = /^\s*(\d|[一二三四五六七八九])\s*[단段]\s*$/.exec(v); return m ? (/\d/.test(m[1]) ? m[1] : '一二三四五六七八九'.indexOf(m[1]) + 1) + 'p' : v; };
+  let out = sgf;
+  for (const [prop, f] of [['PB', name(g.black)], ['PW', name(g.white)], ['EV', name(event)], ['GN', (v) => /[A-Za-z]/.test(v) ? name('')(v) : ''], ['BR', rank], ['WR', rank]]) out = set(out, prop, f);
+  return out;
+}
+
+let arViewTitle = '';   // torneo y edición de la vista abierta: sus partidas no lo traen
+
 async function arOpenGame(g, row) {
   try {
     const { data } = await arFetchJson('/archive/sgf?id=' + g.id);
@@ -540,7 +553,11 @@ async function arOpenGame(g, row) {
     document.getElementById('t-info').style.display = 'none';
     document.getElementById('f-view').style.display = 'none';
     arInfoVisible = false; arViewVisible = false;
-    await gmOpenGame({ name: `${g.black || '?'} – ${g.white || '?'}`, sgf: data.sgf });
+    const event = [g.tournament_name ? `${g.tournament_name} ${g.edition || ''}`.trim() : arViewTitle, g.ronda].filter(Boolean).join(' · ');
+    const hidden = document.getElementById('board-wrap').style.display === 'none';
+    await gmOpenGame({ name: `${g.black || '?'} – ${g.white || '?'}`, sgf: arReadableSgf(data.sgf, g, event) });
+    // gmOpenGame solo crea el tablero la primera vez: si una vista o la ficha lo había ocultado, hay que volver a mostrarlo
+    if (hidden && wgoBoard) { initBoard(boardSize); gmRenderCurrentNode(); }
     document.getElementById('gm-controls').style.display = 'flex';   // en tsumevault.html lo hace switchTab('games')
     document.getElementById('comment-box').style.display = 'block';
     switchToBoard();
@@ -786,6 +803,7 @@ function arGameCell(g, body, cls) {
 
 function arRenderEdition(box, d) {
   const t = d.tournament, e = d.edition;
+  arViewTitle = `${t.name} ${e.label}`;
   const h = arEl('div', 'fv-h');
   const older = arEl('button', 'ctrl-btn', '‹');
   older.title = 'Previous edition'; older.disabled = !d.older;
@@ -1149,7 +1167,7 @@ function arInit() {
   let rt = null;
   window.addEventListener('resize', () => {
     clearTimeout(rt);
-    rt = setTimeout(() => { if (gmActive && wgoBoard && !arInfoVisible) { initBoard(boardSize); gmRenderCurrentNode(); } }, 200);
+    rt = setTimeout(() => { if (gmActive && wgoBoard && !arInfoVisible && !arViewVisible) { initBoard(boardSize); gmRenderCurrentNode(); } }, 200);
   });
   arApplyTab();
   arLoadTree().then(() => {

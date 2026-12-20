@@ -92,6 +92,15 @@ check('ficha: datos del torneo; con edición elegida, los suyos pisan los genera
   && eq(R(`arTournamentCard(${CI}, ${JSON.stringify(S({ t: 'x', e: 5 }))}).info`), [['Time', '1 h'], ['Prizes', '20'], ['Venue', 'Seoul']]));
 check('ficha: nombre local igual al nombre no se repite', R(`arTournamentCard({ tournaments: [{ slug: 'x', name: 'X', local: 'X', games: 1, sgf: 0, editions: [] }] }, ${JSON.stringify(S({ t: 'x' }))}).local`) === '');
 
+// ── SGF con nombres en coreano o chino ──
+const KO = '(;GM[1]SZ[19]PB[스웨]PW[신민준]BR[9단]WR[九段]EV[2026 신한은행배 32강]GN[2026 신한은행배]RE[W+0.5];B[pd]C[PB\\[스웨\\]])';
+check('SGF: nombres, rangos y evento legibles; jugadas, resultado y comentarios igual', R(`arReadableSgf(${JSON.stringify(KO)}, { black: 'Shi Yue', white: 'Shin Minjun' }, 'World Go Immortal 2 · Round of 32')`)
+  === '(;GM[1]SZ[19]PB[Shi Yue]PW[Shin Minjun]BR[9p]WR[9p]EV[World Go Immortal 2 · Round of 32]GN[]RE[W+0.5];B[pd]C[PB\\[스웨\\]])',
+  R(`arReadableSgf(${JSON.stringify(KO)}, { black: 'Shi Yue', white: 'Shin Minjun' }, 'World Go Immortal 2 · Round of 32')`));
+const LA = '(;PB[Iyama [x\\] Yuta]PW[]BR[9d]EV[51st Kisei \\\\ t];B[pd])';
+check('SGF: lo que está en letras latinas, vacío o sin dato nuestro no se toca', R(`arReadableSgf(${JSON.stringify(LA)}, { black: 'Otro', white: 'Otro' }, 'x')`) === LA
+  && R(`arReadableSgf('(;PB[스웨])', {}, '')`) === '(;PB[스웨])', R(`arReadableSgf(${JSON.stringify(LA)}, { black: 'Otro', white: 'Otro' }, 'x')`));
+
 // ── seguimiento ──
 check('estado: pestaña, solo seguidos y vista abierta se guardan', eq(R(`(() => { const s = arSanitizeState({ tab: 'follow', fol: true, fv: { k: 'edition', id: 7 } }); return [s.tab, s.fol, s.fv]; })()`), ['follow', true, { k: 'edition', id: 7 }]));
 check('estado: vista rota → null; pestaña desconocida → archive', R(`arSanitizeState({ tab: 'x', fv: { k: 'edition', id: 'a' } }).fv`) === null && R(`arSanitizeState({ tab: 'x' }).tab`) === 'archive'
