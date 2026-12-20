@@ -671,6 +671,18 @@ def results_from_sgf(con, lists_dir, data_dir, stats):
         stats["resultados_sgf"] += 1
 
 
+def results_from_text(con, stats):
+    """Lo último que queda para el resultado: el texto largo de kifumaster («Black wins by 2.5 points»). Los torneos que
+    eran de «otros» solo traen ese. Donde hay los dos, el ganador coincide casi siempre (5 distintos de 115.691, 20-dic)."""
+    for gid, txt in con.execute("SELECT id, result_text FROM ar_games WHERE COALESCE(result, '') = '' AND result_text <> ''").fetchall():
+        m = re.match(r"(black|white) wins(?: (?:by|on) (?:(resignation)|(time)|(forfeit)|([\d.]+) (point|stone)s?))?$", txt.strip(), re.I)
+        if not m:
+            continue
+        fin = "R" if m.group(2) else "T" if m.group(3) else "F" if m.group(4) else (m.group(5) or "") + ("子" if (m.group(6) or "").lower() == "stone" else "")
+        con.execute("UPDATE ar_games SET result = ? WHERE id = ?", (m.group(1)[0].upper() + "+" + fin, gid))
+        stats["resultados_texto"] += 1
+
+
 def apply_corrections(con, corr, kifumaster_ids, warn):
     """La parte de correcciones.txt que va después de ampliar: el nivel (de cualquier partida) y, para las partidas que
     creó este módulo (GtE, kifubara), ocultar y cambiar jugador. Mover de edición solo vale para las de kifumaster."""

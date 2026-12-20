@@ -185,6 +185,11 @@ nw30 = af.handle_new({"days": ["30"]})
 check("New ?days=30: también la de hace 20 días, la más reciente primero", [g["id"] for g in nw30["games"]] == [f"{1:032x}", f"{2:032x}"], nw30)
 check("New: ?days raro → 14", af.handle_new({"days": ["x"]})["days"] == 14)
 check("ruta /archive/new registrada", "/archive/new" in aa.GET_ROUTES)
+# ── campeón por la última partida: ni las de parejas ni una suelta de años después ──
+U = lambda d, b, w, gana: {"nivel": "principal", "tipo": None, "ronda": None, "date": d, "sord": 0, "black": b, "white": w, "black_id": b, "white_id": w, "winner_id": gana, "winner": gana, "id": d}
+base = [U("1995-02-03", "A", "B", "B"), U("1995-02-24", "B", "C", "B"), U("1995-02-25", "C", "B", "B")]
+check("campeón por la última: no cuenta la de parejas ni la de años después", [af.champion(base + x, False)["name"] for x in
+      ([], [U("1995-04-01", "A & C", "B & D", "A & C")], [U("2002-05-29", "E", "F", "E")], [U("1995-06-01", "C", "A", "C")])] == ["B", "B", "B", "C"])
 # catálogo viejo (sin columnas de seguimiento): no rompe
 old = os.path.join(TMP, "old"); os.makedirs(old)
 c2_ = sqlite3.connect(os.path.join(old, "archive.db"))

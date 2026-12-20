@@ -182,6 +182,18 @@ got = {gid: q("SELECT result FROM ar_games WHERE id=?", gid)[0][0] for gid in ca
 check("resultado del SGF: con nuestros colores (aunque el SGF los tenga al revés), nombre con chino, sin casar no se toca, Void tal cual",
       got == {"r" * 32: "B+R", "s" * 32: "B+3.5", "t" * 32: "B+R", "u" * 32: None, "v" * 32: "Void"}, (got, dict(st3)))
 
+# ── resultado del texto largo, solo si no hay otro ──
+txt = {"1" * 32: ("Black wins by resignation", None, "B+R"), "2" * 32: ("White wins by 1.5 points", None, "W+1.5"), "3" * 32: ("Black wins on time", None, "B+T"),
+       "4" * 32: ("White wins by 0.25 stones", None, "W+0.25子"), "5" * 32: ("White wins", None, "W+"), "6" * 32: ("Black wins by forfeit", "", "B+F"),
+       "7" * 32: ("Black wins by resignation", "W+R", "W+R"), "8" * 32: ("No result", None, None), "9" * 32: ("Black wins by 1 point", None, "B+1")}
+for gid, (largo, corto, _) in txt.items():
+    ins(gid, "2026-04-02", P["Kono Rin"], P["Otake Yu"], corto, e81, s1)
+    con.execute("UPDATE ar_games SET result_text = ? WHERE id = ?", (largo, gid))
+catalogo.results_from_text(con, _c.Counter())
+got = {gid: q("SELECT result FROM ar_games WHERE id = ?", gid)[0][0] for gid in txt}
+check("resultado del texto largo: cada forma, sin pisar el que hay", got == {k: v[2] for k, v in txt.items()}, got)
+con.execute("DELETE FROM ar_games WHERE date = '2026-04-02'")
+
 # ── final a tres partidas en días seguidos: cada partida de GtE casa con UNA del archivo ──
 open(os.path.join(TMP, "gte_torneos.txt"), "w").write("jp/honinbo = honinbo\njp/kisei = kisei\n")
 con.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('kisei', 'Kisei', 'kifumaster')")

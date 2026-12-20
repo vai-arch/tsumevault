@@ -128,7 +128,7 @@
     details[open] > summary.fv-bh::before { content: '▾'; }
     .fv-i { display: flex; gap: 8px; padding: 3px 0; font-size: 11px; align-items: baseline; }
     .fv-i .k { color: var(--dim); flex: 0 0 78px; }
-    .fv-i .q { color: var(--gold-dim); }
+    .fv-i sup { color: var(--dim); font-size: 8px; margin-left: 1px; cursor: help; }
     .fv-score { font-family: var(--serif); font-size: 15px; color: var(--gold); margin: 6px 0 2px; }
     .fv-rh { font-size: 10px; color: var(--gold-dim); margin: 8px 0 2px; letter-spacing: .06em; }
     .fv-list { font-size: 11px; }
@@ -140,7 +140,7 @@
     .fv-g .r { color: var(--dim); flex: 0 0 auto; }
     .fv-g.lnk-row { cursor: pointer; } .fv-g.lnk-row:hover { background: rgba(212, 168, 74, .08); }
     .gl.has { color: var(--text); cursor: pointer; } .gl.has:hover { color: var(--gold); }
-    .gl.no { color: var(--dim2); }
+    .gl.no { opacity: .55; }
     .fv-g .gl.p, .fv-g .gl.w { flex: 1; overflow: hidden; text-overflow: ellipsis; }
     .fv-scroll { overflow-x: auto; margin-top: 6px; }
     .fv-cross { border-collapse: collapse; font-size: 10px; }
@@ -150,7 +150,6 @@
     .fv-cross td.num, .fv-cross td.wl { color: var(--dim); }
     .fv-cross td.self { background: rgba(255, 255, 255, .03); }
     .fv-cross .gl { padding: 0 1px; } .fv-cross .gl.win { color: var(--ok-bright); } .fv-cross .gl.loss { color: var(--accent); }
-    .fv-cross .gl.no.win, .fv-cross .gl.no.loss { opacity: .5; }
     .fv-note { font-size: 9px; color: var(--dim2); margin-top: 4px; }
     .fv-titles { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; }
     .au-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border2); font-size: 10px; cursor: pointer; }
@@ -179,7 +178,6 @@
     .g-row .r { flex: 0 0 auto; }
     /* quién ganó, sin leer «W+R»: ganador en negrita y claro, perdedor atenuado */
     .win-n { font-weight: 700; color: #fff6dc; } .lose-n { color: var(--dim); }
-    .no .win-n, .no .lose-n { color: inherit; } .no .lose-n { opacity: .7; }
     .g-row .x { flex: 0 0 auto; color: var(--dim2); font-size: 10px; }
     .g-row.has .x { color: var(--gold-dim); }
     /* Following: el torneo, en una segunda línea bajo los nombres, para que estos quepan */

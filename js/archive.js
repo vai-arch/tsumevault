@@ -837,9 +837,12 @@ function arRenderEdition(box, d) {
       const list = arEl('span', '');
       ps.forEach((p, i) => {
         if (i) list.appendChild(arEl('span', '', ', '));
-        const nm = arEl('span', p.how === 'qualified' ? 'q' : '', p.name);
-        if (p.how) nm.title = p.how === 'qualified' ? 'Qualified through the preliminaries' : 'Seeded';
-        list.appendChild(nm);
+        list.appendChild(arEl('span', '', p.name));
+        if (p.how) {
+          const how = arEl('sup', '', p.how === 'qualified' ? 'Q' : 'S');
+          how.title = p.how === 'qualified' ? 'Qualified through the preliminaries' : 'Seeded';
+          list.appendChild(how);
+        }
       });
       row.appendChild(list);
       sec.appendChild(row);
