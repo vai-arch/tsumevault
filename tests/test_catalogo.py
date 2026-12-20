@@ -265,6 +265,7 @@ viejo3 = os.path.join(LISTS, "kisei", "51", hashlib.md5(b"gte|jp/kisei|51|51_k_f
 open(viejo3, "w").write("(;)")
 guardado = dict(est["jp/kisei"])
 est["jp/kisei"]["en_curso"] = "51"
+open(catalogo.KB_TORNEOS, "a").write("Kisei = kisei ; seguido\n")
 json.dump(est, open(os.path.join(DATA, "gte", "estado.json"), "w"))
 catalogo.ampliar(con, DATA, LISTS, avisos.append)
 check("la última de GtE, con su SGF ya bajado, no entra otra vez por kifubara", q("SELECT kifubara, COUNT(*) FROM ar_games WHERE edition_id = ? AND kifubara IS NOT NULL GROUP BY 1 ORDER BY 1", e51)

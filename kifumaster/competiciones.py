@@ -635,6 +635,8 @@ def _hacia_atras(gs, cuadro, fases, modo="fecha"):
         # ronda en un día se nota en que está lejos de las demás («ventana»: cuántos días como mucho)
         dias = sorted(_dia(g["date"]) for g in nuevas + [g for g in gs if g["fase"] == abajo] if _dia(g["date"]))
         ventana, caben = fases[abajo].get("ventana"), min(cruces(abajo), (esperadas(fases[abajo]) or (0, 999))[1])
+        if len({frozenset((g["b"], g["w"])) for g in gs if g["fase"] == abajo}) >= caben:
+            nuevas = []                                       # ya están todas: la última victoria de los demás es de la preliminar
         for g in nuevas:
             if not ventana or not _dia(g["date"]) or (dias[-1] - _dia(g["date"])).days <= ventana:
                 g["fase"] = abajo

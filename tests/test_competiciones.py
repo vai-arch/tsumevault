@@ -94,6 +94,12 @@ for args, exp in [(("gte", "League", ""), ("liga", "", "")), (("kifubara", "", "
 g0 = lambda i, b, w, fase=None, **k: dict(id=i, b=b, w=w, gana=b, date="2026-01-01", fase=fase, dicen=None, pais="", nb="JP", nw="JP", visible=1, **k)
 gs = [g0("l1", 1, 2, "liga"), g0("l2", 3, 1, "liga"), g0("l3", 2, 3), g0("p", 1, 9), g0("x", 1, 2, None, bn="Ana & Bea", wn="Cho & Dai")]
 comp._deducir(gs, comp.del_cuadro(L), {f["id"]: f for f in L["fases"]}, False, {"liga"})
+def ronda_llena(n):
+    d = lambda i, dia, b, w, f: dict(id=i, date=dia, b=b, w=w, gana=b, fase=f, dicen=None, pais="", nb="JP", nw="JP", visible=1)
+    gs = [d(f"g{i}", "2026-02-01", i, 50 + i, "r8") for i in range(n)] + [d("pre9", "2026-01-30", 9, 60, None), d("s1", "2026-02-02", 9, 1, "r4")]
+    comp._hacia_atras(gs, ["r8", "r4"], {"r8": {"id": "r8", "nivel": "principal", "partidas": 4}, "r4": {"id": "r4", "nivel": "principal", "partidas": 2}})
+    return next(g["fase"] for g in gs if g["id"] == "pre9")
+check("con la ronda completa, la última victoria de quien entra directo es de la preliminar", (ronda_llena(4), ronda_llena(3)) == (None, "r8"), (ronda_llena(4), ronda_llena(3)))
 dias = [("2011-08-01", 21), ("2011-08-24", 16), ("2011-08-25", 24), ("2011-10-04", 8), ("2011-10-05", 4)]
 tg = [dict(id=f"{d}-{i}", date=d, visible=1, fase=None, dicen="r32", pais="", rd="") for d, n in dias for i in range(n)]
 comp._grupos(tg, "grupos")
