@@ -73,7 +73,7 @@ check("terminada: el cuadro manda sobre otra fuente, que rellena huecos si caben
       == {"r8": ["q1", "q2", "q3"], None: ["q4"], "r4": ["s1", "s2"], "final": ["f"], "titulo": ["t1", "t2", "t3", "t4"]})
 lleno = deduce(R8 + [(f"z{i}", 30 + 2 * i, 31 + 2 * i, f"2026-02-0{4 + i}", None, "r8") for i in range(3)] + R4 + [("f", 3, 5, "2026-04-01")] + TIT)
 check("terminada: ni una más de las que caben en la ronda", lleno["r8"] == ["q1", "q2", "z0", "z1"], lleno)
-r4 = [("a1", 1, 7, "2026-02-25"), ("a2", 5, 8, "2026-02-25"), ("a3", 3, 9, "2026-02-25"), ("a4", 6, 10, "2026-02-25")]
+r4 = [("a1", 1, 7, "2026-02-25"), ("a2", 5, 8, "2026-02-25"), ("a3", 3, 11, "2026-02-25"), ("a4", 6, 10, "2026-02-25")]
 F16 = T["fases"][:3] + [{"id": "r8", "nivel": "principal", "partidas": 4}, {"id": "r16", "nivel": "principal", "partidas": 8}, T["fases"][-1]]
 suelta = [("z", 1, 20, "2026-01-02")] + r4 + R4 + [("f", 3, 5, "2026-04-01")] + TIT
 check("empezó con menos jugadores: una victoria suelta de antes no hace una ronda más", deduce(suelta, fases=F16).get("r16") is None and deduce(suelta, fases=F16)["r8"] == ["a1", "a2", "a3", "a4"]
