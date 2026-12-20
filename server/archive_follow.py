@@ -342,21 +342,26 @@ def _competition(con, slug, eid, blocks):
     partidas tocan («expected») y si se pliega (las preliminares). {} si no está configurado."""
     if not _cols(con, "ar_phases"):
         return {}
-    fases = {n: (lo, hi) for n, lo, hi in con.execute("SELECT nombre, min_partidas, max_partidas FROM ar_phases WHERE tournament_slug = ?", (slug,))}
+    if "toca" not in _cols(con, "ar_phases"):                # catálogo de antes de este código: hasta la próxima pasada, la lista
+        return {}
+    fases = con.execute("SELECT nombre, fase, min_partidas, mejor_de, toca FROM ar_phases WHERE tournament_slug = ? ORDER BY ord DESC", (slug,)).fetchall()
     if not fases:
         return {}
+    toca = {f[0]: f[4] for f in fases}
     for b in blocks:
-        lo, hi = fases.get(b["section"], (None, None))
-        b["expected"] = None if hi is None else str(hi) if lo == hi else f"{lo}–{hi}"
+        b["expected"] = toca.get(b["section"])
         b["fold"] = b["nivel"] == "preliminar"
         if len(b["rounds"]) == 1 and b["rounds"][0][0] == b["section"]:
             b["rounds"][0][0] = ""                            # la ronda es la propia fase: no se repite
-    # cuadro: las rondas de la primera a la final, si es una eliminatoria (cada una con la mitad de cruces que la anterior)
-    cuadro = con.execute("""SELECT nombre, nivel, min_partidas, max_partidas FROM ar_phases WHERE tournament_slug = ? AND nivel IN ('titulo', 'principal')
-                            ORDER BY ord DESC""", (slug,)).fetchall()
-    cruces = [2 ** (len(cuadro) - 1 - i) for i in range(len(cuadro))]
-    es = len(cuadro) >= 2 and all(r[3] for r in cuadro) and all(r[1] == "titulo" or r[2] == n for r, n in zip(cuadro, cruces))
-    bracket = [{"name": r[0], "slots": n, "wins": r[2] if r[1] == "titulo" else 1} for r, n in zip(cuadro, cruces)] if es else None   # wins: partidas para pasar
+    # cuadro: las rondas de la primera a la final (o al título). slots: cruces que caben; games: los que se juegan (menos si en la
+    # ronda siguiente entra gente directa); wins: partidas que hay que ganar para pasar
+    bracket = []
+    for nombre, fase, lo, mejor, _ in fases:
+        if re.fullmatch(r"titulo|final|r\d+", fase):
+            n = int(fase[1:]) // 2 if fase[0] == "r" else 1
+            bracket.append({"id": fase, "name": nombre, "slots": n, "games": n if mejor else min(lo or n, n), "wins": mejor // 2 + 1 if mejor else 1})
+    if len(bracket) < 2:
+        bracket = None
     info = {}
     for campo, valor, ed in con.execute("""SELECT campo, valor, edition_id FROM ar_tournament_info WHERE tournament_slug = ? AND (edition_id IS NULL OR edition_id = ?)
                                            ORDER BY edition_id IS NOT NULL, ord""", (slug, eid)):

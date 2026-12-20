@@ -1,0 +1,29 @@
+{
+  "torneo": "tengen",
+  "nombre": "Tengen",
+  "nombre_local": "天元戦",
+  "playgo": ["Tengen"],
+  "buscar": "\\btengen\\b|天元戦",
+  "cuadro": 32,
+  "fases": [
+    {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": 5},
+    {"id": "final", "nombre": "Challenger decision", "nivel": "principal", "partidas": 1},
+    {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
+    {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
+    {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": 8},
+    {"id": "r32", "nombre": "Round of 32", "nivel": "principal", "partidas": 16},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar", "por_grupo": true}
+  ],
+  "traducciones": [
+    {"fuente": "kifubara", "ronda": "Round 1", "fase": "r32"},
+    {"fuente": "kifubara", "ronda": "Round 1, extra game", "fase": "r32"},
+    {"fuente": "kifubara", "ronda": "Round 2", "fase": "r16"},
+    {"fuente": "kifubara", "ronda": "Round 3", "fase": "r8"}
+  ],
+  "ficha": [
+    {"campo": "Host", "valor": "Three-newspaper alliance (Shimbun Sansha Rengo)", "fuente": "https://www.hokkaido-np.co.jp/article/1393148/", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Nihon Ki-in and Kansai Ki-in", "fuente": "https://nihonkiin.or.jp/event/docs/2024/tengen50_2.pdf", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "32-player knockout for the challenger, then best-of-5 against the holder", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "3 h each", "fuente": "https://www.hokkaido-np.co.jp/article/1393148/", "fecha": "2026-12-20"}
+  ]
+}

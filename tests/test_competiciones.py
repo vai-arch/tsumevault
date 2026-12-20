@@ -38,6 +38,41 @@ check("la traducción configurada manda, solo en su fuente", comp.clasificar(C2,
       and comp.clasificar(C2, "playgo", "", "Round 1")[0] is None)
 check("partidas esperadas", [comp.esperadas(f) for f in C["fases"]] == [(2, 3), (2, 2), (4, 4), (8, 8), (16, 16), None])
 
+# ── cuadro con entradas directas, aspirante y campeón que espera: la ronda se deduce de la final hacia atrás ──
+T = {"fases": [{"id": "titulo", "nivel": "titulo", "al_mejor_de": 5}, {"id": "final", "nivel": "principal", "partidas": 1}, {"id": "r4", "nivel": "principal", "al_mejor_de": [1, 3]},
+               {"id": "r8", "nivel": "principal", "partidas": [2, 4]}, {"id": "tercero", "nivel": "principal"}, {"id": "pre", "nivel": "preliminar", "por_grupo": True}], "cuadro": 8}
+for args, exp in [(("gte", "Title match", "1st round"), ("titulo", "")), (("gte", "Tournament table", "Challenger decision match"), ("final", "")), (("kifubara", "", "Challengers' Final"), ("final", "")),
+                  (("kifubara", "", "Final, Game 1"), ("titulo", "")), (("kifubara", "", "Quarter-final"), ("r8", "")), (("gte", "Tournament table", "Semifinals"), ("r4", "")),
+                  (("gte", "Preliminary tournament A", "Final"), ("pre", "A")), (("kifubara", "", "Preliminary B"), ("pre", "B")), (("kifubara", "", "A Preliminary, Group Final"), ("pre", "A")),
+                  (("gte", "3rd place decision match", "Result"), ("tercero", ""))]:
+    check(f"con título, clasificar {args}", comp.clasificar(T, *args)[:2] == exp, comp.clasificar(T, *args))
+check("esperadas: a varias partidas por cruce, y lo que cambia con los años", [comp.esperadas(f) for f in T["fases"]] == [(3, 5), (1, 1), (2, 6), (2, 4), None, None]
+      and [comp._toca(f) for f in T["fases"]] == ["3–5", "1", None, None, None, None] and comp.del_cuadro(T) == ["r8", "r4", "final", "titulo"])
+def deduce(partidas, abierta=False, fases=T["fases"]):
+    """partidas: (id, ganador, perdedor, fecha[, fase que dice GtE[, fase que dice otra fuente]]) → {fase: ids}."""
+    gs = [dict(id=p[0], b=p[1], w=p[2], gana=None if p[0].endswith("?") else p[1], date=p[3], fase=p[4] if len(p) > 4 else None, dicen=p[5] if len(p) > 5 else None,
+               pais="", nb="JP", nw="JP", visible=1) for p in partidas]
+    comp._deducir(gs, comp.del_cuadro({"fases": fases}), {f["id"]: f for f in fases}, abierta)
+    out = {}
+    for g in gs:
+        out.setdefault(g["fase"], []).append(g["id"])
+    return out
+PRE = [("p1", 1, 20, "2026-01-02"), ("p2", 5, 21, "2026-01-03"), ("p3", 22, 20, "2026-02-03")]
+R8 = [("q1", 1, 2, "2026-02-01"), ("q2", 3, 4, "2026-02-02")]
+R4 = [("s1", 5, 1, "2026-03-01"), ("s2", 3, 6, "2026-03-02")]                                   # 5 y 6 entran en semifinales
+TIT = [("t1", 9, 3, "2026-06-01"), ("t2", 3, 9, "2026-06-02"), ("t3", 3, 9, "2026-06-03"), ("t4", 3, 9, "2026-06-04")]
+check("sin ninguna etiqueta: título, aspirante, semifinales, primera ronda y preliminares (una victoria de preliminar no es la ronda de quien entra directo)",
+      deduce(PRE + R8 + R4 + [("f", 3, 5, "2026-04-01")] + TIT) == {"pre": ["p1", "p2", "p3"], "r8": ["q1", "q2"], "r4": ["s1", "s2"], "final": ["f"], "titulo": ["t1", "t2", "t3", "t4"]},
+      deduce(PRE + R8 + R4 + [("f", 3, 5, "2026-04-01")] + TIT))
+check("primeras ediciones, sin campeón que espere: de las semifinales al título", deduce(R8 + R4 + [(a, b, {3: 5}.get(b, 3) if b == 3 else 3, d) for a, b, _, d in [("t1", 5, 0, "2026-06-01"), ("t2", 3, 0, "2026-06-02"), ("t3", 3, 0, "2026-06-03")]])
+      == {"r8": ["q1", "q2"], "r4": ["s1", "s2"], "titulo": ["t1", "t2", "t3"]})
+check("faltan las partidas del título: la última, si es una y los dos vienen del cuadro, es la del aspirante", deduce(R8 + R4 + [("f", 3, 5, "2026-04-01")])["final"] == ["f"])
+check("a varias partidas, y la que se repite por empate, en el mismo cruce; otra de los mismos dos, no", deduce([("q0?", 1, 2, "2026-01-30"), ("qx", 2, 1, "2025-12-30")] + R8 + [("s0", 1, 5, "2026-02-27")] + R4 + [("f", 3, 5, "2026-04-01")] + TIT)
+      == {"r8": ["q0?", "q1", "q2"], "pre": ["qx"], "r4": ["s0", "s1", "s2"], "final": ["f"], "titulo": ["t1", "t2", "t3", "t4"]})
+check("terminada: el cuadro manda sobre otra fuente, que rellena huecos si caben", deduce([R8[0] + (None, "r4"), R8[1], ("q3", 7, 8, "2026-02-03", None, "r8"), ("q4", 7, 2, "2026-02-04", None, "r8")] + R4 + [("f", 3, 5, "2026-04-01")] + TIT)
+      == {"r8": ["q1", "q2", "q3"], None: ["q4"], "r4": ["s1", "s2"], "final": ["f"], "titulo": ["t1", "t2", "t3", "t4"]})
+check("en juego: la última partida no es la final", deduce(R8 + R4, True) == {None: ["q1", "q2", "s1", "s2"]})
+
 # ── informe: 32 jugadores, la edición 1 entera en GtE menos una semifinal; archivo con el esquema de verdad ──
 os.makedirs(os.path.join(DATA, "gte", "wr", "world-go-immortal")); os.makedirs(os.path.join(DATA, "kifubara"))
 db = sqlite3.connect(os.path.join(DATA, "archive.db")); db.executescript(kifu_build.SCHEMA)
@@ -202,6 +237,7 @@ check("sin_edicion", [comp.sin_edicion(x) for x in ("2nd World Qixian Cup China"
 def otra_vez():
     for tb in ("ar_warnings", "ar_phases", "ar_tournament_info", "ar_participants", "ar_tournament_names"):
         db.execute("DELETE FROM " + tb)
+    db.execute("UPDATE ar_games SET nivel = 'principal', ronda = NULL")
     comp.aplicar(db, DAT, av.append, {"etiquetas": {"s1": ("Tournament table", "1st round"), "s2": ("Tournament table", "Semifinals"), "f1": ("Tournament table", "Final 1st round")},
                                       "ediciones": {}}, {"KB Copa": ("copa", True)}, CONF)
     return {t_: d for t_, d in q("SELECT tipo, detalle FROM ar_warnings WHERE tournament_slug = 'copa'")}
@@ -221,7 +257,7 @@ check("edición: bloques con lo esperado, preliminares plegadas, la ronda no rep
       == [("Final", "2–3", False, ["Game 1", "Game 2"]), ("Semifinals", "2", False, [""]), ("Preliminary · Korea", None, True, [""]), ("Unsorted", None, True, [""])], ed["blocks"])
 check("edición: ficha (lo de la edición pisa lo general), jugadores y campeón", ed["info"] == [["Time", "1 h"], ["Prizes", "20"]] and ed["players"][0][0] == "Korea" and ed["champion"]["name"] == "Ana"
       and ed["champion"]["score"] == "2–0", (ed["info"], ed["players"], ed["champion"]))
-check("edición: rondas del cuadro, de la primera a la final", ed["bracket"] == [{"name": "Semifinals", "slots": 2, "wins": 1}, {"name": "Final", "slots": 1, "wins": 2}], ed["bracket"])
+check("edición: rondas del cuadro, de la primera a la final", ed["bracket"] == [{"id": "r4", "name": "Semifinals", "slots": 2, "games": 2, "wins": 1}, {"id": "final", "name": "Final", "slots": 1, "games": 1, "wins": 2}], ed["bracket"])
 check("torneo sin configurar: nada nuevo", "info" not in af.handle_edition({"id": ["2"]}) and "fold" not in af.handle_edition({"id": ["2"]})["blocks"][0])
 tr = {t_["slug"]: t_ for t_ in aa.handle_tree({})["tournaments"]}
 check("árbol: nombre nuestro y los otros, para buscar", tr["copa"]["name"] == "Copa" and "La Copa" in tr["copa"]["names"] and tr["otro"]["names"] == [])

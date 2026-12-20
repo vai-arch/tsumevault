@@ -94,7 +94,7 @@ check('ficha: nombre local igual al nombre no se repite', R(`arTournamentCard({ 
 
 // ── cuadro ──
 const BG = (id, b, w, win, date) => ({ id, date, black_id: b, black: 'P' + b, white_id: w, white: 'P' + w, winner_id: win, result: win === b ? 'B+R' : 'W+R', has_sgf: true });
-const PH = [{ name: 'QF', slots: 4, wins: 1 }, { name: 'SF', slots: 2, wins: 1 }, { name: 'Final', slots: 1, wins: 2 }];
+const PH = [{ id: 'r8', name: 'QF', slots: 4, games: 4, wins: 1 }, { id: 'r4', name: 'SF', slots: 2, games: 2, wins: 1 }, { id: 'final', name: 'Final', slots: 1, games: 1, wins: 2 }];
 const BB = (qf, sf, f) => [['QF', qf], ['SF', sf], ['Final', f]].map(([section, gs]) => ({ section, rounds: [['', gs]] }));
 const QF = [BG('a', 1, 2, 1, '2026-01-01'), BG('b', 3, 4, 4, '2026-01-01'), BG('c', 5, 6, 6, '2026-01-02'), BG('d', 7, 8, 7, '2026-01-02')];
 const br = (qf, sf, f) => R(`arBracket(${JSON.stringify(PH)}, ${JSON.stringify(BB(qf, sf, f))})`);
@@ -115,6 +115,23 @@ check('cuadro sin resultados: no desvela quién pasó', R(`arBracketName(FB, 0, 
 ctx.HB = half;
 check('cuadro: fechas de la ronda, jugadas o anunciadas', R(`arBracketWhen(HB, 0, [])`) === R(`arShortDate('2026-01-01') + ' – ' + arShortDate('2026-01-02')`)
   && R(`arBracketWhen(HB, 2, [{ date: '2026-02-01', until: null, name: 'Copa semifinals' }, { date: '2026-02-05', until: null, name: 'Copa final' }])`) === R(`arShortDate('2026-02-05')`));
+
+// entradas directas y campeón que espera
+const PT = [{ id: 'r8', name: 'QF', slots: 4, games: 2, wins: 1 }, { id: 'r4', name: 'SF', slots: 2, games: 2, wins: 1 }, { id: 'final', name: 'Final', slots: 1, games: 1, wins: 1 }, { id: 'titulo', name: 'T', slots: 1, games: 1, wins: 3 }];
+const bt = (qf, sf, f, t, closed) => R(`arBracket(${JSON.stringify(PT)}, ${JSON.stringify([...BB(qf, sf, f), { section: 'T', rounds: [['', t]] }])}, ${!!closed})`);
+const SF2 = [BG('e', 1, 10, 1, '2026-01-03'), BG('f', 11, 6, 6, '2026-01-03')], T2 = [BG('t1', 99, 6, 6, '2026-03-01'), BG('t2', 6, 99, 6, '2026-03-02')];
+ctx.TB = bt([QF[0], QF[2]], SF2, [BG('g', 1, 6, 6, '2026-02-01')], T2, true);
+check('cuadro con entradas directas: hueco en la ronda anterior, y el aspirante llega recto al título', eq(ids(ctx.TB), [['a', null, null, 'c'], ['e', 'f'], ['g'], ['t1t2']]), JSON.stringify(ids(ctx.TB)));
+const dir = (k, j, w) => R(`arBracketDirect(TB, ${k}, ${j}, TB[${k}].slots[${j}].${w})`);
+check('cuadro: quién entra directo', eq([dir(1, 0, 'a'), dir(1, 0, 'b'), dir(1, 1, 'a'), dir(2, 0, 'a'), dir(3, 0, 'a'), dir(3, 0, 'b')], ['', 'seeded', 'seeded', '', 'titleholder', '']));
+check('cuadro sin resultados: los directos sí se nombran', R(`arBracketName(TB, 1, 0, TB[1].slots[0].b, false)`) === 'P10' && R(`arBracketName(TB, 3, 0, TB[3].slots[0].b, false)`) === 'Hidden');
+check('cuadro: siguiente rival hacia el título, y jugadores de cada ronda', R(`arBracketNext(TB, 2, 0).name`) === 'P99' && eq(R(`TB.map(arBracketSize)`), [6, 4, 2, 2]));
+check('cuadro: edición terminada, gana quien más tenga; en juego, aún no', ctx.TB[3].slots[0].winner === 6 && bt([], [], [], T2, false)[2].slots[0].winner === null && bt([], [], [], [], false) === null);
+check('cuadro: sin decisión del aspirante, del título a las semifinales', eq(ids(bt([], [BG('e', 1, 10, 1, '2026-01-03'), BG('f', 11, 6, 6, '2026-01-03')], [], [BG('t', 6, 1, 6, '2026-03-01')], true)), [[null, null, null, null], ['f', 'e'], ['t']]));
+check('cuadro en juego: lo que falta por jugar de cada ronda', eq(bt([QF[0]], [], [], []).map(r => r.pending), [1, 2, 1, 1]) && eq(ctx.TB.map(r => r.pending), [0, 0, 0, 0]));
+ctx.PB = bt([QF[0]], [], [], []);
+check('cuadro: fechas anunciadas del aspirante y del título', R(`arBracketWhen(PB, 3, [{ date: '2026-02-05', name: 'X title match 1' }, { date: '2026-02-07', name: 'X title match 2' }])`) === R(`arShortDate('2026-02-05') + ' – ' + arShortDate('2026-02-07')`)
+  && R(`arBracketWhen(PB, 2, [{ date: '2026-02-05', name: 'X challenger decision match' }])`) === R(`arShortDate('2026-02-05')`));
 
 // ── SGF con nombres en coreano o chino ──
 const KO = '(;GM[1]SZ[19]PB[스웨]PW[신민준]BR[9단]WR[九段]EV[2026 신한은행배 32강]GN[2026 신한은행배]RE[W+0.5];B[pd]C[PB\\[스웨\\]])';

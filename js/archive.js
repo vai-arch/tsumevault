@@ -871,7 +871,7 @@ function arRenderEdition(box, d) {
     }
   }
   if (!d.blocks.length) box.appendChild(arEl('div', 'msg', 'No games'));
-  const rounds = d.bracket && arBracket(d.bracket, d.blocks);
+  const rounds = d.bracket && arBracket(d.bracket, d.blocks, !e.open);
   if (rounds) {
     arRenderBracketOrList(box, d, rounds);
     arRenderBlocks(box, d.blocks.filter(b => !d.bracket.some(p => p.name === b.section)));
@@ -903,11 +903,13 @@ function arRenderBlocks(box, blocks) {
 }
 
 // ── cuadro de una eliminatoria ──
-// Rondas de la primera a la final: [{name, wins, slots: [cruce | null]}]. Cada cruce: {games, a, b, na, nb, winner}. Los huecos
-// van de la última ronda jugada hacia atrás: las partidas 2j y 2j+1 de una ronda son las de los dos jugadores del cruce j de la
-// siguiente. Así las líneas cuadran aunque los cruces se sorteen de nuevo entre rondas. null si no cabe en un cuadro.
-function arBracket(phases, blocks) {
-  const rounds = phases.map(p => {
+// Rondas de la primera a la final: [{id, name, wins, games, played, pending, slots: [cruce | null]}]. Cada cruce: {games, a, b,
+// na, nb, winner}. Los huecos van de la última ronda jugada hacia atrás: las partidas 2j y 2j+1 de una ronda son las de los dos
+// jugadores del cruce j de la siguiente. Así las líneas cuadran aunque los cruces se sorteen de nuevo entre rondas, y quien entra
+// directo en una ronda deja un hueco en la anterior. Al título («titulo») va quien gana la única partida de antes («final»).
+// closed: edición terminada. null si no ha empezado o no cabe en un cuadro.
+function arBracket(phases, blocks, closed) {
+  let rounds = phases.map(p => {
     const ties = new Map();
     for (const b of blocks) if (b.section === p.name) for (const [, gs] of b.rounds) for (const g of gs) {
       const k = [g.black_id, g.white_id].sort().join('-');
@@ -918,11 +920,13 @@ function arBracket(phases, blocks) {
       t.games.sort((x, y) => (x.date || '') < (y.date || '') ? -1 : (x.date || '') > (y.date || '') ? 1 : 0);
       t.na = t.games.filter(g => g.winner_id === t.a.id).length;
       t.nb = t.games.filter(g => g.winner_id === t.b.id).length;
-      t.winner = t.na >= p.wins && t.na > t.nb ? t.a.id : t.nb >= p.wins && t.nb > t.na ? t.b.id : null;
+      t.winner = (closed || t.na >= p.wins) && t.na > t.nb ? t.a.id : (closed || t.nb >= p.wins) && t.nb > t.na ? t.b.id : null;
     }
-    return { name: p.name, wins: p.wins, size: p.slots, ties: [...ties.values()] };
+    return { id: p.id, name: p.name, wins: p.wins, games: p.games, played: ties.size, size: p.slots, ties: [...ties.values()] };
   });
-  if (rounds.some(r => r.ties.length > r.size)) return null;
+  if (rounds.every(r => !r.played) || rounds.some(r => r.played > r.size)) return null;
+  // sin campeón que espere (las primeras ediciones), las semifinales dan paso directo al título
+  if (rounds.some(r => r.id === 'titulo' && r.played)) rounds = rounds.filter(r => r.id !== 'final' || r.played);
   let next = null;
   for (const r of [...rounds].reverse()) {
     const free = new Set(r.ties);
@@ -930,10 +934,11 @@ function arBracket(phases, blocks) {
     if (next) next.slots.forEach((t, j) => {
       if (t) [t.a, t.b].forEach((p, i) => {
         const from = r.ties.find(x => free.has(x) && x.winner === p.id);
-        if (from) { r.slots[2 * j + i] = from; free.delete(from); }
+        if (from) { r.slots[r.size === next.slots.length ? j : 2 * j + i] = from; free.delete(from); }
       });
     });
     for (const t of free) r.slots[r.slots.indexOf(null)] = t;
+    r.pending = closed || (next && next.played) ? 0 : Math.max(0, r.games - r.played);
     delete r.ties; delete r.size;
     next = r;
   }
@@ -942,10 +947,26 @@ function arBracket(phases, blocks) {
 
 // de qué partida de la ronda anterior viene un jugador, y contra quién juega después el que pasa
 function arBracketFrom(rounds, k, j, player) {
-  return k ? [rounds[k - 1].slots[2 * j], rounds[k - 1].slots[2 * j + 1]].find(t => t && t.winner === player.id) || null : null;
+  if (!k) return null;
+  const prev = rounds[k - 1].slots;
+  return (prev.length === rounds[k].slots.length ? [prev[j]] : [prev[2 * j], prev[2 * j + 1]]).find(t => t && t.winner === player.id) || null;
+}
+
+// quien no viene de la ronda anterior: 'titleholder', 'seeded' o '' (viene de ella, o falta su partida y no se sabe)
+function arBracketDirect(rounds, k, j, player) {
+  if (!k || arBracketFrom(rounds, k, j, player)) return '';
+  const t = rounds[k].slots[j], prev = rounds[k - 1];
+  if (rounds[k].id === 'titulo') return arBracketFrom(rounds, k, j, t.a.id === player.id ? t.b : t.a) ? 'titleholder' : '';
+  return prev.games < prev.slots.length && prev.played === prev.games ? 'seeded' : '';
+}
+
+// jugadores que quedan al empezar una ronda, contando los que entran en la siguiente
+function arBracketSize(r) {
+  return r.slots.length + (r.played <= r.games ? r.games : r.slots.length);
 }
 function arBracketNext(rounds, k, j) {
-  const t = rounds[k].slots[j], up = rounds[k + 1] && rounds[k + 1].slots[j >> 1];
+  const t = rounds[k].slots[j], next = rounds[k + 1] && rounds[k + 1].slots;
+  const up = next && next[next.length === rounds[k].slots.length ? j : j >> 1];
   if (!t || t.winner === null || !up) return null;
   return up.a.id === t.winner ? up.b : up.b.id === t.winner ? up.a : null;
 }
@@ -953,15 +974,20 @@ function arBracketNext(rounds, k, j) {
 // nombre de un jugador en el cuadro. Sin resultados no se dice quién ha pasado: en la segunda ronda, los dos de la partida de
 // la que sale («Shi Yue / Shin Minjun»); más adelante, nada
 function arBracketName(rounds, k, j, player, res) {
-  if (res || !k) return player.name || '?';
+  if (res || !k || arBracketDirect(rounds, k, j, player)) return player.name || '?';
   const from = k === 1 && arBracketFrom(rounds, k, j, player);
   return from ? `${from.a.name} / ${from.b.name}` : 'Hidden';
 }
 
-// fechas de una ronda: las de sus partidas o, si no se ha jugado, las anunciadas («… 2nd round», «… semifinals»)
+// fechas de una ronda: las de sus partidas o, si no se ha jugado, las anunciadas («… 2nd round», «… semifinals», «… title match 1»)
 function arBracketWhen(rounds, k, events) {
   const days = rounds[k].slots.flatMap(t => t ? t.games.map(g => (g.date || '').slice(0, 10)) : []).filter(Boolean).sort();
-  const of = (name) => { const m = /(\d+)(?:st|nd|rd|th) round/i.exec(name); return m && !/final/i.test(name) ? m[1] - 1 : /quarter/i.test(name) ? rounds.length - 3 : /semi/i.test(name) ? rounds.length - 2 : /final/i.test(name) ? rounds.length - 1 : -1; };
+  const id = (x) => rounds.findIndex(r => r.id === x);
+  const of = (name) => {
+    const m = /(\d+)(?:st|nd|rd|th) round/i.exec(name);
+    return m && !/final/i.test(name) ? m[1] - 1 : /quarter/i.test(name) ? id('r8') : /semi/i.test(name) ? id('r4') : /challenger/i.test(name) ? id('final')
+      : /title match/i.test(name) ? id('titulo') : /final/i.test(name) ? rounds.length - 1 : -1;
+  };
   if (!days.length) for (const v of events || []) if (of(v.name) === k) days.push(v.date, v.until || v.date);
   if (!days.length) return '';
   const [a, b] = [days[0], days[days.length - 1]].map(arShortDate);
@@ -1022,8 +1048,9 @@ function arBracketTie(rounds, k, j, cc, opts) {
     row.appendChild(arEl('span', res && t.winner !== null ? (t.winner === p.id ? 'win-n' : 'lose-n') : '', arBracketName(rounds, k, j, p, res)));
     row.lastChild.title = row.lastChild.textContent;
     if (res || !k) row.appendChild(arEl('span', 'bk-c', cc.get(p.id) || ''));
-    const from = opts.date && res && arBracketFrom(rounds, k, j, p);
-    const extra = !one && res ? String(n) : from ? 'beat ' + (from.a.id === p.id ? from.b : from.a).name : !opts.date && one && res && !i ? one.result || '' : '';
+    const from = opts.date && res && arBracketFrom(rounds, k, j, p), direct = arBracketDirect(rounds, k, j, p);
+    if (direct) { const s = arEl('span', 'bk-c bk-dir', direct === 'seeded' ? 'S' : '★'); s.title = direct === 'seeded' ? 'Seeded into this round' : 'Titleholder'; row.appendChild(s); }
+    const extra = !one && res ? String(n) : direct && opts.date ? direct : from ? 'beat ' + (from.a.id === p.id ? from.b : from.a).name : !opts.date && one && res && !i ? one.result || '' : '';
     if (extra) row.appendChild(arEl('span', 'bk-x', extra));
     main.appendChild(row);
   });
@@ -1047,14 +1074,14 @@ function arRenderBracketTabs(body, d, rounds, cc) {
   const k = arBracketTab.k, go = (n) => { arBracketTab.k = n; arBracketDraw(); };
   const tabs = arEl('div', 'bk-tabs');
   rounds.forEach((r, i) => {
-    const b = arEl('button', i === k ? 'on' : '', i === rounds.length - 1 ? 'Final' : String(2 * r.slots.length));
+    const b = arEl('button', i === k ? 'on' : '', r.id === 'titulo' ? 'Title' : r.id !== 'final' ? String(arBracketSize(r)) : i === rounds.length - 1 ? 'Final' : 'Chall.');
     b.title = r.name; b.setAttribute('aria-pressed', i === k);
     b.onclick = () => go(i);
     tabs.appendChild(b);
   });
   body.appendChild(tabs);
-  const h = arEl('div', 'bk-r'), n = rounds[k].slots.filter(Boolean).length;
-  h.appendChild(arEl('span', '', rounds[k].name + (rounds[k].slots.length > 1 ? ` ${n}/${rounds[k].slots.length}` : '')));
+  const h = arEl('div', 'bk-r'), r = rounds[k];
+  h.appendChild(arEl('span', '', r.name + (r.slots.length > 1 ? ` ${r.played}/${r.played > r.games ? r.slots.length : r.games}` : '')));
   h.appendChild(arEl('span', '', arBracketWhen(rounds, k, d.events)));
   body.appendChild(h);
   rounds[k].slots.forEach((t, j) => {
@@ -1069,13 +1096,17 @@ function arRenderBracketTabs(body, d, rounds, cc) {
     }
     body.appendChild(c);
   });
-  if (n < rounds[k].slots.length) body.appendChild(arEl('div', 'bk-e', n ? `${rounds[k].slots.length - n} to be played` : 'To be played'));
+  if (r.pending) body.appendChild(arEl('div', 'bk-e', r.played ? `${r.pending} to be played` : 'To be played'));
+  else if (!r.played) body.appendChild(arEl('div', 'bk-e', 'No games'));
 }
 
 // el cuadro entero, con líneas de cada partida a la siguiente
 function arRenderBracketWide(body, d, rounds, cc) {
   const scroll = arEl('div', 'fv-scroll'), grid = arEl('div', 'bk-w');
+  grid.style.minWidth = rounds.length * 200 + 'px';
   rounds.forEach((r, k) => {
+    let pending = r.pending;
+    const straight = k && rounds[k - 1].slots.length === r.slots.length;
     const col = arEl('div', 'bk-col'), h = arEl('div', 'bk-ch'), cells = arEl('div', 'bk-cells');
     cells.style.height = rounds[0].slots.length * 56 + 'px';
     h.appendChild(arEl('div', '', r.name));
@@ -1084,11 +1115,12 @@ function arRenderBracketWide(body, d, rounds, cc) {
       const cell = arEl('div', 'bk-cell');
       if (t) {
         const from = [t.a, t.b].map(p => arBracketFrom(rounds, k, j, p));
+        if (straight) { if (from[0] || from[1]) cell.appendChild(arEl('i', 'same')); from.fill(null); }
         if (from[0]) cell.appendChild(arEl('i', 'up'));
         if (from[1]) cell.appendChild(arEl('i', 'down'));
         if (from[0] || from[1]) cell.appendChild(arEl('i', 'in'));
         cell.appendChild(arBracketTie(rounds, k, j, cc, {}));
-      } else cell.appendChild(arEl('div', 'bk-tbd', 'To be played'));
+      } else if (pending-- > 0) cell.appendChild(arEl('div', 'bk-tbd', 'To be played'));
       cells.appendChild(cell);
     });
     col.appendChild(h); col.appendChild(cells); grid.appendChild(col);

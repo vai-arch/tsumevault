@@ -1,0 +1,30 @@
+{
+  "torneo": "lg-cup",
+  "nombre": "LG Cup",
+  "nombre_local": "LG배",
+  "playgo": ["LG Cup"],
+  "buscar": "\\blg\\b|LG배",
+  "cuadro": 32,
+  "fases": [
+    {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": [3, 5]},
+    {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
+    {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
+    {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": 8},
+    {"id": "r32", "nombre": "1st round", "nivel": "principal", "partidas": [8, 16]},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar", "por_pais": true}
+  ],
+  "traducciones": [
+    {"fuente": "kifubara", "ronda": "Round 1", "fase": "r32"},
+    {"fuente": "kifubara", "ronda": "Round 2", "fase": "r16"},
+    {"fuente": "kifubara", "ronda": "Round 3", "fase": "r8"}
+  ],
+  "ficha": [
+    {"campo": "Sponsor", "valor": "LG", "fuente": "https://en.wikipedia.com/wiki/LG_Cup_(Go)", "fecha": "2026-12-20"},
+    {"campo": "Host", "valor": "Chosun Ilbo", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Korea Baduk Association (Hanguk Kiwon)", "fuente": "https://www.kukinews.com/article/view/kuk202606090006", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "24-player knockout, 8 seeded into the round of 16, best-of-3 final", "fuente": "https://www.kukinews.com/article/view/kuk202606090006", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "3 h + 5 × 40 s byo-yomi", "fuente": "https://sports.khan.co.kr/article/202606091653013", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "₩300M winner · ₩100M runner-up", "fuente": "https://sports.khan.co.kr/article/202606091653013", "fecha": "2026-12-20"}
+  ],
+  "ediciones": {"31": [{"campo": "Venue", "valor": "Wangui Jimil hanok hotel, Jeonju", "fuente": "https://sports.khan.co.kr/article/202604221701013", "fecha": "2026-12-20"}]}
+}

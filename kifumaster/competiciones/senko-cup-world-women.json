@@ -1,0 +1,19 @@
+{
+  "torneo": "senko-cup-world-women",
+  "nombre": "Senko Cup World Women's",
+  "playgo": [],
+  "buscar": "senko.*world",
+  "cuadro": 8,
+  "ficha": [
+    {"campo": "Format", "valor": "8-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"}
+  ],
+  "fases": [
+    {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 1},
+    {"id": "tercero", "nombre": "3rd place match", "nivel": "principal"},
+    {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
+    {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4}
+  ],
+  "traducciones": [
+    {"fuente": "kifubara", "ronda": "Round 1", "fase": "r8"}
+  ]
+}

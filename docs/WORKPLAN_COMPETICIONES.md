@@ -204,6 +204,29 @@ hacia atrás, porque GtE puede volver a sortear entre rondas; si en una ronda ha
 menos de 1060 px libres, una ronda cada vez con pestañas; con más, el cuadro entero (tapa el panel Game, que ahí está vacío). Sin
 resultados, la segunda ronda dice «A / B» y las siguientes «Hidden». Los próximos cruces no están en las fuentes: salen al jugarse.
 
+## Formatos de los torneos seguidos (20-dic, rama `cuadro-entradas`)
+
+34 torneos, clasificados por su última edición terminada. ✅ = con su fichero.
+
+| tipo | nº | torneos | cómo se ve |
+|---|---|---|---|
+| A. Cuadro simple | 5 | World Go Immortal ✅, Samsung ✅, Senko World Women's ✅, Senko Women's Saikyo ✅, Women's Kuksu ✅ | cuadro |
+| B. Cuadro con entradas tardías | 8 | LG ✅, Chunlan, Ing, Lanke, Wu Qingyuan, GBA, NHK, Women's Kisung | cuadro; quien entra directo lleva una S |
+| C. Cuadro + título contra el campeón | 11 | Tengen ✅, Oza, Honinbo, Gosei, Judan, Women's Honinbo, Women's Kisei, Mingren, Tianyuan, Qisheng, Supreme Player | cuadro con una columna más; el campeón lleva ★ |
+| D. Liga + título | 3 | Kisei, Meijin, Women's Meijin | tabla cruzada (hecha) + serie; falta configurarlos |
+| E. Relevos, el que gana sigue | 1 | Nongshim | lista; vista por hacer |
+| F. Liga por equipos | 4 | Chinese City League A, Chinese Women's City League A, Korean Baduk League, Korean Women's Baduk League | lista; vista por hacer |
+| G. Con repesca | 2 | GS Caltex, Korean Myeongin | lista; hacen falta dos cuadros |
+
+Para B y C que quedan basta su fichero, sin código: fases con id `rN`, `final` (la del aspirante si hay `titulo`) y `titulo`.
+Si un dato ha cambiado con los años va como lista (`"partidas": [8, 16]`, `"al_mejor_de": [3, 5]`).
+
+**De dónde sale la ronda.** Solo las dos últimas ediciones tienen página de GtE guardada; las demás venían sin ronda. En una edición
+terminada se reconstruye de la final hacia atrás (la última victoria de cada jugador antes de una ronda es la anterior) y
+lo que digan kifubara o PlayGo solo rellena huecos, porque a veces llaman mal a la ronda. Los avisos de huecos y de «sin fase» son solo de
+las tres últimas ediciones: a las antiguas les faltan partidas que no están en ninguna fuente. Las fases de grupos de la Samsung
+(doble eliminación, hacia las ediciones 14–23) se quedan en parte en «Unsorted».
+
 Pendiente: CO3 (corregir desde la app), SGF de GtE primero (CO4), los alias de los 30 jugadores parecidos (K10). En CO3, las
 correcciones de fase tienen que aplicarse después de `competiciones.aplicar` (hoy el «nivel» de `correcciones.txt` va antes y en una
 competición configurada lo decide su fase).

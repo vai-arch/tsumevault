@@ -5,8 +5,12 @@ rehace sus secciones (una por fase y, en las preliminares, una por país); relle
 ar_tournament_info y ar_participants; y deja en ar_warnings lo que hay que mirar (lo enseña Audit). Los torneos sin
 configurar no se tocan. Si una competición falla, se queda como estaba y se avisa: no para la pasada diaria.
 
-La fase de una partida, por orden: GtE, lo que digan las otras fuentes, el propio cuadro (quien ganó la ronda anterior
-está en la siguiente) y, antes de que empiece el cuadro, la preliminar de su país. Si nada lo aclara, «Unsorted».
+La fase de una partida, por orden: GtE, lo que digan las otras fuentes, el propio cuadro (quien ganó la ronda anterior está
+en la siguiente) y, antes de que empiece, la preliminar. En una edición terminada se va de la final hacia atrás y el cuadro
+manda sobre las otras fuentes, que a veces llaman mal a la ronda. Si nada lo aclara, «Unsorted».
+
+Fases del cuadro, por su id: «rN» (quedan N jugadores), «final» y, si el ganador reta al campeón, «titulo» (entonces «final»
+es la decisión del aspirante). Las demás (preliminares, terceros puestos…) llevan el id que se quiera.
 """
 import collections, csv, datetime, difflib, glob, json, os, re
 
@@ -23,6 +27,10 @@ PRELIMINAR = re.compile(r"prelim|qualif|예선|선발|予選|预选|选拔", re.
 SEMIS = re.compile(r"semi-?\s*final|준결승|準決勝|半决赛", re.I)
 CUARTOS = re.compile(r"quarter-?\s*final|준준결승|準々決勝", re.I)
 FINAL = re.compile(r"\bfinals?\b|결승|決勝|决赛", re.I)
+ASPIRANTE = re.compile(r"challenger|挑戦者決定", re.I)
+TITULO = re.compile(r"\btitle match\b|挑戦手合|도전기", re.I)
+TERCERO = re.compile(r"\b(?:3rd|third)[- ]place\b|3.?4위|3位決定", re.I)
+GRUPO = re.compile(r"\b(?:prelim\w*|tournament)\s+([A-E])\b|\b([A-E])\s+prelim", re.I)
 TAMANO = re.compile(r"\b(?:round of|last|best|top)\s*(\d+)\b|(\d+)\s*(?:강|强|強)", re.I)
 ORDINAL = re.compile(r"\b(\d+)(?:st|nd|rd|th)\s+round\b|\bround\s+(\d+)\b", re.I)
 EDICION = re.compile(r"^\s*(?:\d+(?:st|nd|rd|th)\s+|(?:19|20)\d\d\s*|제?\s*\d+\s*회\s*|第\s*\d+\s*[届屆回]\s*)", re.I)
@@ -35,7 +43,8 @@ CREATE TABLE IF NOT EXISTS ar_tournament_info (                       -- ficha: 
   tournament_slug TEXT NOT NULL, edition_id INTEGER, campo TEXT NOT NULL, valor TEXT NOT NULL, fuente TEXT, fecha TEXT, ord INTEGER);
 CREATE TABLE IF NOT EXISTS ar_phases (                                -- fases de las competiciones configuradas, de la final hacia abajo
   tournament_slug TEXT NOT NULL, fase TEXT NOT NULL, nombre TEXT NOT NULL, nivel TEXT NOT NULL, ord INTEGER NOT NULL,
-  min_partidas INTEGER, max_partidas INTEGER, PRIMARY KEY (tournament_slug, fase));
+  min_partidas INTEGER, max_partidas INTEGER, mejor_de INTEGER,     -- mejor_de: si cada cruce es a varias partidas, a cuántas
+  toca TEXT, PRIMARY KEY (tournament_slug, fase));                  -- toca: cuántas partidas tocan, para enseñarlo («16», «2–3»); NULL si cambia según la edición
 CREATE TABLE IF NOT EXISTS ar_participants (                          -- quién juega el cuadro: forma = qualified | seed | NULL
   edition_id INTEGER NOT NULL, player_id INTEGER NOT NULL, pais TEXT, forma TEXT, PRIMARY KEY (edition_id, player_id));
 CREATE TABLE IF NOT EXISTS ar_warnings (                              -- lo que Audit enseña (los tipos, en AVISOS de server/archive_follow.py)
@@ -70,6 +79,15 @@ def sin_edicion(nombre):
     return re.sub(r"\s+", " ", EDICION.sub("", nombre or "")).strip()
 
 
+def del_cuadro(conf):
+    """Ids de las fases del cuadro, de la primera ronda a la final o al título."""
+    return [f["id"] for f in reversed(conf["fases"]) if re.fullmatch(r"titulo|final|r\d+", f["id"])]
+
+
+def cruces(fase_id):
+    return int(fase_id[1:]) // 2 if fase_id[0] == "r" else 1
+
+
 def _tamano(conf, n):
     """Fase del cuadro en la que quedan n jugadores."""
     f = "final" if n == 2 else f"r{n}"
@@ -85,8 +103,16 @@ def clasificar(conf, fuente, seccion, ronda):
             return t["fase"], t.get("pais", "") or pais(seccion), ronda
     ids = {x["id"] for x in conf["fases"]}
     texto = f"{seccion} {ronda}"
+    if TERCERO.search(texto):
+        return ("tercero", "", ronda) if "tercero" in ids else (None, "", "")
     if PRELIMINAR.search(texto):
-        return ("pre", pais(texto), ronda) if "pre" in ids else (None, "", "")
+        m = GRUPO.search(texto)
+        return ("pre", pais(texto) or (m and (m.group(1) or m.group(2)).upper()) or "", ronda) if "pre" in ids else (None, "", "")
+    if "titulo" in ids:                                      # el cuadro decide al aspirante; la «Final» a secas es ya el título
+        if ASPIRANTE.search(ronda):
+            return "final", "", ronda
+        if TITULO.search(texto) or FINAL.search(ronda) and not SEMIS.search(ronda) and not CUARTOS.search(ronda):
+            return "titulo", "", ronda
     for rx, n in ((CUARTOS, 8), (SEMIS, 4), (FINAL, 2)):      # «준준결승» contiene «결승»: de más concreto a menos
         if rx.search(ronda):
             return _tamano(conf, n), "", ronda
@@ -101,11 +127,20 @@ def clasificar(conf, fuente, seccion, ronda):
 
 
 def esperadas(fase):
-    """(mínimo, máximo) de partidas de una fase, o None si no se sabe (preliminares, ligas)."""
+    """(mínimo, máximo) de partidas de una fase, o None si no se sabe (preliminares, ligas). Los dos datos pueden ser una
+    lista, si han cambiado con los años: "partidas": [8, 16], "al_mejor_de": [3, 5]."""
+    lista = lambda x: x if isinstance(x, list) else [x]
     if fase.get("al_mejor_de"):
-        n = fase["al_mejor_de"]
-        return n // 2 + 1, n
-    return (fase["partidas"], fase["partidas"]) if fase.get("partidas") else None
+        n, c = lista(fase["al_mejor_de"]), cruces(fase["id"])
+        return c * (min(n) // 2 + 1), c * max(n)
+    return (min(lista(fase["partidas"])), max(lista(fase["partidas"]))) if fase.get("partidas") else None
+
+
+def _toca(fase):
+    """Cuántas partidas tocan, como texto; None si depende de la edición."""
+    e = esperadas(fase)
+    cambia = any(isinstance(fase.get(k), list) for k in ("partidas", "al_mejor_de"))
+    return None if cambia or not e else str(e[0]) if e[0] == e[1] else f"{e[0]}–{e[1]}"
 
 
 # ── fuentes ──
@@ -195,38 +230,47 @@ def aplicar(con, data_dir, warn, info, kb_torneos, carpeta=DIR):
 def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
     slug = conf["torneo"]
     aviso = lambda tipo, eid, gid, txt: con.execute("INSERT INTO ar_warnings VALUES (?,?,?,?,?)", (tipo, slug, eid, gid, txt))
-    cols = ("id", "date", "b", "w", "result", "eid", "event", "phase", "ronda", "kifubara", "nb", "nw", "bn", "wn", "visible")
+    cols = ("id", "date", "b", "w", "result", "eid", "event", "phase", "ronda", "kifubara", "nb", "nw", "bn", "wn", "visible", "nivel")
     games = [dict(zip(cols, r)) for r in con.execute("""SELECT g.id, substr(g.date, 1, 10), g.black_id, g.white_id, g.result, g.edition_id,
-        g.event_name, g.phase, g.ronda, g.kifubara, pb.nationality, pw.nationality, pb.name, pw.name, g.visible
+        g.event_name, g.phase, g.ronda, g.kifubara, pb.nationality, pw.nationality, pb.name, pw.name, g.visible, g.nivel
         FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id LEFT JOIN ar_players pb ON pb.id = g.black_id
         LEFT JOIN ar_players pw ON pw.id = g.white_id WHERE e.tournament_slug = ? ORDER BY g.date, g.id""", (slug,))]
     etiquetas = _etiquetar(con, conf, games, info, ids, kb, pg, kb_torneos, aviso)
     fases = {f["id"]: f for f in conf["fases"]}
-    cuadro = [f["id"] for f in reversed(conf["fases"]) if f["nivel"] != "preliminar"]          # de la primera ronda a la final
+    cuadro = del_cuadro(conf)
     for i, f in enumerate(conf["fases"]):
         lo, hi = esperadas(f) or (None, None)
-        con.execute("INSERT INTO ar_phases VALUES (?,?,?,?,?,?,?)", (slug, f["id"], f["nombre"], f["nivel"], i, lo, hi))
+        md = f.get("al_mejor_de")
+        con.execute("INSERT INTO ar_phases VALUES (?,?,?,?,?,?,?,?,?)",
+                    (slug, f["id"], f["nombre"], f["nivel"], i, lo, hi, min(md) if isinstance(md, list) else md, _toca(f)))
     _ficha(con, conf)
 
+    abiertas = {r[0] for r in con.execute("""SELECT en_curso FROM ar_tournaments WHERE slug = ?
+        AND (COALESCE(gte_cerrada, 0) = 0 OR en_curso != COALESCE(gte_en_curso, en_curso))""", (slug,))}
     por_ed = collections.defaultdict(list)
     for g in games:
         g["gana"] = g["b"] if (g["result"] or "").upper().startswith("B+") else g["w"] if (g["result"] or "").upper().startswith("W+") else None
-        g["fase"], g["pais"], g["rd"] = None, "", ""
+        g["fase"], g["pais"], g["rd"], g["dicen"] = None, "", "", None
         for fu, sec, rd in etiquetas[g["id"]]:
             fase, ps, r = clasificar(conf, fu, sec, rd)
-            if fase:
+            if fase in cuadro and fu != "gte" and g["eid"] not in abiertas:
+                g["dicen"] = g["dicen"] or fase               # edición terminada: primero el cuadro, y esto para los huecos
+            elif fase:
                 g.update(fase=fase, pais=ps, rd=r)
                 break
+        if g["fase"] is None and g["nivel"] == "titulo" and "titulo" in fases:      # kifumaster separa las partidas del título
+            g["fase"] = "titulo"
         por_ed[g["eid"]].append(g)
-    abiertas = {r[0] for r in con.execute("SELECT en_curso FROM ar_tournaments WHERE slug = ? AND COALESCE(gte_cerrada, 0) = 0", (slug,))}
+    nuevas = {r[0] for r in con.execute("SELECT id FROM ar_editions WHERE tournament_slug = ? ORDER BY COALESCE(date_to, '') DESC LIMIT 3", (slug,))}
     for eid, gs in por_ed.items():
-        _deducir(gs, cuadro, fases)
-        _secciones(con, conf, eid, gs, aviso)
+        _deducir(gs, cuadro, fases, eid in abiertas)
+        _secciones(con, conf, eid, gs, aviso, eid in nuevas and any(g["fase"] in cuadro for g in gs))
         dias = [g["date"] for g in gs if g["visible"] and g["date"]]
         if dias:                                              # las fechas de kifumaster cuentan también las que hemos quitado
             con.execute("UPDATE ar_editions SET date_from = ?, date_to = ? WHERE id = ?", (min(dias), max(dias), eid))
         _participantes(con, eid, gs, cuadro, data_dir, info, ids)
-        _comprobar(eid, [g for g in gs if g["visible"]], fases, cuadro, eid in abiertas, aviso)
+        if eid in nuevas:                                     # a las antiguas les faltan partidas que ya no van a aparecer: no se avisa
+            _comprobar(eid, [g for g in gs if g["visible"]], fases, cuadro, eid in abiertas, aviso)
     return len(games)
 
 
@@ -289,7 +333,8 @@ def _etiquetar(con, conf, games, info, ids, kb, pg, kb_torneos, aviso):
     for (fu, n), k in sorted(ajenos.items()):
         aviso("nombre_nuevo", None, None, f"{fu}: «{n}» ({k} partidas) ¿es esta competición?")
     for g in games:
-        out[g["id"]].append(("archivo", " ".join(x for x in (g["phase"], g["event"]) if x), g["ronda"] or ""))
+        previa = "Preliminary" if (g["nivel"] or "").startswith("prelim") and not PRELIMINAR.search(g["phase"] or "") else None
+        out[g["id"]].append(("archivo", " ".join(x for x in (previa, g["phase"], g["event"]) if x), g["ronda"] or ""))
         if " — " not in (g["event"] or ""):                   # los nuestros («World Go Immortal — Preliminary…») no son un nombre
             nombre("kifumaster", g["event"])
     nombre("nuestro", conf["nombre"], "en")
@@ -313,35 +358,109 @@ def _ficha(con, conf):
             con.execute("INSERT INTO ar_tournament_info VALUES (?,?,?,?,?,?,?)", (slug, eds.get(ed), d["campo"], d["valor"], d.get("fuente"), d.get("fecha"), i))
 
 
-def _deducir(gs, cuadro, fases):
+def _ultima(gs, cuadro, fases):
+    """La serie que decide una edición terminada, si GtE no la dice: la que otra fuente llama así o, si ninguna, las últimas
+    partidas, todas de los mismos dos."""
+    gs = sorted((g for g in gs if g["fase"] is None and g["date"]), key=lambda g: g["date"])
+    if not gs:
+        return
+    dicen = [frozenset((g["b"], g["w"])) for g in gs if g["dicen"] == cuadro[-1]]
+    par = collections.Counter(dicen).most_common(1)[0][0] if dicen else {gs[-1]["b"], gs[-1]["w"]}
+    serie = [g for g in gs if {g["b"], g["w"]} == par]
+    # con título: una sola partida y los dos vienen del cuadro → es la decisión del aspirante, y faltan las del título
+    del_torneo = all(any(g["gana"] == p and {g["b"], g["w"]} != par for g in gs) for p in par)
+    for g in serie:
+        g["fase"] = "titulo" if "titulo" in fases and (len(serie) > 1 or not del_torneo) else "final"
+
+
+def _dias(g, x):
+    a, b = _dia(g["date"]), _dia(x["date"])
+    return abs((a - b).days) if a and b else 9999
+
+
+def _hacia_atras(gs, cuadro, fases):
+    """De la final a la primera ronda: cada jugador de una ronda ganó la anterior, así que su última victoria antes de ella es
+    esa partida (con las demás de los mismos dos, si era a varias o hubo que repetirla). Quien no la tiene entró directo, o
+    falta la partida."""
+    arriba = [g for g in gs if cuadro and g["fase"] == cuadro[-1]]
+    for g in gs:                                              # la serie final, entera: alguna puede venir sin decirlo
+        if g["fase"] is None and any({g["b"], g["w"]} == {x["b"], x["w"]} and _dias(g, x) <= 120 for x in arriba):
+            g["fase"] = cuadro[-1]
+    for k in range(len(cuadro) - 1, 0, -1):
+        arriba, abajo = [g for g in gs if g["fase"] == cuadro[k]], cuadro[k - 1]
+        if cuadro[k] == "titulo" and len({p for g in arriba for p in (g["b"], g["w"]) if any(
+                x["gana"] == p and x["fase"] not in ("titulo", "pre") for x in gs)}) == 2 and not any(g["fase"] == "final" for g in gs):
+            continue                                          # sin campeón que espere (primeras ediciones): al título se llega desde las semifinales
+        if cuadro[k] == "final" and not arriba:
+            arriba = [g for g in gs if g["fase"] == "titulo"]
+        ini = {}
+        for g in arriba:
+            for p in (g["b"], g["w"]):
+                ini[p] = min(ini.get(p, "9"), g["date"] or "9")
+        pasan = {g["gana"] for g in gs if g["fase"] == abajo}
+        nuevas = []
+        for p, d in ini.items():
+            mias = [g for g in gs if g["gana"] == p and g["fase"] is None and g["date"] and g["date"] <= d]
+            if p in pasan or not mias:
+                continue
+            x = max(mias, key=lambda g: g["date"])
+            nuevas += [x] + [g for g in gs if g is not x and g["fase"] is None and {g["b"], g["w"]} == {x["b"], x["w"]} and g["date"] and g["date"] <= d
+                             and _dias(g, x) <= 30 and (g["gana"] is None or fases[abajo].get("al_mejor_de"))]
+        # si en la primera ronda hay quien entra después, su última victoria puede ser de la preliminar: está lejos de las demás
+        dias = sorted(_dia(g["date"]) for g in nuevas + [g for g in gs if g["fase"] == abajo] if _dia(g["date"]))
+        entran = k == 1 and (esperadas(fases[abajo]) or (0,))[0] < cruces(abajo)
+        for g in nuevas:
+            if not entran or (dias[-1] - _dia(g["date"])).days <= 7:
+                g["fase"] = abajo
+        for g in gs:                                          # los huecos, con lo que digan las otras fuentes si caben
+            ya = {frozenset((x["b"], x["w"])) for x in gs if x["fase"] == abajo}
+            par = frozenset((g["b"], g["w"]))
+            if g["fase"] is None and g["dicen"] == abajo and (par in ya or len(ya) < cruces(abajo) and not any(par & x for x in ya)):
+                g["fase"] = abajo
+
+
+def _deducir(gs, cuadro, fases, abierta):
     """Las que ninguna fuente aclara. Antes de que empiece el cuadro: preliminar, del país de los dos (si no coinciden, del
-    único que ya tiene preliminar). Con el cuadro en marcha: si los dos ganaron la misma ronda, están en la siguiente."""
+    único que ya tiene preliminar). Con el cuadro en marcha: si los dos ganaron la misma ronda, están en la siguiente. Y en
+    una edición terminada, de la final hacia atrás; las que sobran de jugadores que no están en el cuadro, preliminares."""
+    vis = [g for g in gs if g["visible"]]
+    if not abierta and cuadro and not any(g["fase"] in cuadro[-2:] and g["fase"] != "r4" for g in vis):
+        _ultima(vis, cuadro, fases)
+    _hacia_atras(vis, cuadro, fases)
     ini = min((g["date"] for g in gs if g["fase"] in cuadro and g["date"]), default=None)
     con_pre = {g["pais"] for g in gs if g["fase"] == "pre" and g["pais"]}
-    for g in gs:
+    for g in gs if "pre" in fases else ():
         paises = {CODIGOS.get((x or "")[:2]) for x in (g["nb"], g["nw"])}
         comun = paises if len(paises) == 1 else paises & con_pre
         comun = next(iter(comun)) if len(comun) == 1 else None
-        if g["fase"] is None and "pre" in fases and ini and g["date"] and g["date"] < ini and comun:
-            g.update(fase="pre", pais=comun)
-        elif g["fase"] == "pre" and not g["pais"] and comun:
+        if g["fase"] is None and ini and g["date"] and g["date"] < ini and comun:
+            g["fase"] = "pre"
+        if g["fase"] == "pre" and not g["pais"] and comun and fases["pre"].get("por_pais"):
             g["pais"] = comun
     for a, b in zip(cuadro, cuadro[1:]):
+        if not abierta and any(g["fase"] in cuadro[cuadro.index(b) + 1:] for g in gs):
+            continue                                          # ya se ha reconstruido desde la final
         gano = {g["gana"]: g["date"] for g in gs if g["fase"] == a and g["gana"]}
         for g in gs:
             if g["fase"] is None and g["b"] in gano and g["w"] in gano and (g["date"] or "") > max(gano[g["b"]] or "", gano[g["w"]] or ""):
                 g["fase"] = b
+    dentro = {p for g in gs if g["fase"] in cuadro for p in (g["b"], g["w"])}
+    if not abierta and "pre" in fases and dentro:
+        for g in gs:
+            if g["fase"] is None and not {g["b"], g["w"]} <= dentro:
+                g["fase"] = "pre"
 
 
-def _secciones(con, conf, eid, gs, aviso):
-    """Una sección por fase (por país en las preliminares), de la final hacia abajo, en lugar de las que traían las fuentes.
-    Las ocultas (corregidas a mano, duplicadas) se quedan sin sección."""
+def _secciones(con, conf, eid, gs, aviso, avisar):
+    """Una sección por fase (por país o por grupo en las preliminares), de la final hacia abajo, en lugar de las que traían las fuentes.
+    Las ocultas (corregidas a mano, duplicadas) se quedan sin sección. avisar: si lo que quede sin ordenar va a Audit (no en
+    las ediciones antiguas ni antes de que empiece el cuadro)."""
     con.execute("UPDATE ar_games SET section_id = NULL WHERE edition_id = ?", (eid,))
     con.execute("DELETE FROM ar_sections WHERE edition_id = ?", (eid,))
     gs, grupos = [g for g in gs if g["visible"]], []
     for f in conf["fases"]:
         mias = [g for g in gs if g["fase"] == f["id"]]
-        for ps in sorted({g["pais"] for g in mias}, key=lambda x: (x == "", x)) if f.get("por_pais") else [None]:
+        for ps in sorted({g["pais"] for g in mias}, key=lambda x: (x == "", x)) if f.get("por_pais") or f.get("por_grupo") else [None]:
             grupos.append((f["nombre"] + (f" · {ps}" if ps else ""), f, [g for g in mias if ps is None or g["pais"] == ps]))
     grupos.append(("Unsorted", {"nivel": "preliminar"}, [g for g in gs if g["fase"] is None]))
     for o, (nombre, f, mias) in enumerate(grupos):
@@ -355,12 +474,12 @@ def _secciones(con, conf, eid, gs, aviso):
             if f.get("por_pais") and (not rd or pais(rd) or rd.lower() in ("result", "prelim", "preliminary")):
                 rd = None                                     # «Korean qualifier», «Result»: no dicen qué ronda es
             con.execute("UPDATE ar_games SET section_id = ?, phase = '', ord = ?, nivel = ?, ronda = ? WHERE id = ?", (sid, i, f["nivel"], rd or None, g["id"]))
-            if nombre == "Unsorted":
+            if nombre == "Unsorted" and avisar:
                 aviso("sin_fase", eid, g["id"], f"{g['date']} {g['bn']} – {g['wn']}: ninguna fuente dice su fase")
 
 
 def _participantes(con, eid, gs, cuadro, data_dir, info, ids):
-    """Los jugadores de la primera ronda y los que GtE da como participantes."""
+    """Los jugadores del cuadro (sin el campeón que espera) y los que GtE da como participantes."""
     gte = {}
     for (torneo, ed), e in info.get("ediciones", {}).items():
         p = os.path.join(data_dir, "gte", *torneo.split("/"), f"{ed}.html")
@@ -373,8 +492,7 @@ def _participantes(con, eid, gs, cuadro, data_dir, info, ids):
                 if len(quien) == 1:
                     gte[min(quien)] = dict(v, pais=pais(v["pais"]))
     nat = {}
-    primera = [g for g in gs if cuadro and g["fase"] == cuadro[0] and g["visible"]]
-    for g in primera:
+    for g in [g for g in gs if g["fase"] in cuadro and g["fase"] != "titulo" and g["visible"]]:
         nat[g["b"]], nat[g["w"]] = g["nb"], g["nw"]
     for i in {i for i, v in gte.items() if v["pais"]} - set(nat):
         nat[i] = (con.execute("SELECT nationality FROM ar_players WHERE id = ?", (i,)).fetchone() or [None])[0]
@@ -398,7 +516,7 @@ def _comprobar(eid, gs, fases, cuadro, abierta, aviso):
             aviso("sobran", eid, None, f"{nom}: {n} partidas y caben {esp[1]}")
         elif n < esp[0] and jugada:
             aviso("faltan", eid, None, f"{nom}: {n} de {esp[0]}")
-        if k and len(por[cuadro[k - 1]]) == (esperadas(fases[cuadro[k - 1]]) or (None,))[0]:
+        if k and f != "titulo" and len(por[cuadro[k - 1]]) == cruces(cuadro[k - 1]):           # entera y sin nadie que entre después
             gano = {g["gana"] for g in por[cuadro[k - 1]]}
             for g in por[f]:
                 if None not in gano and not {g["b"], g["w"]} <= gano:

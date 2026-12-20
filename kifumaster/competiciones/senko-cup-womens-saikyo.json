@@ -1,0 +1,21 @@
+{
+  "torneo": "senko-cup-womens-saikyo",
+  "nombre": "Senko Cup Women's Saikyo",
+  "playgo": [],
+  "buscar": "saikyo",
+  "cuadro": 16,
+  "ficha": [
+    {"campo": "Format", "valor": "16-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"}
+  ],
+  "fases": [
+    {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 1},
+    {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
+    {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
+    {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": 8},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}
+  ],
+  "traducciones": [
+    {"fuente": "kifubara", "ronda": "Round 1", "fase": "r16"},
+    {"fuente": "kifubara", "ronda": "Round 2", "fase": "r8"}
+  ]
+}
