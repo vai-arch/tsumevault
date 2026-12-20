@@ -920,7 +920,8 @@ function arBracket(phases, blocks, closed) {
       t.games.sort((x, y) => (x.date || '') < (y.date || '') ? -1 : (x.date || '') > (y.date || '') ? 1 : 0);
       t.na = t.games.filter(g => g.winner_id === t.a.id).length;
       t.nb = t.games.filter(g => g.winner_id === t.b.id).length;
-      t.winner = (closed || t.na >= p.wins) && t.na > t.nb ? t.a.id : (closed || t.nb >= p.wins) && t.nb > t.na ? t.b.id : null;
+      const last = closed ? t.games.filter(g => g.winner_id !== null).pop() : null;      // terminada y nadie llega: faltan partidas, y ganó el de la última
+      t.winner = t.na >= p.wins && t.na > t.nb ? t.a.id : t.nb >= p.wins && t.nb > t.na ? t.b.id : last ? last.winner_id : null;
     }
     return { id: p.id, name: p.name, wins: p.wins, games: p.games, played: ties.size, size: p.slots, ties: [...ties.values()] };
   });

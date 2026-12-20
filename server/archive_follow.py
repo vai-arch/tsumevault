@@ -107,9 +107,11 @@ def _date(g):
         return None
 
 
-def champion(games, open_):
+def champion(games, open_, hacen=0):
     """{'id','name','score','source','open','leader'} o None si no hay manera de saberlo.
-    source: 'titulo' | 'final' | 'ultima'. Con la edición abierta no hay campeón: 'leader' es quien va delante."""
+    source: 'titulo' | 'final' | 'ultima'. Con la edición abierta no hay campeón: 'leader' es quien va delante.
+    hacen: victorias que deciden el título, si se sabe. Si no llega nadie faltan partidas, y lo más probable es que ganara quien
+    ganó la última."""
     played = [g for g in games if g["winner_id"] is not None]
     tit = [g for g in played if g["nivel"] == "titulo"]
     fin = [g for g in played if g["nivel"] == "principal" and g["ronda"] and FINAL_RE.search(g["ronda"]) and not NOT_FINAL_RE.search(g["ronda"])]
@@ -120,6 +122,9 @@ def champion(games, open_):
             lead = sc[0] if len(sc) == 1 or sc[0][2] > sc[1][2] else None
             res = {"source": src, "score": score, "open": open_, "players": len(sc),
                    "leader": {"id": lead[0], "name": lead[1]} if lead else None}
+            if src == "titulo" and not open_ and sc[0][2] < hacen or not open_ and hacen and not lead:
+                last = max(gs, key=lambda g: g["date"] or "")
+                return {"source": "ultima", "score": "", "open": False, "players": len(sc), "id": last["winner_id"], "name": last["winner"], "leader": None, "game": last["id"]}
             if not open_ and lead:
                 res.update(id=lead[0], name=lead[1])
             return res
@@ -206,7 +211,10 @@ def edition_champion(con, t, e, today=None):
     op = is_open(con, t, e["id"], games, today)
     if t.get("team") is None:
         t["team"] = is_team(con, t)
-    return (None if t["team"] else champion(games, op)), op, games
+    if "hacen" not in t:
+        r = con.execute("SELECT mejor_de FROM ar_phases WHERE tournament_slug = ? AND nivel = 'titulo'", (t["slug"],)).fetchone() if "mejor_de" in _cols(con, "ar_phases") else None
+        t["hacen"] = r[0] // 2 + 1 if r and r[0] else 0
+    return (None if t["team"] else champion(games, op, t["hacen"])), op, games
 
 
 def current_champion(con, t, eds, today=None):
