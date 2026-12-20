@@ -123,7 +123,7 @@ def champion(games, open_, hacen=0):
             res = {"source": src, "score": score, "open": open_, "players": len(sc),
                    "leader": {"id": lead[0], "name": lead[1]} if lead else None}
             if src == "titulo" and not open_ and sc[0][2] < hacen or not open_ and hacen and not lead:
-                last = max(gs, key=lambda g: g["date"] or "")
+                last = max(enumerate(gs), key=lambda x: (x[1]["date"] or "", x[0]))[1]
                 return {"source": "ultima", "score": "", "open": False, "players": len(sc), "id": last["winner_id"], "name": last["winner"], "leader": None, "game": last["id"]}
             if not open_ and lead:
                 res.update(id=lead[0], name=lead[1])

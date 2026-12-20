@@ -211,15 +211,26 @@ resultados, la segunda ronda dice «A / B» y las siguientes «Hidden». Los pr�
 | tipo | nº | torneos | cómo se ve |
 |---|---|---|---|
 | A. Cuadro simple | 5 | World Go Immortal ✅, Samsung ✅, Senko World Women's ✅, Senko Women's Saikyo ✅, Women's Kuksu ✅ | cuadro |
-| B. Cuadro con entradas tardías | 8 | LG ✅, Chunlan, Ing, Lanke, Wu Qingyuan, GBA, NHK, Women's Kisung | cuadro; quien entra directo lleva una S |
-| C. Cuadro + título contra el campeón | 11 | Tengen ✅, Oza, Honinbo, Gosei, Judan, Women's Honinbo, Women's Kisei, Mingren, Tianyuan, Qisheng, Supreme Player | cuadro con una columna más; el campeón lleva ★ |
+| B. Cuadro con entradas tardías | 8 | LG ✅, Chunlan ✅, Ing ✅, Lanke ✅, Wu Qingyuan ✅, GBA ✅, NHK ✅, Women's Kisung ✅ | cuadro; quien entra directo lleva una S |
+| C. Cuadro + título contra el campeón | 11 | Tengen ✅, Oza ✅, Honinbo ✅, Gosei ✅, Judan ✅, Women's Honinbo ✅, Women's Kisei ✅, Mingren ✅, Tianyuan ✅, Qisheng ✅, Supreme Player ✅ | cuadro con una columna más; el campeón lleva ★ |
 | D. Liga + título | 3 | Kisei, Meijin, Women's Meijin | tabla cruzada (hecha) + serie; falta configurarlos |
 | E. Relevos, el que gana sigue | 1 | Nongshim | lista; vista por hacer |
 | F. Liga por equipos | 4 | Chinese City League A, Chinese Women's City League A, Korean Baduk League, Korean Women's Baduk League | lista; vista por hacer |
 | G. Con repesca | 2 | GS Caltex, Korean Myeongin | lista; hacen falta dos cuadros |
 
-Para B y C que quedan basta su fichero, sin código: fases con id `rN`, `final` (la del aspirante si hay `titulo`) y `titulo`.
+A, B y C están todos (20-dic, rama `cuadro-bc`). Un torneo nuevo de esos tipos solo necesita su fichero: fases con id `rN`, `final` (la del aspirante si hay `titulo`) y `titulo`.
 Si un dato ha cambiado con los años va como lista (`"partidas": [8, 16]`, `"al_mejor_de": [3, 5]`).
+
+**Ediciones con otro formato.** Una fase con `patron` (regex sobre la sección y la ronda) recoge lo que no es del cuadro. Con
+`"formato": true`, las ediciones que la tienen no se fuerzan a un cuadro: las ligas del Honinbo (hasta la 78.ª), Gosei (1–4), Mingren y
+Supreme Player (1–5), y los cuadros de ganadores y perdedores del Judan (hasta la 49.ª). `cuadro_por_edicion` es para la que empezó
+con otro número de jugadores según GtE (Ing 10). `ventana`: en los torneos que juegan cada ronda en un día, a cuántos días como
+mucho de las demás puede estar una partida de esa ronda (lo anterior es preliminar).
+
+**Fechas que no son de fiar.** Sin título de por medio, el cuadro se reconstruye de varias formas (por fecha, o por cuánto ganó cada
+rival, porque en una eliminatoria se pierde una sola vez) y se queda la que más partidas coloca. El año de las partidas de GtE
+que no lo traen sale de las notas de la página («Table was created», «Updated»), no de su fecha de modificación. Si al título le
+faltan partidas, el campeón es el de la última, marcado como suposición.
 
 **De dónde sale la ronda.** Solo las dos últimas ediciones tienen página de GtE guardada; las demás venían sin ronda. En una edición
 terminada se reconstruye de la final hacia atrás (la última victoria de cada jugador antes de una ronda es la anterior) y

@@ -547,7 +547,7 @@ def _secciones(con, conf, eid, gs, aviso, avisar):
                           (eid, nombre, o, "titulo" if f["nivel"] == "titulo" else f.get("tipo") or "cuadro")).lastrowid
         for i, g in enumerate(sorted(mias, key=lambda g: (g["date"] or "", g["id"]))):
             # la ronda: en el cuadro es la propia fase (la usan el campeón y el resumen «Now»); en una serie, el número de partida
-            rd = f"Game {i + 1}" if f["nivel"] == "titulo" else g["rd"] or nombre if f.get("formato") else nombre if f["nivel"] == "principal" else g["rd"]
+            rd = f"Game {i + 1}" if f["nivel"] == "titulo" else g["rd"] or nombre if f.get("patron") else nombre if f["nivel"] == "principal" else g["rd"]
             if f.get("por_pais") and (not rd or pais(rd) or rd.lower() in ("result", "prelim", "preliminary")):
                 rd = None                                     # «Korean qualifier», «Result»: no dicen qué ronda es
             con.execute("UPDATE ar_games SET section_id = ?, phase = '', ord = ?, nivel = ?, ronda = ? WHERE id = ?", (sid, i, f["nivel"], rd or None, g["id"]))
