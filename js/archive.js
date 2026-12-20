@@ -402,15 +402,57 @@ function arSelect(sel) {
   if (!gmActive || arInfoVisible) arShowInfo(false);   // sin partida abierta, la ficha ocupa el sitio del tablero
 }
 
+// ── atrás ──
+// Cada pantalla (vista, ficha, partida) es una entrada del historial del navegador: el botón ← y el «atrás» del teléfono hacen lo mismo,
+// volver a la anterior, con su desplazamiento. La entrada 0 es la de partida (en el móvil, la lista).
+const arNavDepth = () => (history.state && history.state.ar) || 0;
+function arNavPaint() { document.getElementById('app').classList.toggle('can-back', arNavDepth() > 0); }
+function arNavSame(a, b) {
+  return !!a && !!b && a.s === b.s && (a.s === 'view' ? JSON.stringify(a.fv) === JSON.stringify(b.fv) : a.s === 'game' ? a.g.id === b.g.id : true);
+}
+function arNavGo(st) {
+  const cur = history.state && history.state.s ? history.state : { ar: 0, s: 'list' };
+  if (arNavSame(cur, st)) return;
+  if (cur.s === 'view') history.replaceState(Object.assign({}, cur, { y: arNavScroll }), '');
+  history.pushState(Object.assign({ ar: (cur.ar || 0) + 1 }, st), '');
+  arNavScroll = 0;
+  arNavPaint();
+}
+let arNavScroll = 0;   // por dónde va la vista abierta (al ocultarla se pierde)
+async function arNavShow(st) {
+  arNavPaint();
+  st = st && st.s ? st : { s: 'list' };
+  if (st.s === 'view') {
+    if (!arViewAgain(st.fv)) await arOpenView(st.fv, true, false);
+    if (!arNavSame(history.state, st)) return;
+    arNavScroll = st.y || 0;
+    document.getElementById('main').scrollTop = arNavScroll;
+  } else if (st.s === 'game') {
+    if (gmActive && arSelected === st.g.id) { if (arViewVisible) arHideView(); else arHideInfo(); switchToBoard(); }
+    else await arOpenGame(st.g, null, false);
+  } else if (st.s === 'info') arShowInfo(true, false);
+  else {
+    if (typeof gmStopTimer === 'function') gmStopTimer();
+    document.getElementById('app').classList.remove('mob-board');
+    if (st.fv) { await arOpenView(st.fv, false, false); return; }
+    for (const id of ['board-wrap', 'gm-controls', 'comment-box', 'f-view', 't-info']) document.getElementById(id).style.display = 'none';
+    document.getElementById('welcome').style.display = '';
+    arViewVisible = arInfoVisible = false;
+    const card = arTree && arTournamentCard(arTree, arState);
+    if (card) arShowInfo(false, false);
+  }
+}
+
 // muestra la ficha del torneo elegido en #main (en móvil, jump=true pasa a esa pantalla); sin torneo, la quita
-function arShowInfo(jump) {
+function arShowInfo(jump, nav = true) {
   const card = arTree ? arTournamentCard(arTree, arState) : null;
   if (!card) { arHideInfo(); return false; }
+  if (nav && (jump || arNavDepth())) arNavGo({ s: 'info' });
   const box = document.getElementById('t-info');
   box.innerHTML = '';
   if (gmActive) {
-    const back = arEl('button', 'ctrl-btn back', '← Back to the game');
-    back.onclick = () => arHideInfo();
+    const back = arEl('button', 'ctrl-btn back', 'Last game →');
+    back.onclick = () => { arNavGo(arLastGame()); arHideInfo(); };
     box.appendChild(back);
   }
   box.appendChild(arEl('h2', '', card.title));
@@ -535,19 +577,49 @@ async function arLoadMore() {
 
 // SGF para el visor: los nombres, rangos y evento en coreano o chino (los de PlayGo), como en las listas. Lo que ya está
 // en letras latinas no se toca. Solo cambia lo que se enseña, no el fichero.
+// Los nombres latinos van como en el archivo («Kim Eunji», no «Kim Eun-chi»), salvo que el SGF parezca de otra partida o tenga los
+// colores al revés: entonces se dejan los suyos, para que se vea.
+function arNameLike(a, b) {
+  const bi = (s) => { const t = s.normalize('NFD').toLowerCase().replace(/[^a-z]/g, ''), o = []; for (let i = 0; i < t.length - 1; i++) o.push(t.slice(i, i + 2)); return o; };
+  const x = bi(a || ''), y = bi(b || ''), n = x.length + y.length;
+  let k = 0;
+  for (const p of x) { const i = y.indexOf(p); if (i >= 0) { k++; y.splice(i, 1); } }
+  return n ? 2 * k / n : 0;
+}
+function arSameNames(pb, pw, g) {
+  if (!g.black || !g.white) return false;
+  const right = arNameLike(pb, g.black) + arNameLike(pw, g.white), swapped = arNameLike(pb, g.white) + arNameLike(pw, g.black);
+  return right > swapped && right >= 0.6;
+}
+// «30분+매수30초» → «30 min + 30 s per move»; «각 2시간 60초 5회» → «2 h 60 s × 5». Lo que no se sabe traducir se queda como está
+function arTimeText(v) {
+  if (!/[^\x00-\x7f]/.test(v)) return v;
+  const t = v.normalize('NFKC').replace(/매\s*수|每\s*(?:手|步)|1?手(?:每|ごと)|1手(?=\s*\d)/g, ' permove ').replace(/각자|각|各(?:方|自)?|제한\s*시간|持ち?時間|초읽기|秒読み?|读秒|讀秒|보류|기본/g, ' ')
+    .replace(/(\d+(?:\.\d+)?)\s*(?:시간|小时|小時|時間)/g, '$1 h ').replace(/(\d+)\s*(?:분|分钟|分鐘|分)/g, '$1 min ').replace(/(\d+)\s*(?:초|秒)/g, '$1 s ')
+    .replace(/(\d+)\s*(?:회|번|개|次|回|遍)/g, '× $1 ').replace(/permove\s*(\d+ (?:min|s|h))/g, '$1 per move').replace(/[,、，;]/g, ' + ')
+    .replace(/\s*\+\s*/g, ' + ').replace(/× (\d+)\s+(\d+ (?:min|s))/g, '$2 × $1').replace(/\s+/g, ' ').replace(/^[\s+]+|[\s+]+$/g, '');
+  return t && !/[^\x00-\x7f×]/.test(t) && !/permove/.test(t) ? t : v;
+}
+
 function arReadableSgf(sgf, g, event) {
   const set = (text, prop, f) => text.replace(new RegExp(`(^|[^A-Z])${prop}\\[((?:[^\\]\\\\]|\\\\[\\s\\S])*)\\]`), (all, pre, v) => `${pre}${prop}[${f(v).replace(/([\]\\])/g, '\\$1')}]`);
   const name = (ours) => (v) => v.trim() && !/[A-Za-z]/.test(v) && ours ? ours : v.replace(/\\([\s\S])/g, '$1');
   const rank = (v) => { const m = /^\s*(\d|[一二三四五六七八九])\s*[단段]\s*$/.exec(v); return m ? (/\d/.test(m[1]) ? m[1] : '一二三四五六七八九'.indexOf(m[1]) + 1) + 'p' : v; };
+  const raw = (prop) => { const m = new RegExp(`(?:^|[^A-Z])${prop}\\[((?:[^\\]\\\\]|\\\\[\\s\\S])*)\\]`).exec(sgf); return m ? m[1].trim() : ''; };
+  const same = arSameNames(raw('PB'), raw('PW'), g);
+  const player = (ours) => (v) => same && v.trim() ? ours : name(ours)(v);
   let out = sgf;
-  for (const [prop, f] of [['PB', name(g.black)], ['PW', name(g.white)], ['EV', name(event)], ['GN', (v) => /[A-Za-z]/.test(v) ? name('')(v) : ''], ['BR', rank], ['WR', rank]]) out = set(out, prop, f);
+  for (const [prop, f] of [['TM', arTimeText], ['OT', arTimeText], ['PB', player(g.black)], ['PW', player(g.white)], ['EV', name(event)], ['GN', (v) => /[A-Za-z]/.test(v) ? name('')(v) : ''], ['BR', rank], ['WR', rank]]) out = set(out, prop, f);
   return out;
 }
 
+let arLast = null;   // la partida abierta, como entrada del historial
+const arLastGame = () => ({ s: 'game', g: arLast });
 let arViewTitle = '';   // torneo y edición de la vista abierta: sus partidas no lo traen
 
-async function arOpenGame(g, row) {
+async function arOpenGame(g, row, nav = true) {
   try {
+    if (!g.ev) g = Object.assign({}, g, { ev: g.tournament_name ? `${g.tournament_name} ${g.edition || ''}`.trim() : arViewTitle });
     const { data } = await arFetchJson('/archive/sgf?id=' + g.id);
     arSelected = g.id;
     document.querySelectorAll('.g-row.sel').forEach(r => r.classList.remove('sel'));
@@ -556,7 +628,9 @@ async function arOpenGame(g, row) {
     const view = document.getElementById('f-view');
     view.style.display = 'none'; view.classList.remove('wide');          // el cuadro ancho tapa el panel Game
     arInfoVisible = false; arViewVisible = false;
-    const event = [g.tournament_name ? `${g.tournament_name} ${g.edition || ''}`.trim() : arViewTitle, g.ronda].filter(Boolean).join(' · ');
+    arLast = { id: g.id, black: g.black, white: g.white, ronda: g.ronda, ev: g.ev };
+    if (nav) arNavGo(arLastGame());
+    const event = [g.ev, g.ronda].filter(Boolean).join(' · ');
     const hidden = document.getElementById('board-wrap').style.display === 'none';
     await gmOpenGame({ name: `${g.black || '?'} – ${g.white || '?'}`, sgf: arReadableSgf(data.sgf, g, event) });
     // gmOpenGame solo crea el tablero la primera vez: si una vista o la ficha lo había ocultado, hay que volver a mostrarlo
@@ -564,6 +638,7 @@ async function arOpenGame(g, row) {
     document.getElementById('gm-controls').style.display = 'flex';   // en tsumevault.html lo hace switchTab('games')
     document.getElementById('comment-box').style.display = 'block';
     switchToBoard();
+    document.getElementById('main').scrollTop = 0;
   } catch (err) {
     const cb = document.getElementById('comment-box');
     cb.style.display = 'block';
@@ -730,11 +805,31 @@ function arRenderFollow(offline) {
 }
 
 // abre una vista de seguimiento en el centro (en móvil, jump=true pasa a esa pantalla)
-async function arOpenView(fv, jump) {
+// La última vista, si sigue pintada (solo se había ocultado): vuelve tal cual, con lo que estuviera desplegado
+let arViewDone = null;
+const arViewKey = (fv) => JSON.stringify([fv, arState.res]);
+function arViewAgain(fv) {
+  fv = arSanitizeView(fv);
+  if (!fv || !arViewDone || arViewDone.key !== arViewKey(fv)) return false;
+  arState.fv = fv; arSaveState();
+  if (typeof gmStopTimer === 'function') gmStopTimer();
+  for (const id of ['welcome', 'board-wrap', 'gm-controls', 'comment-box', 't-info']) document.getElementById(id).style.display = 'none';
+  const box = document.getElementById('f-view');
+  arInfoVisible = false; arViewVisible = true;
+  box.style.display = 'block';
+  if (arBracketDraw) arBracketDraw();                    // el ancho puede haber cambiado
+  if (gmActive && !box.querySelector('.back')) { const t = arEl('div'); arViewTop(t); box.prepend(...t.childNodes); }
+  switchToBoard();
+  return true;
+}
+
+async function arOpenView(fv, jump, nav = true) {
   fv = arSanitizeView(fv);
   if (!fv) return;
+  if (nav) arNavGo({ s: 'view', fv });
   arState.fv = fv; arSaveState();
   const seq = ++arViewSeq;
+  arViewDone = null;
   const box = document.getElementById('f-view');
   if (typeof gmStopTimer === 'function') gmStopTimer();
   for (const id of ['welcome', 'board-wrap', 'gm-controls', 'comment-box', 't-info']) document.getElementById(id).style.display = 'none';
@@ -766,7 +861,8 @@ async function arOpenView(fv, jump) {
     if (data.error) { box.appendChild(arEl('div', 'msg', 'Not found')); return; }
     if (fv.k === 'edition') arRenderEdition(box, data); else if (fv.k === 'agenda') arRenderAgenda(box, data);
     else if (fv.k === 'new') arRenderNew(box, data); else arRenderChampions(box, data);
-    box.scrollTop = 0;
+    document.getElementById('main').scrollTop = 0;
+    arViewDone = { key: arViewKey(fv) };
   } catch (err) {
     if (seq !== arViewSeq) return;
     box.innerHTML = '';
@@ -777,8 +873,8 @@ async function arOpenView(fv, jump) {
 
 function arViewTop(box) {
   if (!gmActive) return;
-  const back = arEl('button', 'ctrl-btn back', '← Back to the game');
-  back.onclick = () => arHideView();
+  const back = arEl('button', 'ctrl-btn back', 'Last game →');
+  back.onclick = () => { arNavGo(arLastGame()); arHideView(); };
   box.appendChild(back);
 }
 
@@ -1380,7 +1476,7 @@ function arApplyResults() {
   if (arGames.length) { arRenderList(false); box.scrollTop = keep; }
   if (arFollow) arRenderFollow();
   anRenderInfo();
-  if (arViewVisible && arState.fv && arState.fv.k !== 'audit') arOpenView(arState.fv, false);
+  if (arViewVisible && arState.fv && arState.fv.k !== 'audit') arOpenView(arState.fv, false, false);
 }
 
 function arInit() {
@@ -1408,20 +1504,26 @@ function arInit() {
   }
   document.getElementById('f-sgf').addEventListener('change', (e) => { arState.sgf = e.target.checked; arSaveState(); arReloadList(); });
   document.getElementById('to-app').onclick = () => { window.location.href = 'tsumevault.html'; };
-  document.getElementById('mob-back').onclick = () => document.getElementById('app').classList.remove('mob-board');
+  document.getElementById('mob-back').onclick = () => { if (arNavDepth()) history.back(); else document.getElementById('app').classList.remove('mob-board'); };
+  document.getElementById('main').addEventListener('scroll', (e) => { if (arViewVisible) arNavScroll = e.target.scrollTop; });
+  window.addEventListener('popstate', (e) => { arNavShow(e.state); });
   let rt = null;
   window.addEventListener('resize', () => {
     clearTimeout(rt);
     rt = setTimeout(() => {
       if (arViewVisible) { if (arBracketDraw) arBracketDraw(); }
-      else if (gmActive && wgoBoard && !arInfoVisible) { initBoard(boardSize); gmRenderCurrentNode(); }
+      else if (gmActive && wgoBoard && !arInfoVisible && document.getElementById('board-wrap').style.display !== 'none') { initBoard(boardSize); gmRenderCurrentNode(); }
     }, 200);
   });
   arApplyTab();
   arLoadTree().then(() => {
     arReloadList();
     // la vista de seguimiento que se dejó abierta vuelve (en móvil, sin saltar de pantalla); si no, la ficha del torneo
-    if (arState.tab === 'follow' && arState.fv) arOpenView(arState.fv, false); else arShowInfo(false);
+    // al recargar (o al volver desde la app con «atrás») se sigue en la pantalla en la que se estaba
+    if (arNavDepth()) { arNavShow(history.state); return; }
+    const fv = arState.tab === 'follow' ? arSanitizeView(arState.fv) : null;
+    history.replaceState({ ar: 0, s: 'list', fv }, '');
+    if (fv) arOpenView(fv, false, false); else arShowInfo(false, false);
   });
   // sin conexión: el service worker de TsumeVault (ámbito /tsumevault/) ya sirve esta página; solo se registra
   // aquí si aún no hay ninguno, con la misma URL que usa tsumevault.html, para no pelearse con el suyo

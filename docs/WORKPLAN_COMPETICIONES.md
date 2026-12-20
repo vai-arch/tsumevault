@@ -279,3 +279,9 @@ Comprobado contra listas de campeones de fuera (NHK, Gosei, Oza, Women's Honinbo
 Pendiente: CO3 (corregir desde la app), SGF de GtE primero (CO4), 14 jugadores parecidos sin confirmar (K10), los SGF cambiados de arriba. En CO3, las
 correcciones de fase tienen que aplicarse después de `competiciones.aplicar` (hoy el «nivel» de `correcciones.txt` va antes y en una
 competición configurada lo decide su fase).
+
+### Visor de partidas (20-dic, rama `archivo-visor`)
+- **Atrás**: cada pantalla del archivo (vista, ficha, partida) es una entrada del historial del navegador (`arNavGo`, `arNavShow`). El botón
+  «← Back» de la cabecera y el «atrás» del teléfono vuelven a la anterior, con su desplazamiento y lo que estuviera desplegado.
+- **Nombres**: en la ficha de la partida, los del archivo. Si el SGF parece de otra partida o tiene los colores al revés, se ven los suyos.
+- **Tiempo**: en coreano, chino o japonés se traduce («30 min + 30 s per move»); en segundos, sale en horas y minutos.

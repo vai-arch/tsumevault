@@ -26,6 +26,7 @@
     #hdr { grid-area: hdr; display: flex; align-items: center; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
     .logo { font-family: var(--mono); font-size: 11px; letter-spacing: .32em; color: var(--gold); text-transform: uppercase; }
     .hdr-btn { background: transparent; border: 1px solid var(--border2); color: var(--dim); font-size: 13px; cursor: pointer; padding: 3px 9px; border-radius: 2px; font-family: var(--mono); }
+    #app.can-back #mob-back { display: inline-block; color: var(--gold); border-color: var(--gold-dim); }
     .hdr-btn:hover { color: var(--gold); border-color: var(--gold-dim); }
     #hdr .grow { flex: 1; }
     #mob-back { display: none; }
@@ -286,7 +287,7 @@
 <body>
   <div id="app">
     <header id="hdr">
-      <button class="hdr-btn" id="mob-back" title="Back to the list">←</button>
+      <button class="hdr-btn" id="mob-back" title="Back to the previous screen">← Back</button>
       <span class="logo">Archive</span>
       <span class="grow"></span>
       <button class="hdr-btn" id="to-app" title="Back to TsumeVault">碁</button>

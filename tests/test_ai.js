@@ -224,6 +224,7 @@ const R1 = f('anGameInfoRows(__p1, 211)');
 check('ficha: filas legibles en orden, solo con lo que hay', J(R1) === J([['Negras','Lee Sedol · 9p'],['Blancas','AlphaGo'],['Resultado','Blancas por abandono'],['Komi','7.5'],['Jugadas','211'],['Fecha','2016-03-09'],['Evento','Google DeepMind Challenge · 1']]), J(R1));
 const RE = (re) => { ctx.__re = { RE: re }; return f('anGameInfoRows(__re, null)')[0][1]; };
 check('ficha: resultados', RE('B+3.5') === 'Negras por 3.5' && RE('W+T') === 'Blancas por tiempo' && RE('0') === 'Empate' && RE('Void') === 'Void');
+check('ficha: tiempo en segundos, legible; si ya es texto, tal cual', J(['7200', '5400', '1800', '30', '3661', '30 min'].map(x => f(`anTimeText(${J(x)})`))) === J(['2 h', '1 h 30 min', '30 min', '30 s', '3661 s', '30 min']));
 check('ficha: SGF vacío o sin raíz', J(f("anSgfRootProps('')")) === '{}' && J(f("anGameInfoRows({}, null)")) === '[]');
 
 // ── Texto del análisis (modelo 1) ──

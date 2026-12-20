@@ -317,6 +317,13 @@ function anSgfRootProps(sgf) {
   }
   return out;
 }
+// Tiempo principal: el SGF lo da en segundos; si no es un número, ya viene escrito.
+function anTimeText(tm) {
+  const n = Number(tm);
+  if (!/^\s*\d+(\.\d+)?\s*$/.test(tm)) return tm;
+  if (n < 60 || n % 60) return `${n} s`;
+  return [n >= 3600 && `${Math.floor(n / 3600)} h`, n % 3600 && `${n % 3600 / 60} min`].filter(Boolean).join(' ');
+}
 // Filas legibles de la ficha: [[etiqueta, valor], ...] solo con lo que el SGF trae.
 function anGameInfoRows(p, nMoves) {
   const rows = [], who = (n, r) => [n, r].filter(Boolean).join(' · ');
@@ -340,7 +347,7 @@ function anGameInfoRows(p, nMoves) {
   if (p.EV || p.RO) rows.push(['Evento', [p.EV, p.RO].filter(Boolean).join(' · ')]);
   if (p.GN) rows.push(['Partida', p.GN]);
   if (p.PC) rows.push(['Lugar', p.PC]);
-  if (p.TM || p.OT) rows.push(['Tiempo', [p.TM && `${p.TM} s`, p.OT].filter(Boolean).join(' + ')]);
+  if (p.TM || p.OT) rows.push(['Tiempo', [p.TM && anTimeText(p.TM), p.OT].filter(Boolean).join(' + ')]);
   if (p.SO) rows.push(['Fuente', p.SO]);
   return rows;
 }

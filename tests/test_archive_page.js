@@ -147,6 +147,13 @@ const LA = '(;PB[Iyama [x\\] Yuta]PW[]BR[9d]EV[51st Kisei \\\\ t];B[pd])';
 check('SGF: lo que está en letras latinas, vacío o sin dato nuestro no se toca', R(`arReadableSgf(${JSON.stringify(LA)}, { black: 'Otro', white: 'Otro' }, 'x')`) === LA
   && R(`arReadableSgf('(;PB[스웨])', {}, '')`) === '(;PB[스웨])', R(`arReadableSgf(${JSON.stringify(LA)}, { black: 'Otro', white: 'Otro' }, 'x')`));
 
+const AS = (sgf, b, w) => R(`arReadableSgf(${JSON.stringify(sgf)}, { black: ${JSON.stringify(b)}, white: ${JSON.stringify(w)} }, '')`);
+check('SGF: el mismo nombre en letras latinas, escrito como en el archivo', AS('(;PB[Park Soyul]PW[Kim Eun-chi])', 'Park Soyul', 'Kim Eunji') === '(;PB[Park Soyul]PW[Kim Eunji])'
+  && AS('(;PB[Pyeon Sang-il]PW[Sin Min-chun])', 'Byun Sangil', 'Shin Minjun') === '(;PB[Byun Sangil]PW[Shin Minjun])' && AS('(;PB[Pak Chi-hyeon]PW[An Seong-chun])', 'Park Jihyun', 'An Sungjun') === '(;PB[Park Jihyun]PW[An Sungjun])');
+check('SGF: si es de otra partida o tiene los colores al revés, se ven sus nombres', ['(;PB[Byun Sangil]PW[Shin Minjun])', '(;PB[Kim Seungjin]PW[Kang Yootaek])'].every(x => AS(x, 'Kang Yootaek', 'Kim Seungjin') === x));
+check('SGF: tiempo en coreano, chino o japonés', eq(['30분+매수30초', '각 2시간 60초 5회', '각자 1시간, 40초 3회', '2小时,1分钟5次', '3時間', '1h + 30s', '이상한 것'].map(x => R(`arTimeText(${JSON.stringify(x)})`)),
+  ['30 min + 30 s per move', '2 h 60 s × 5', '1 h + 40 s × 3', '2 h + 1 min × 5', '3 h', '1h + 30s', '이상한 것']), JSON.stringify(['30분+매수30초', '각 2시간 60초 5회', '각자 1시간, 40초 3회', '2小时,1分钟5次', '3時間'].map(x => R(`arTimeText(${JSON.stringify(x)})`))));
+
 // ── seguimiento ──
 check('estado: pestaña, solo seguidos y vista abierta se guardan', eq(R(`(() => { const s = arSanitizeState({ tab: 'follow', fol: true, fv: { k: 'edition', id: 7 } }); return [s.tab, s.fol, s.fv]; })()`), ['follow', true, { k: 'edition', id: 7 }]));
 check('estado: vista rota → null; pestaña desconocida → archive', R(`arSanitizeState({ tab: 'x', fv: { k: 'edition', id: 'a' } }).fv`) === null && R(`arSanitizeState({ tab: 'x' }).tab`) === 'archive'
