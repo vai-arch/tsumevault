@@ -25,6 +25,7 @@ import archive_api as aa
 
 RECENT_DAYS = 14
 OPEN_DAYS = 60                       # sin datos de GtE, una edición en curso «está en juego» si jugó hace menos de esto
+FAR_DAYS = 300                       # una partida tan lejos de las demás de su edición está mal puesta
 FINAL_RE = re.compile(r"\bfinal", re.I)
 NOT_FINAL_RE = re.compile(r"semi|quarter|preliminary|1/\d|cuart", re.I)
 
@@ -90,6 +91,23 @@ def is_open(con, t, eid, games, today=None):
         return False
 
 
+def _sin_sueltas(games):
+    """Partidas por fecha sin las del final que no son de esta edición: las que se jugaron más de FAR_DAYS días después de la
+    anterior (una de 2002 en la edición de 1995)."""
+    gs = sorted((g for g in games if _date(g)), key=lambda g: (_date(g), g["sord"]))
+    for i in range(len(gs) - 1, 0, -1):
+        if (_date(gs[i]) - _date(gs[i - 1])).days > FAR_DAYS:
+            gs = gs[:i]
+    return gs
+
+
+def _date(g):
+    try:
+        return datetime.date.fromisoformat((g["date"] or "")[:10])
+    except ValueError:
+        return None
+
+
 def champion(games, open_):
     """{'id','name','score','source','open','leader'} o None si no hay manera de saberlo.
     source: 'titulo' | 'final' | 'ultima'. Con la edición abierta no hay campeón: 'leader' es quien va delante."""
@@ -106,9 +124,10 @@ def champion(games, open_):
             if not open_ and lead:
                 res.update(id=lead[0], name=lead[1])
             return res
-    main = [g for g in played if g["nivel"] == "principal" and (g["tipo"] in (None, "cuadro", "eliminatoria"))]
+    # ni partidas por parejas (exhibiciones: «Choi Jung & Kim Eunji») ni las sueltas de otra edición
+    main = _sin_sueltas([g for g in played if g["nivel"] == "principal" and g["tipo"] in (None, "cuadro", "eliminatoria") and " & " not in f"{g['black']}{g['white']}"])
     if len(main) >= 3 and not open_:                    # con una o dos partidas sueltas no se adivina nada
-        last = max(main, key=lambda g: (g["date"] or "", g["sord"]))
+        last = main[-1]
         return {"source": "ultima", "score": "", "open": False, "players": 2, "id": last["winner_id"], "name": last["winner"], "leader": None,
                 "game": last["id"]}
     return {"source": None, "open": open_, "leader": None} if open_ else None
