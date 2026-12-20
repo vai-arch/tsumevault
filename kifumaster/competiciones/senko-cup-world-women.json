@@ -1,8 +1,8 @@
 {
   "torneo": "senko-cup-world-women",
   "nombre": "Senko Cup World Women's",
-  "playgo": [],
-  "buscar": "senko.*world",
+  "playgo": ["Senko Cup"],
+  "buscar": "senko cup(?!.*saikyo)",
   "cuadro": 8,
   "ficha": [
     {"campo": "Format", "valor": "8-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"}

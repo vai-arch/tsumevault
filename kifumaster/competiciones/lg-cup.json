@@ -2,8 +2,8 @@
   "torneo": "lg-cup",
   "nombre": "LG Cup",
   "nombre_local": "LG배",
-  "playgo": ["LG Cup"],
-  "buscar": "\\blg\\b|LG배",
+  "playgo": ["LG Cup World Baduk Championship", "LG Cup World Chess King Championship"],
+  "buscar": "\\blg cup\\b(?! amateur)|LG배",
   "cuadro": 32,
   "fases": [
     {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": [3, 5]},
