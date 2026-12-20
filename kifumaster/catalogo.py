@@ -311,8 +311,10 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
     existing = {r[0] for r in con.execute("SELECT id FROM ar_games")}
     vis_slug = {r[0] for r in con.execute("SELECT slug FROM ar_tournaments WHERE kind <> 'otros'")}
 
+    uuids = set()
+
     def add_game(gid, slug, e, sec_name, phase, nv, winner, loser, res, d, fuente, kb_uuid, gte_kifu, rnd, tipo=None, sid=None):
-        if gid in existing:
+        if gid in existing or kb_uuid and kb_uuid in uuids:    # la de GtE que ya tenía SGF conserva su id: por el uuid se ve que es la misma
             return False
         black, white = (winner, loser) if not res or res.upper().startswith("B") else (loser, winner)
         rel = f"{slug}/{e['slug']}/{gid}.sgf"
@@ -326,6 +328,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                     (gid, f"{tname.get(slug, slug)} — {sec_name}" + (f" — {rnd}" if rnd else ""), d, player_id(black), player_id(white),
                      res or None, None, e["id"], sid, phase, o, int(has), rel, 1, now, nv, fuente, kb_uuid, gte_kifu, rnd or None))
         existing.add(gid)
+        uuids.add(kb_uuid)
         stats["nuevas_" + fuente] += 1
         stats["nuevas_con_sgf"] += has
         return True

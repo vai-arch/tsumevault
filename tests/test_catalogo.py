@@ -260,6 +260,13 @@ got = q("SELECT id, kifubara, has_sgf, result FROM ar_games WHERE edition_id = ?
 check("id estable: con SGF bajado conserva el de GtE (y gana el uuid de kifubara); sin SGF, el de kifubara",
       got[1][:3] == (viejo, kbs[0][0], 1) and got[2][:3] == (kbs[1][0].replace("-", ""), kbs[1][0], 0), got)
 check("ganador contradictorio: el SGF no da la razón a GtE: no se usa, y avisa", got[0][3] is None and st6["ganador_distinto"] == 1 and any("w" * 32 in a for a in avisos), (got, avisos))
+con.execute("DELETE FROM ar_games WHERE edition_id = ? AND id <> ?", (e51, "w" * 32))
+viejo3 = os.path.join(LISTS, "kisei", "51", hashlib.md5(b"gte|jp/kisei|51|51_k_f_3").hexdigest() + ".sgf")
+open(viejo3, "w").write("(;)")
+catalogo.ampliar(con, DATA, LISTS, avisos.append)
+check("la última de GtE, con su SGF ya bajado, no entra otra vez por kifubara", q("SELECT kifubara, COUNT(*) FROM ar_games WHERE edition_id = ? AND kifubara IS NOT NULL GROUP BY 1 ORDER BY 1", e51)
+      == [(kbs[0][0], 1), (kbs[1][0], 1)], q("SELECT id, kifubara, date FROM ar_games WHERE edition_id = ?", e51))
+os.remove(viejo3)
 for name, sgf, exp in (("el SGF le da la razón: GtE", "(;PB[Kono Rin]PW[Otake Yu]RE[B+R])", "B+5.5"), ("…con los colores al revés en el SGF", "(;PB[Otake Yu]PW[Kono Rin]RE[W+R])", "B+5.5"),
                        ("…y en contra, al revés", "(;PB[Otake Yu]PW[Kono Rin]RE[B+R])", None), ("sin SGF: GtE", None, "B+5.5")):
     con.execute("UPDATE ar_games SET result = NULL WHERE id = ?", ("w" * 32,))

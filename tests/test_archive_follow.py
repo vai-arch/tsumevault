@@ -197,6 +197,11 @@ check("campeón por la última: no cuenta la de parejas ni la de años después"
 mismo = [U("2020-05-01", "A", "B", "A"), U("2020-05-02", "A", "C", "A"), U("2020-05-02", "B", "D", "D")]
 check("campeón por la última: el mismo día, la primera de la lista (la final va delante); sin fecha completa, también", af.champion(mismo, False)["name"] == "A"
       and af.champion([dict(g, date="1956") for g in mismo], False)["name"] == "A")
+guarda = af.edition_games, af.is_open
+af.edition_games, af.is_open = (lambda c, i: base), (lambda *x: False)
+camp = lambda slug: (af.edition_champion(None, {"slug": "x", "team": False, "hacen": 3}, {"id": 1, "slug": slug})[0] or {}).get("name")
+check("título aparte y sin sus partidas: en la primera edición nadie lo defiende y gana quien ganó la última; en las demás no se sabe", (camp("1"), camp("2"), camp("11")) == ("B", None, None), (camp("1"), camp("2")))
+af.edition_games, af.is_open = guarda
 # catálogo viejo (sin columnas de seguimiento): no rompe
 old = os.path.join(TMP, "old"); os.makedirs(old)
 c2_ = sqlite3.connect(os.path.join(old, "archive.db"))

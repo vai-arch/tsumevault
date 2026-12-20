@@ -214,7 +214,9 @@ def edition_champion(con, t, e, today=None):
     if "hacen" not in t:
         r = con.execute("SELECT mejor_de FROM ar_phases WHERE tournament_slug = ? AND nivel = 'titulo'", (t["slug"],)).fetchone() if "mejor_de" in _cols(con, "ar_phases") else None
         t["hacen"] = r[0] // 2 + 1 if r and r[0] else 0
-    return (None if t["team"] else champion(games, op, t["hacen"])), op, games
+    # la primera edición no tiene campeón que defienda el título: la final es la del cuadro
+    sin_titular = re.sub(r"\D", "", str(e["slug"])) == "1" and not any(g["nivel"] == "titulo" for g in games)
+    return (None if t["team"] else champion(games, op, 0 if sin_titular else t["hacen"])), op, games
 
 
 def current_champion(con, t, eds, today=None):
