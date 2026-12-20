@@ -6,7 +6,11 @@
   "buscar": "(?:women.?s|female) kisung(?! (?:amateur|pair))",
   "cuadro": 32,
   "ficha": [
-    {"campo": "Format", "valor": "24-player knockout, 8 seeded into the round of 16, best-of-3 final", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Sponsor", "valor": "Haesung Group", "fuente": "https://www.hankyung.com/article/202608215745i", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Korea Baduk Association (Hanguk Kiwon)", "fuente": "https://www.hankyung.com/article/202608215745i", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "24-player knockout, 8 seeded into the round of 16, best-of-3 final", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "1 h + 5 × 40 s byo-yomi", "fuente": "https://www.hankyung.com/article/202608215745i", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "₩50M winner · ₩20M runner-up", "fuente": "https://www.hankyung.com/article/202608215745i", "fecha": "2026-12-20"}
   ],
   "fases": [
     {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": [1, 3]},

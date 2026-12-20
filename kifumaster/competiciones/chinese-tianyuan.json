@@ -6,7 +6,10 @@
   "buscar": "(?:china|tongli).*tianyuan",
   "cuadro": 32,
   "ficha": [
-    {"campo": "Format", "valor": "Knockout for the challenger, then best-of-3 against the holder", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Host", "valor": "Xinmin Evening News", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Chinese Weiqi Association", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "Knockout for the challenger, then best-of-3 against the holder", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥400,000 (CNY) winner · ¥200,000 runner-up", "fuente": "kifumaster", "fecha": "2026-12-20"}
   ],
   "fases": [
     {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": [3, 5]},

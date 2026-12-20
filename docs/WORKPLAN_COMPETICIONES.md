@@ -238,6 +238,22 @@ lo que digan kifubara o PlayGo solo rellena huecos, porque a veces llaman mal a 
 las tres últimas ediciones: a las antiguas les faltan partidas que no están en ninguna fuente. Las fases de grupos de la Samsung
 (doble eliminación, hacia las ediciones 14–23) se quedan en parte en «Unsorted».
 
+### Huecos, homónimos, resultados y fichas (20-dic, rama `cuadro-huecos`)
+Reglas para todas las competiciones, no arreglos sueltos:
+- **Partidas que faltan**: en las ediciones terminadas se añaden las del cuadro que tiene kifubara y nosotros no. Si kifumaster la tenía
+  entre las que no sabe de qué torneo son, se trae de allí (no se duplica). La que al final no cabe en el cuadro se devuelve a su sitio. Una
+  final va a la edición que acaba, no a la siguiente, que ya ha empezado sus primeras rondas.
+- **Misma partida con otra fecha** (la de grabación y la de emisión): se empareja por los dos jugadores dentro de la temporada, en orden.
+- **Homónimos** repartidos en dos: en una eliminatoria se pierde una vez; si entre los dos solo pierden una, son el mismo.
+- **Resultado al revés**: quien pierde no juega la ronda siguiente. Si además otra fuente dice que ganó el otro, se corrige; si no, aviso
+  `resultado_dudoso` (Audit, K11).
+- **Título sin ninguna partida**: ya no se da por campeón a quien ganó la decisión del aspirante; sale sin campeón.
+- **Samsung 14–23**: grupos de cuatro en vez de primera ronda («Group stage», `en_lugar_de` + `en`).
+- **Fichas**: organizador, patrocinador, tiempo y premios, cada dato con su fuente.
+
+Sigue incompleto porque ninguna fuente tiene las partidas: Women's Honinbo 15–32, Women's Kuksu 1–17, Mingren 27, 29 y 30, Tianyuan 30. Sin dato
+en la ficha: tiempo de Mingren, Tianyuan y Women's Kisei, y premios de Mingren y Women's Kisei.
+
 Pendiente: CO3 (corregir desde la app), SGF de GtE primero (CO4), los alias de los 30 jugadores parecidos (K10). En CO3, las
 correcciones de fase tienen que aplicarse después de `competiciones.aplicar` (hoy el «nivel» de `correcciones.txt` va antes y en una
 competición configurada lo decide su fase).

@@ -6,7 +6,11 @@
   "buscar": "chunlan|春兰",
   "cuadro": 32,
   "ficha": [
-    {"campo": "Format", "valor": "24-player knockout, 8 seeded into the round of 16, best-of-3 final", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Sponsor", "valor": "Chunlan Group", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Chinese Weiqi Association", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "24-player knockout, 8 seeded into the round of 16, best-of-3 final", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "2.5 h + 5 × 1 min byo-yomi", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "US$150,000 winner", "fuente": "kifumaster", "fecha": "2026-12-20"}
   ],
   "fases": [
     {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 3},

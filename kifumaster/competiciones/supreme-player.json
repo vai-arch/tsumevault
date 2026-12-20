@@ -6,7 +6,10 @@
   "buscar": "^(?:\\d+\\w* )?sopalcosanol(?! (?:world|strongest))|최고기사",
   "cuadro": 8,
   "ficha": [
-    {"campo": "Format", "valor": "16-player double-elimination stage, 8-player knockout for the challenger, then best-of-5 against the holder (a league until the 5th edition)", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Sponsor", "valor": "Infobell", "fuente": "https://sports.khan.co.kr/article/202603042116003", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "16-player double-elimination stage, 8-player knockout for the challenger, then best-of-5 against the holder (a league until the 5th edition)", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "1 h + 30 s per move", "fuente": "https://sports.khan.co.kr/article/202603042116003", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "₩70M winner · ₩35M runner-up", "fuente": "https://sports.khan.co.kr/article/202603042116003", "fecha": "2026-12-20"}
   ],
   "fases": [
     {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": [3, 5]},

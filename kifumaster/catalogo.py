@@ -142,11 +142,11 @@ def _anios(mmdd, ref, creada):
 
 def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
     """Amplía el catálogo (la base abierta en con). Devuelve un diccionario de recuentos. Si se pasa info (un dict), deja en
-    él lo que necesita competiciones.py: «etiquetas» {partida: (fase, ronda) de GtE}, «ediciones» {(torneo de GtE, edición):
+    él lo que necesita competiciones.py: «etiquetas» {partida: (fase, ronda) de GtE}, «ganadores» {partida: el de GtE}, «ediciones» {(torneo de GtE, edición):
     edición del archivo} y «avisos» [(tipo, torneo, edición, partida, detalle)] para la auditoría."""
     stats = collections.Counter()
     info = {} if info is None else info
-    etiquetas, avisos = info.setdefault("etiquetas", {}), info.setdefault("avisos", [])
+    etiquetas, ganadores, avisos = info.setdefault("etiquetas", {}), info.setdefault("ganadores", {}), info.setdefault("avisos", [])
     gte_dir = os.path.join(data_dir, "gte")
     kb_path = os.path.join(data_dir, "kifubara", "games.tsv")
     estado_p = os.path.join(gte_dir, "estado.json")
@@ -424,6 +424,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                 nv = nivel_gte(g["fase"])
                 if ar:
                     etiquetas[ar] = (g["fase"], g["ronda"])
+                    ganadores[ar] = g["ganador"]
                     con.execute("UPDATE ar_games SET nivel = ?, gte = COALESCE(gte, ?), kifubara = COALESCE(kifubara, ?), ronda = COALESCE(ronda, ?) WHERE id = ?",
                                 (nv, g["kifu"] or None, kbr["uuid"] if kbr else None, g["ronda"] or None, ar))
                     fill_result(ar, g["ganador"], g["resultado"])

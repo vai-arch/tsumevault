@@ -5,7 +5,11 @@
   "buscar": "senko cup(?!.*saikyo)",
   "cuadro": 8,
   "ficha": [
-    {"campo": "Format", "valor": "8-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Sponsor", "valor": "Senko Group Holdings", "fuente": "https://www.eurogofed.org/europeans-at-the-senko-cup-2026-world-amateur-womens-go-championship-starting/", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Nihon Ki-in", "fuente": "https://www.nihonkiin.or.jp/special/senkocup/2026/", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "8-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "2 h, byo-yomi in the last 5 min", "fuente": "https://www.nihonkiin.or.jp/special/senkocup/2026/", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥10M winner · ¥3M runner-up", "fuente": "https://www.nihonkiin.or.jp/special/senkocup/2026/", "fecha": "2026-12-20"}
   ],
   "fases": [
     {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 1},

@@ -156,6 +156,7 @@ check("champion: serie empatada terminada → sin campeón", af.champion([g("Kon
 inc = [g("Kono", "Otake", "B+R"), g("Kono", "Otake", "B+R"), g("Kono", "Otake", "W+R")]
 check("champion: título incompleto (2–1 de 4): el de la última, como suposición; 2–1 de 2, campeón", (lambda c: (c["name"], c["source"]))(af.champion(inc, False, 4)) == ("Otake", "ultima")
       and (lambda c: (c["name"], c["source"]))(af.champion(inc, False, 2)) == ("Kono", "titulo") and "name" not in af.champion(inc, True, 4), af.champion(inc, False, 4))
+check("champion: el título se juega aparte y no hay ninguna partida: no se sabe (la última es la del aspirante)", af.champion([g("Kono", "Otake", "B+R", "principal")] * 3, False, 2) is None)
 check("champion: semifinal no es final", af.champion([g("Kono", "Otake", "B+R", "principal", "Semifinals")] * 3, False)["source"] == "ultima")
 check("champion: sin partidas → None", af.champion([], False) is None)
 check("champion: menos de 3 partidas principales sueltas → no se adivina", af.champion([g("Kono", "Otake", "B+R", "principal")] * 2, False) is None

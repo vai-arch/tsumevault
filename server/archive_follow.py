@@ -111,7 +111,7 @@ def champion(games, open_, hacen=0):
     """{'id','name','score','source','open','leader'} o None si no hay manera de saberlo.
     source: 'titulo' | 'final' | 'ultima'. Con la edición abierta no hay campeón: 'leader' es quien va delante.
     hacen: victorias que deciden el título, si se sabe. Si no llega nadie faltan partidas, y lo más probable es que ganara quien
-    ganó la última."""
+    ganó la última; si no hay ninguna del título, no se sabe."""
     played = [g for g in games if g["winner_id"] is not None]
     tit = [g for g in played if g["nivel"] == "titulo"]
     fin = [g for g in played if g["nivel"] == "principal" and g["ronda"] and FINAL_RE.search(g["ronda"]) and not NOT_FINAL_RE.search(g["ronda"])]
@@ -130,7 +130,7 @@ def champion(games, open_, hacen=0):
             return res
     # ni partidas por parejas (exhibiciones: «Choi Jung & Kim Eunji») ni las sueltas de otra edición
     main = _sin_sueltas([g for g in played if g["nivel"] == "principal" and g["tipo"] in (None, "cuadro", "eliminatoria") and " & " not in f"{g['black']}{g['white']}"])
-    if len(main) >= 3 and not open_:                    # con una o dos partidas sueltas no se adivina nada
+    if len(main) >= 3 and not open_ and not hacen:      # si el título se juega aparte, la última que hay es la del aspirante. Con una o dos partidas sueltas no se adivina nada
         last = max(main, key=lambda g: (g["date"] or "", g["sord"]))   # el mismo día, la primera: kifumaster pone la final delante
         return {"source": "ultima", "score": "", "open": False, "players": 2, "id": last["winner_id"], "name": last["winner"], "leader": None,
                 "game": last["id"]}
@@ -668,6 +668,7 @@ AVISOS = collections.OrderedDict([
     ("ganador", ("K8", "INFO", "ganador distinto en dos fuentes", "decide el SGF; si no hay, Go to Everyone")),
     ("jugador_desconocido", ("K9", "WARNING", "partida que no entra por un nombre que no conocemos", "añadir el alias a gogod_alias.txt")),
     ("jugador_parecido", ("K10", "INFO", "jugador que solo da GtE o kifubara, con un nombre casi igual a otro", "si es el mismo, añadir el alias a gogod_alias.txt")),
+    ("resultado_dudoso", ("K11", "WARNING", "resultado que no cuadra con el cuadro", "quien pierde juega la ronda siguiente: el resultado está al revés o la partida es de otra ronda")),
 ])
 
 

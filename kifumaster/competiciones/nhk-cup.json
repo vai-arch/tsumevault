@@ -6,7 +6,11 @@
   "buscar": "^(?!japanese).*\\bnhk\\b",
   "cuadro": 64,
   "ficha": [
-    {"campo": "Format", "valor": "50-player knockout, 14 seeded into the round of 32", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Host", "valor": "NHK", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Nihon Ki-in and Kansai Ki-in", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "50-player knockout, 14 seeded into the round of 32", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "30 s per move + 10 × 1 min", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥5M winner", "fuente": "kifumaster", "fecha": "2026-12-20"}
   ],
   "fases": [
     {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 1},
@@ -14,7 +18,7 @@
     {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
     {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": 8},
     {"id": "r32", "nombre": "Round of 32", "nivel": "principal", "partidas": 16},
-    {"id": "r64", "nombre": "1st round", "nivel": "principal", "partidas": [16, 32]},
+    {"id": "r64", "nombre": "1st round", "nivel": "principal", "partidas": [16, 18]},
     {"id": "tercero", "nombre": "3rd place match", "nivel": "principal"}
   ],
   "traducciones": [

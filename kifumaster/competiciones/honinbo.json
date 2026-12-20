@@ -6,7 +6,11 @@
   "buscar": "\\bjapan honinbo",
   "cuadro": 16,
   "ficha": [
-    {"campo": "Format", "valor": "16-player knockout for the challenger, then best-of-5 against the holder (a league until the 78th edition)", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Host", "valor": "Mainichi Shimbun", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Nihon Ki-in and Kansai Ki-in", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "16-player knockout for the challenger, then best-of-5 against the holder (a league until the 78th edition)", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "3 h each", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥8.5M winner", "fuente": "kifumaster", "fecha": "2026-12-20"}
   ],
   "fases": [
     {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": [5, 7]},

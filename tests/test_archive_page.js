@@ -206,5 +206,8 @@ const ch = R(`arCrossTable(${JSON.stringify([G(3, 1, 3), G(2, 3, 3), G(1, 2, 2)]
 check('liga sin spoilers: orden alfabético y sin marcas', eq(ch.players.map(p => p.id), [1, 2, 3]) && Object.values(ch.cells).flat().every(c => c.mark === 'none'));
 check('(no vacío) con resultados esa liga la encabeza el 3', R(`arCrossTable(${JSON.stringify([G(3, 1, 3), G(2, 3, 3), G(1, 2, 2)])})`).players[0].id === 3);
 
+const tt = (...ids) => R(`(rs => rs.map((r, i) => arBracketTabText(r, i, rs)))(${JSON.stringify(ids.map(id => ({ id, slots: [1, 2], name: id, games: 2, played: 2 })))})`).join();
+check('pestañas del cuadro: con aspirante, sin aspirante y sin título aparte', tt('r4', 'final', 'titulo') === '4,Chall.,Title' && tt('r4', 'titulo') === '4,Final' && tt('r4', 'final') === '4,Final', tt('r4', 'titulo'));
+
 console.log(`\n${N - FAILS}/${N} PASS`);
 process.exit(FAILS ? 1 : 0);

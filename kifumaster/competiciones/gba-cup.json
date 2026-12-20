@@ -5,10 +5,15 @@
   "buscar": "wanqu|bay area cup",
   "cuadro": 32,
   "ficha": [
-    {"campo": "Format", "valor": "29-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Host", "valor": "Shenzhen city and Bao'an district", "fuente": "https://www.sz.gov.cn/cn/xxgk/zfxxgj/bmdt/content/post_13081684.html", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Chinese Weiqi Association", "fuente": "https://www.sz.gov.cn/cn/xxgk/zfxxgj/bmdt/content/post_13081684.html", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "29-player knockout, single-game final (in the 2nd and 3rd editions the winner challenged the holder)", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "1 h + 3 × 1 min byo-yomi (preliminaries and first round)", "fuente": "https://news.qq.com/rain/a/20260522A0770W00", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥500,000 (CNY) winner", "fuente": "https://www.sz.gov.cn/cn/xxgk/zfxxgj/bmdt/content/post_13081684.html", "fecha": "2026-12-20"}
   ],
   "fases": [
-    {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": [1, 3]},
+    {"id": "titulo", "nombre": "Final", "nivel": "titulo", "al_mejor_de": [1, 3]},
+    {"id": "final", "nombre": "Challenger decision", "nivel": "principal", "partidas": 1},
     {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
     {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
     {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": [7, 8]},

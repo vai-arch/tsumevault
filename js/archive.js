@@ -1072,11 +1072,16 @@ function arBracketTie(rounds, k, j, cc, opts) {
 }
 
 // pantallas estrechas: una ronda cada vez
+// la última es «Title» si antes se decide el aspirante, y «Final» si no
+function arBracketTabText(r, i, rounds) {
+  if (r.id === 'titulo') return rounds.some(x => x.id === 'final') ? 'Title' : 'Final';
+  return r.id !== 'final' ? String(arBracketSize(r)) : i === rounds.length - 1 ? 'Final' : 'Chall.';
+}
 function arRenderBracketTabs(body, d, rounds, cc) {
   const k = arBracketTab.k, go = (n) => { arBracketTab.k = n; arBracketDraw(); };
   const tabs = arEl('div', 'bk-tabs');
   rounds.forEach((r, i) => {
-    const b = arEl('button', i === k ? 'on' : '', r.id === 'titulo' ? 'Title' : r.id !== 'final' ? String(arBracketSize(r)) : i === rounds.length - 1 ? 'Final' : 'Chall.');
+    const b = arEl('button', i === k ? 'on' : '', arBracketTabText(r, i, rounds));
     b.title = r.name; b.setAttribute('aria-pressed', i === k);
     b.onclick = () => go(i);
     tabs.appendChild(b);

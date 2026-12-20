@@ -5,7 +5,11 @@
   "buscar": "senko.*saikyo",
   "cuadro": 16,
   "ficha": [
-    {"campo": "Format", "valor": "16-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"}
+    {"campo": "Sponsor", "valor": "Senko Group Holdings", "fuente": "https://www.nihonkiin.or.jp/match/senko/012.html", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Nihon Ki-in", "fuente": "https://www.nihonkiin.or.jp/match/senko/012.html", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "16-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "3 h each", "fuente": "https://www.nihonkiin.or.jp/match/senko/012.html", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥10M winner · ¥4M runner-up", "fuente": "https://www.nihonkiin.or.jp/match/senko/012.html", "fecha": "2026-12-20"}
   ],
   "fases": [
     {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 1},
