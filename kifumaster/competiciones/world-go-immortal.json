@@ -2,12 +2,21 @@
   "torneo": "world-go-immortal",
   "nombre": "World Go Immortal",
   "nombre_local": "신한은행 세계 기선전",
-  "ficha": {
-    "patrocinador": "Shinhan Bank",
-    "organizador": "Maekyung Media Group",
-    "gestion": "Hanguk Kiwon",
-    "reloj": "Fischer, 30 min + 20 s",
-    "premios": "400M KRW / 100M KRW"
+  "otros_nombres": ["World Kiseon Championship"],
+  "playgo": ["Shinhan Bank Cup", "World Qixian Cup China"],
+  "buscar": "shinhan|\\bkiseon\\b|qixian|immortal|신한은행|기선전|棋仙",
+  "ficha": [
+    {"campo": "Sponsor", "valor": "Shinhan Bank", "fuente": "https://sports.news.nate.com/view/20261217n36938", "fecha": "2026-12-20"},
+    {"campo": "Host", "valor": "Maekyung Media Group", "fuente": "https://sports.news.nate.com/view/20261217n36938", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Korea Baduk Association (Hanguk Kiwon)", "fuente": "https://sports.news.nate.com/view/20261217n36938", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "32-player knockout, best-of-3 final", "fuente": "https://www.news1.kr/sports/general-sport/6390862", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "Fischer, 30 min + 20 s per move", "fuente": "https://sports.news.nate.com/view/20261217n36938", "fecha": "2026-12-20"},
+    {"campo": "Komi", "valor": "6.5", "fuente": "SGF", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "₩400M winner · ₩100M runner-up", "fuente": "https://sports.news.nate.com/view/20261217n36938", "fecha": "2026-12-20"}
+  ],
+  "ediciones": {
+    "1": [{"campo": "Venue", "valor": "Final: Shinhan Bank HQ, Seoul", "fuente": "https://www.newdaily.co.kr/site/data/html/2026/02/28/2026022800004.amp.html", "fecha": "2026-12-20"}],
+    "2": [{"campo": "Venue", "valor": "Shinhan Bank Blue Campus, Yongin · final: Shinhan Bank HQ, Seoul", "fuente": "https://kukinews.com/article/view/kuk202612190008", "fecha": "2026-12-20"}]
   },
   "cuadro": 32,
   "fases": [
@@ -18,7 +27,5 @@
     {"id": "r32", "nombre": "Round of 32", "nivel": "principal", "partidas": 16},
     {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar", "por_pais": true}
   ],
-  "buscar": "shinhan|\\bkiseon\\b|qixian|immortal|신한은행|기선전|棋仙",
-  "traducciones": [],
-  "ediciones": {}
+  "traducciones": []
 }

@@ -191,9 +191,11 @@ REMOTE_CODE = os.environ.get("KIFU_REMOTE_CODE", "/opt/tsumevault/kifumaster")
 
 
 def subir_codigo(log=print, simular=False):
-    """El código de kifumaster (*.py, sus ficheros de configuración *.txt y archivo_diario.sh) al servidor, en un tar
+    """El código de kifumaster (*.py, sus ficheros de configuración *.txt y competiciones/*.json, y archivo_diario.sh) al servidor, en un tar
     (lo llama _subir_servidor.bat). Los .sh con saltos de línea de Linux, pase lo que pase en el PC."""
     files = sorted(f for f in os.listdir(HERE) if f.endswith((".py", ".txt", ".sh")) and os.path.isfile(os.path.join(HERE, f)))
+    comp = os.path.join(HERE, "competiciones")
+    files += sorted("competiciones/" + f for f in os.listdir(comp) if f.endswith(".json")) if os.path.isdir(comp) else []
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for f in files:

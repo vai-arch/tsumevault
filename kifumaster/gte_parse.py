@@ -477,6 +477,41 @@ def parse_page(text):
     return h2, out
 
 
+def parse_participantes(text):
+    """Quién juega el cuadro y cómo llega: {nombre: {"pais": "Korea" o "", "forma": "qualified" | "seed" | ""}}.
+    Del «Tournament member;» (por países), de quien avanza hasta el final en cada cuadro de una preliminar (aunque GtE no
+    dé el resultado de sus partidas) y de las listas «Seeded players;»."""
+    root = parse_html(text)
+    art = next((n for n in root.iter() if n.tag == "article"), root)
+    out = {}
+    fase = titulo = pais = ""
+
+    def nombres(n):
+        return [x for x in (clean_name(t) for t in n.text().split(",")) if x]
+    for n in art.iter():
+        c = n.cls().split()
+        if n.tag == "h3":
+            fase = n.text()
+        elif "note-title" in c:
+            titulo, pais = n.text(), ""
+        elif "note-description-country" in c:
+            pais = n.text().rstrip("; ")
+        elif "note-description-member" in c and titulo.startswith("Tournament member"):
+            for x in nombres(n):
+                out.setdefault(x, {"pais": "", "forma": ""})["pais"] = pais
+        elif "note-description-history" in c and titulo.startswith("Seeded players"):
+            for x in nombres(n):
+                out.setdefault(x, {"pais": "", "forma": ""})["forma"] = "seed"
+        elif n.tag == "table" and "preliminary" in fase.lower():
+            filas = [r for r in grid(n) if not all(x is None or x.tag == "th" for x, _ in r)]
+            col = max((k for r in filas for k, (x, _) in enumerate(r) if k and x is not None and result_groups(x)), default=0)
+            for x in {id(r[col][0]): r[col][0] for r in filas if col and col < len(r) and r[col][0] is not None}.values():
+                pasa = [clean_name(t) for items, _ in result_groups(x) for t, _ in items if t and not RESULT.match(t) and not DATE.match(t)]
+                if pasa:
+                    out.setdefault(pasa[-1], {"pais": "", "forma": ""})["forma"] = "qualified"
+    return out
+
+
 def _inside(n, tag, rx):
     p = n.parent
     while p is not None:

@@ -23,7 +23,7 @@ RAW = os.path.join(DATA, "raw")
 REPO = os.environ.get("KIFU_REPO", os.path.dirname(HERE))      # raíz del repo: allí estaba el antiguo archive/sgf/
 DB = os.path.join(DATA, "archive.db")
 LISTS = os.path.join(DATA, "lists")
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = """
 CREATE TABLE ar_meta (key TEXT PRIMARY KEY, value TEXT);
@@ -620,10 +620,12 @@ def main():
         con.execute("INSERT OR IGNORE INTO ar_player_aliases VALUES (?,?,?)", (name, p, "canonical"))
 
     # catálogo v2: partidas de Go to Everyone y kifubara en los torneos seguidos (catalogo.py)
-    import catalogo
-    cat = catalogo.ampliar(con, DATA, LISTS, warn)
+    import catalogo, competiciones
+    v2 = {}
+    cat = catalogo.ampliar(con, DATA, LISTS, warn, info=v2)
     catalogo.apply_corrections(con, corr, set(games), warn)        # las de correcciones.txt que tocan al catálogo v2 o al nivel
     catalogo.results_from_sgf(con, LISTS, DATA, cat)             # resultados que faltan, del propio SGF
+    comp = competiciones.aplicar(con, DATA, warn, v2, catalogo.read_kb_torneos())   # fases, nombres y ficha de las configuradas
     # sgf_since también para las partidas que ha añadido el catálogo (GtE, kifubara): se insertan allí, sin él
     for (gid,) in con.execute("SELECT id FROM ar_games WHERE has_sgf = 1 AND sgf_since IS NULL").fetchall():
         v = sgf_since(gid, True)
@@ -665,6 +667,7 @@ def main():
         sgf_movidos=len(moved),
         nuevas=sum(1 for gid in games if gid not in first_seen) if first_seen else 0,
         **{f"catalogo_{k}": v for k, v in sorted(cat.items())},
+        **{f"competiciones_{k}": v for k, v in sorted(comp.items())},
     )
     write_lists(con)
     gte_pend = catalogo.write_gte_lists(con, LISTS, DATA)

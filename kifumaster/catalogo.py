@@ -125,9 +125,13 @@ def _en_curso_por_defecto(con):
             con.execute("UPDATE ar_tournaments SET en_curso = ? WHERE slug = ?", (big, slug))
 
 
-def ampliar(con, data_dir, lists_dir, warn, today=None):
-    """Amplía el catálogo (la base abierta en con). Devuelve un diccionario de recuentos."""
+def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
+    """Amplía el catálogo (la base abierta en con). Devuelve un diccionario de recuentos. Si se pasa info (un dict), deja en
+    él lo que necesita competiciones.py: «etiquetas» {partida: (fase, ronda) de GtE}, «ediciones» {(torneo de GtE, edición):
+    edición del archivo} y «avisos» [(tipo, torneo, edición, partida, detalle)] para la auditoría."""
     stats = collections.Counter()
+    info = {} if info is None else info
+    etiquetas, avisos = info.setdefault("etiquetas", {}), info.setdefault("avisos", [])
     gte_dir = os.path.join(data_dir, "gte")
     kb_path = os.path.join(data_dir, "kifubara", "games.tsv")
     estado_p = os.path.join(gte_dir, "estado.json")
@@ -283,6 +287,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
             stats["ganador_distinto"] += 1
             warn(f"{gid}: ganador distinto: {res} gana {winner_name}, catálogo «{row[3]}», SGF {h.get('RE') or 'no hay'}"
                  f" → {'el del SGF' if s and s != side else 'la fuente'}")
+            avisos.append(("ganador", None, None, gid, f"fuente {res} {winner_name} · catálogo «{row[3]}» · SGF {h.get('RE') or 'no hay'}"))
             if s and s != side:
                 return                                        # el resultado lo pone results_from_sgf
         con.execute("UPDATE ar_games SET result = ? WHERE id = ?", (side + "+" + r[2:], gid))
@@ -320,20 +325,20 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                 gte_map[a] = b
     estado = json.load(open(estado_p, encoding="utf-8")) if os.path.exists(estado_p) else {}
     ed_map = {}                                               # (país/torneo de GtE, edición de GtE) → edición del archivo
-    gte_cur = {}                                              # torneo del archivo → (edición en curso, fecha hasta la que GtE está al día)
+    gte_cur = {}                                              # torneo del archivo → (edición en curso, fecha de la última partida que da GtE)
     for torneo, st in sorted(estado.items()):
         slug = gte_map.get(torneo) or st.get("slug")
         if slug not in vis_slug:
             warn(f"GtE {torneo}: el torneo {slug!r} no está (o está oculto) en el archivo; se salta")
             continue
         cc, code = torneo.split("/", 1)
-        for ed, info in sorted(st.get("ediciones", {}).items(), key=lambda x: int(x[0])):
+        for ed, ficha in sorted(st.get("ediciones", {}).items(), key=lambda x: int(x[0])):
             f = os.path.join(gte_dir, cc, code, f"{ed}.html")
             if not os.path.exists(f):
                 continue
             _, games = gp.parse_page(open(f, encoding="utf-8", errors="replace").read())
             fulls = [g["fecha"] for g in games if FULL.match(g["fecha"])]
-            ref = day(max(fulls)) if fulls else day(info.get("modificada") or info.get("leida", ""))
+            ref = day(max(fulls)) if fulls else day(ficha.get("modificada") or ficha.get("leida", ""))
             ref = ref or (today or datetime.date.today())
             resolved = []
             for g in games:
@@ -401,13 +406,14 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                 continue
             ed_map[(torneo, str(ed))] = e["id"]
             if str(ed) == str(st.get("en_curso", "")):
-                gte_cur[slug] = (e, (info.get("modificada") or info.get("leida") or "")[:10])
+                gte_cur[slug] = (e, max((x[1] for x in resolved if x[1]), default=(ficha.get("modificada") or ficha.get("leida") or "")[:10]))
                 cerrada = 1 if str(st.get("edicion_campeon", "")) == str(ed) else 0
                 con.execute("UPDATE ar_tournaments SET en_curso = ?, gte_en_curso = ?, gte_cerrada = ? WHERE slug = ?", (e["id"], e["id"], cerrada, slug))
             fase_sec = collections.defaultdict(collections.Counter)   # fase de GtE → (sección, fase) de sus partidas ya en el archivo
             for g, d, ar, kbr in resolved:
                 nv = nivel_gte(g["fase"])
                 if ar:
+                    etiquetas[ar] = (g["fase"], g["ronda"])
                     con.execute("UPDATE ar_games SET nivel = ?, gte = COALESCE(gte, ?), kifubara = COALESCE(kifubara, ?), ronda = COALESCE(ronda, ?) WHERE id = ?",
                                 (nv, g["kifu"] or None, kbr["uuid"] if kbr else None, g["ronda"] or None, ar))
                     fill_result(ar, g["ganador"], g["resultado"])
@@ -440,17 +446,20 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
                     phase = to[1] if to[1] is not None else phase
                 add_game(gid, slug, e, g["fase"], phase, nv, g["ganador"], g["perdedor"], g["resultado"], d, fuente,
                          kbr["uuid"] if kbr else None, g["kifu"] or None, g["ronda"], g["tipo"], sid=to[0] if to else None)
+                etiquetas[gid] = (g["fase"], g["ronda"])
         # campeón vigente según GtE (solo para comprobar el nuestro: /archive/audit)
         if st.get("campeon"):
             cid = min(ids(st["campeon"])) if ids(st["campeon"]) else None
             con.execute("UPDATE ar_tournaments SET gte_campeon = ?, gte_campeon_id = ?, gte_edicion_campeon = ? WHERE slug = ?",
                         (st["campeon"], cid, str(st.get("edicion_campeon") or ""), slug))
 
+    info["ediciones"] = ed_map
     claimed_ar.clear(); claimed_kb.clear()                   # lo de «una con una» es solo para casar GtE
     stats["agenda"] = load_agenda(con, gte_dir, gte_map, ed_map, warn)
 
-    # ── 2) kifubara, en los seguidos sin GtE; y en los que tienen GtE, lo posterior a la última actualización de GtE ──
-    # (GtE va por detrás: el Tengen 52 seguía en «2026-12-11» con la 5.ª partida jugada el 15 y ya en kifubara). Esas
+    # ── 2) kifubara, en los seguidos sin GtE; y en los que tienen GtE, desde su última partida ──
+    # (GtE va por detrás, y la fecha en que tocó la página no dice hasta dónde llega: la World Go Immortal 2, «2026-12-18»
+    # sin ninguna partida del cuadro. Por eso se mira la fecha de la última partida que da). Esas
     # van a la edición en curso de GtE, a la sección con partidas de su mismo nivel (la del título, por ejemplo);
     # cuando GtE se ponga al día, la suya casa con esta por fecha y jugadores y no se duplica.
     with_gte = set(gte_map.values())
@@ -468,12 +477,13 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
         if m[0] in with_gte:
             cur = gte_cur.get(slug)
             if not cur or not cur[1] or d < cur[1]:
-                continue                                      # GtE ya está al día para esa fecha: manda GtE
+                continue                                      # GtE ya llega a esa fecha: manda GtE
             if find_ar(slug, r["negras"], r["blancas"], d):
                 stats["kifubara_ya_en_archivo"] += 1
                 continue
             if not ids(r["negras"]) or not ids(r["blancas"]):
                 stats["kifubara_tras_gte_nombre_desconocido"] += 1   # cuando GtE la liste no casaría con esta: se duplicaría
+                avisos.append(("jugador_desconocido", slug, cur[0]["id"], None, f"{d} {r['negras']} – {r['blancas']} (kifubara): falta un alias"))
                 continue
             e = cur[0]
             phase, nv = kb_phase(rules, r.get("ronda", ""))
