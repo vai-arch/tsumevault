@@ -109,7 +109,7 @@ def _date(g):
 
 def champion(games, open_, hacen=0):
     """{'id','name','score','source','open','leader'} o None si no hay manera de saberlo.
-    source: 'titulo' | 'final' | 'ultima'. Con la edición abierta no hay campeón: 'leader' es quien va delante.
+    source: 'titulo' | 'final' | 'ultima' (y 'titular', de _titular_siguiente). Con la edición abierta no hay campeón: 'leader' es quien va delante.
     hacen: victorias que deciden el título, si se sabe. Si no llega nadie faltan partidas, y lo más probable es que ganara quien
     ganó la última; si no hay ninguna del título, no se sabe."""
     played = [g for g in games if g["winner_id"] is not None]
@@ -216,7 +216,31 @@ def edition_champion(con, t, e, today=None):
         t["hacen"] = r[0] // 2 + 1 if r and r[0] else 0
     # la primera edición no tiene campeón que defienda el título: la final es la del cuadro
     sin_titular = re.sub(r"\D", "", str(e["slug"])) == "1" and not any(g["nivel"] == "titulo" for g in games)
-    return (None if t["team"] else champion(games, op, 0 if sin_titular else t["hacen"])), op, games
+    ch = None if t["team"] else champion(games, op, 0 if sin_titular else t["hacen"])
+    if t["hacen"] and not t["team"] and not op and (ch is None or ch["source"] == "ultima"):
+        ch = _titular_siguiente(con, t, e, games) or ch
+    return ch, op, games
+
+
+def _titular_siguiente(con, t, e, games):
+    """Faltan partidas del título, pero quien lo ganó lo defiende en la edición siguiente: es el que juega allí la serie por el título
+    sin haber jugado el cuadro. None si no está claro."""
+    eds = _editions(con, t["slug"])
+    i = next((k for k, x in enumerate(eds) if x["id"] == e["id"]), 0)
+    if not i or not e["date_to"]:
+        return None
+    sig = edition_games(con, eds[i - 1]["id"])
+    tit = [g for g in sig if g["nivel"] == "titulo" and " & " not in f"{g['black']}{g['white']}"]
+    quien = {p: n for g in tit for p, n in ((g["black_id"], g["black"]), (g["white_id"], g["white"]))}
+    en_cuadro = {p for g in sig if g["nivel"] == "principal" for p in (g["black_id"], g["white_id"])}
+    libres = [p for p in quien if p not in en_cuadro]
+    anio = lambda d: int((d or "0")[:4])
+    if len(quien) != 2 or len(libres) != 1 or anio(min(g["date"] or "9" for g in tit)) - anio(e["date_to"]) > 2:
+        return None
+    mios = {p for g in games if g["nivel"] == "titulo" for p in (g["black_id"], g["white_id"])}
+    if mios and libres[0] not in mios:
+        return None
+    return {"source": "titular", "score": "", "open": False, "players": 2, "id": libres[0], "name": quien[libres[0]], "leader": None}
 
 
 def current_champion(con, t, eds, today=None):

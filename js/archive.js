@@ -184,7 +184,7 @@ const AR_NIVEL = { titulo: 'Title', principal: 'Main', 'preliminar final': 'Fina
 function arChampText(ch, team, teamChampion) {
   if (team) return teamChampion ? `Team league · ${teamChampion}` : 'Team league';
   if (!ch) return '';
-  const how = { titulo: 'title match', final: 'final', ultima: 'last game' }[ch.source] || '';
+  const how = { titulo: 'title match', final: 'final', ultima: 'last game', titular: 'titleholder in the next edition' }[ch.source] || '';
   if (ch.open) return ch.leader ? `Leader: ${ch.leader.name}${ch.score ? ' ' + ch.score : ''}` : (ch.score ? `Title match ${ch.score}` : '');
   if (ch.id === undefined || ch.id === null) return ch.score ? `No champion yet (${ch.score})` : '';
   return [ch.name, [ch.score, how].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
@@ -1312,9 +1312,10 @@ function arRenderChampions(box, d) {
     const c = arState.res ? r.champion : null;
     const txt = r.open ? ('● ' + (arChampText(c, false, null) || 'in progress')) : (c && c.id != null ? c.name : '—');
     const nm = arEl('span', 'p' + (c && c.source === 'ultima' ? ' guess' : ''), txt);
+    if (c && c.source === 'titular') nm.title = 'Some title games are missing, but this player defended the title in the next edition';
     if (c && c.source === 'ultima') nm.title = 'Guessed from the last game (no title match or final in our data)';
     row.appendChild(nm);
-    row.appendChild(arEl('span', 'r', c && !r.open ? [c.score, { titulo: 'title', final: 'final', ultima: '?' }[c.source] || ''].filter(Boolean).join(' ') : ''));
+    row.appendChild(arEl('span', 'r', c && !r.open ? [c.score, { titulo: 'title', final: 'final', ultima: '?', titular: 'holder' }[c.source] || ''].filter(Boolean).join(' ') : ''));
     row.onclick = () => arOpenView({ k: 'edition', id: r.edition_id }, false);
     tb.appendChild(row);
   }

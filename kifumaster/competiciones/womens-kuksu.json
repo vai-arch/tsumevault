@@ -6,7 +6,7 @@
   "cuadro": 16,
   "ficha": [
     {"campo": "Sponsor", "valor": "Harim", "fuente": "https://www.kukinews.com/article/view/kuk202507020168", "fecha": "2026-12-20"},
-    {"campo": "Format", "valor": "16-player knockout, best-of-3 final", "fuente": "GtE", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "16-player knockout, best-of-3 final (double elimination in the early editions)", "fuente": "GtE", "fecha": "2026-12-20"},
     {"campo": "Time", "valor": "30 min + 30 s per move", "fuente": "https://www.kukinews.com/article/view/kuk202507020168", "fecha": "2026-12-20"},
     {"campo": "Prizes", "valor": "₩30M winner · ₩10M runner-up", "fuente": "https://www.kukinews.com/article/view/kuk202507020168", "fecha": "2026-12-20"}
   ],
@@ -15,6 +15,8 @@
     {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
     {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
     {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": 8},
+    {"id": "ganadores", "nombre": "Winners' section", "nivel": "principal", "formato": true, "patron": "winners'? section"},
+    {"id": "perdedores", "nombre": "Losers' section", "nivel": "principal", "formato": true, "patron": "losers'? section"},
     {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}
   ],
   "traducciones": [

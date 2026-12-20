@@ -27,5 +27,15 @@
     {"fuente": "kifubara", "ronda": "Round 1", "fase": "r32"},
     {"fuente": "kifubara", "ronda": "Round 2", "fase": "r16"},
     {"fuente": "kifubara", "ronda": "Round 3", "fase": "r8"}
-  ]
+  ],
+  "partir": [
+    {"de": ["chinese-qisheng", "1"], "a": "1", "nombre": "1 (1999)"},
+    {"de": ["chinese-qisheng", "2"], "a": "2", "nombre": "2 (2000)"},
+    {"de": ["chinese-qisheng", "3"], "hasta": "2004-12-31", "a": "3-2001", "nombre": "3 (2001)"},
+    {"de": ["chinese-qisheng", "4"], "hasta": "2004-12-31", "a": "4-2004", "nombre": "4 (2004)"},
+    {"de": ["otros-luoyang-longmen-cup-chinese-qisheng", "1"], "a": "unica", "nombre": "1 (2013)"},
+    {"de": ["otros-luoyang-longmen-cup-chinese-qisheng", "2"], "a": "2-2014", "nombre": "2 (2014)"},
+    {"de": ["otros-luoyang-longmen-cup-chinese-qisheng-title-match", "2"], "a": "2-2014", "nombre": "2 (2014)"}
+  ],
+  "orden": ["6", "5", "4", "3", "2-2014", "unica", "4-2004", "3-2001", "2", "1"]
 }

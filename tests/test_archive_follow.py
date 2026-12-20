@@ -198,9 +198,25 @@ mismo = [U("2020-05-01", "A", "B", "A"), U("2020-05-02", "A", "C", "A"), U("2020
 check("campeón por la última: el mismo día, la primera de la lista (la final va delante); sin fecha completa, también", af.champion(mismo, False)["name"] == "A"
       and af.champion([dict(g, date="1956") for g in mismo], False)["name"] == "A")
 guarda = af.edition_games, af.is_open
+editions_ = af._editions; af._editions = lambda c, s: [{"id": 1}]
 af.edition_games, af.is_open = (lambda c, i: base), (lambda *x: False)
 camp = lambda slug: (af.edition_champion(None, {"slug": "x", "team": False, "hacen": 3}, {"id": 1, "slug": slug})[0] or {}).get("name")
 check("título aparte y sin sus partidas: en la primera edición nadie lo defiende y gana quien ganó la última; en las demás no se sabe", (camp("1"), camp("2"), camp("11")) == ("B", None, None), (camp("1"), camp("2")))
+# título sin partidas (o a medias): lo defiende en la siguiente quien lo ganó
+NV = lambda d, b, w, gana, nivel="titulo": dict(U(d, b, w, gana), nivel=nivel)
+EDS = [{"id": 3, "slug": "3", "date_to": "2003"}, {"id": 2, "slug": "2", "date_to": "2002-12-01"}, {"id": 1, "slug": "1", "date_to": "2001"}]
+af._editions = lambda c, s: EDS
+af.is_open = lambda *x: False
+def titular(suyas, siguientes):
+    af.edition_games = lambda c, i: {2: suyas, 3: siguientes}[i]
+    r = af.edition_champion(None, {"slug": "x", "team": False, "hacen": 3}, EDS[1])[0]
+    return r and (r["source"], r["name"])
+cuadro3 = [NV("2003-05-01", "C", "D", "C", "principal")]; tit3 = [NV("2003-09-01", "C", "A", "A")]
+check("titular: gana el que defiende el título en la siguiente", titular(base, cuadro3 + tit3) == ("titular", "A"), titular(base, cuadro3 + tit3))
+check("titular: también si la última que hay (2–2) la ganó el otro", titular([NV("2002-11-01", "A", "B", "A"), NV("2002-11-03", "A", "B", "B")], cuadro3 + tit3) == ("titular", "A"))
+check("titular: si no jugó este título, o los dos salen del cuadro, no se usa", titular([NV("2002-11-01", "E", "B", "E")], cuadro3 + tit3) == ("ultima", "E") and titular(base, cuadro3 + [NV("2003-09-01", "C", "D", "D")]) is None)
+check("titular: con el título completo no hace falta", titular([NV(f"2002-11-0{i}", "A", "B", "B") for i in (1, 2, 3)], cuadro3 + tit3) == ("titulo", "B"))
+af._editions = editions_
 af.edition_games, af.is_open = guarda
 # catálogo viejo (sin columnas de seguimiento): no rompe
 old = os.path.join(TMP, "old"); os.makedirs(old)
