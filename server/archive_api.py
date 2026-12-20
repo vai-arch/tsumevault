@@ -135,6 +135,10 @@ def handle_tree(qs):
         if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'ar_tournament_names'").fetchone():
             for slug, nombre in con.execute("SELECT DISTINCT tournament_slug, nombre FROM ar_tournament_names ORDER BY 1, 2"):
                 names.setdefault(slug, []).append(nombre)
+        info = {}                                             # ficha: torneo (datos de todas) o id de edición (los suyos) → [[campo, valor]]
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'ar_tournament_info'").fetchone():
+            for slug, eid, campo, valor in con.execute("SELECT tournament_slug, edition_id, campo, valor FROM ar_tournament_info ORDER BY ord"):
+                info.setdefault(slug if eid is None else eid, []).append([campo, valor])
         tournaments = []
         # los torneos 'otros' están ocultos (solo se ven los de kifumaster y los promocionados)
         has_seg = any(c[1] == "seguido" for c in con.execute("PRAGMA table_info(ar_tournaments)"))
@@ -145,6 +149,11 @@ def handle_tree(qs):
                                 "country": r["country"] or "other", "seguido": bool(r["seguido"]),
                                 "history": json.loads(r["history"]) if r["history"] else [],   # párrafos de kifumaster (ficha del torneo)
                                 "games": sum(e["games"] for e in eds), "sgf": sum(e["sgf"] for e in eds), "editions": eds})
+            if r["slug"] in info:
+                tournaments[-1]["info"] = info[r["slug"]]
+            for e in eds:
+                if e["id"] in info:
+                    e["info"] = info[e["id"]]
         # por país (Japón, Corea, China, Taiwán, internacionales, otros) y dentro, alfabético (Victor, 26-nov)
         order = {c: i for i, c in enumerate(COUNTRY_ORDER)}
         tournaments.sort(key=lambda t: (order.get(t["country"], len(order)), t["name"].lower()))

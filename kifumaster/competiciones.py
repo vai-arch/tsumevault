@@ -302,6 +302,8 @@ def _etiquetar(con, conf, games, info, ids, kb, pg, kb_torneos, aviso):
 def _ficha(con, conf):
     slug = conf["torneo"]
     con.execute("UPDATE ar_tournaments SET name = ?, name_local = COALESCE(?, name_local) WHERE slug = ?", (conf["nombre"], conf.get("nombre_local"), slug))
+    if conf.get("historia"):                                  # los párrafos de la ficha, en lugar de los de kifumaster
+        con.execute("UPDATE ar_tournaments SET history = ? WHERE slug = ?", (json.dumps(conf["historia"], ensure_ascii=False), slug))
     eds = {m.group(1): i for i, l in con.execute("SELECT id, label FROM ar_editions WHERE tournament_slug = ?", (slug,))
            if (m := re.match(r"(\d+)", l or ""))}
     for ed, datos in [(None, conf.get("ficha", []))] + sorted((conf.get("ediciones") or {}).items()):

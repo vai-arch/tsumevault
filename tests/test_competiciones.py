@@ -140,7 +140,7 @@ put("o1", 1, 3, "2026-04-01", "B+R", sid=2, ed=2, ev="1st Otro"); put("o2", 10, 
 put("r1", 1, 3, "2026-07-04", "B+R", sid=4, ed=3)
 db.execute("INSERT INTO ar_player_aliases VALUES ('Ana', 11, 'canonical')")
 db.execute("UPDATE ar_tournaments SET en_curso = 1, gte_cerrada = 1 WHERE slug = 'copa'")
-conf = {"torneo": "copa", "nombre": "Copa", "nombre_local": "코파", "playgo": ["Copa Banco"], "buscar": "copa", "cuadro": 4, "otros_nombres": ["La Copa"],
+conf = {"torneo": "copa", "nombre": "Copa", "nombre_local": "코파", "playgo": ["Copa Banco"], "buscar": "copa", "cuadro": 4, "otros_nombres": ["La Copa"], "historia": ["Una copa."],
         "ficha": [{"campo": "Time", "valor": "1 h", "fuente": "web", "fecha": "2026-01-01"}, {"campo": "Prizes", "valor": "10"}],
         "ediciones": {"1": [{"campo": "Prizes", "valor": "20"}]},
         "fases": [{"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 3}, {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
@@ -225,6 +225,8 @@ check("torneo sin configurar: nada nuevo", "info" not in af.handle_edition({"id"
 tr = {t_["slug"]: t_ for t_ in aa.handle_tree({})["tournaments"]}
 check("árbol: nombre nuestro y los otros, para buscar", tr["copa"]["name"] == "Copa" and "La Copa" in tr["copa"]["names"] and tr["otro"]["names"] == [])
 au = {c_["id"]: c_ for c_ in af.run_audit(aa._connect(), limit=None, skip_integrity=True)}
+check("árbol: ficha del torneo y de la edición, e historia", tr["copa"]["info"] == [["Time", "1 h"], ["Prizes", "10"]] and tr["copa"]["editions"][0]["info"] == [["Prizes", "20"]]
+      and tr["copa"]["history"] == ["Una copa."] and "info" not in tr["otro"], tr["copa"])
 check("auditoría: K2 sin fase y K1 fichero roto", au["K2"]["count"] == 1 and au["K2"]["examples"][0]["id"] == "xx" and au["K1"]["severity"] == "ERROR" and au["K3"]["severity"] == "PASS", au["K2"])
 db.close()
 shutil.rmtree(TMP)

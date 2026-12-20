@@ -135,7 +135,7 @@ function arCrumb(tree, st) {
   return { parts, total };
 }
 
-// ficha del torneo (datos de kifumaster): null si no hay torneo elegido; con edición elegida añade su línea
+// ficha del torneo (kifumaster y, en los configurados, kifumaster/competiciones): null si no hay torneo elegido; con edición elegida añade su línea
 function arTournamentCard(tree, st) {
   const { t, e } = arFind(tree, st);
   if (!t) return null;
@@ -150,7 +150,8 @@ function arTournamentCard(tree, st) {
     edition = [`${e.label || e.slug}: ${games(e.games)} · ${fmt(e.sgf)} with SGF`, dates].filter(Boolean).join(' · ');
   }
   const history = (Array.isArray(t.history) ? t.history : []).filter(x => typeof x === 'string' && x.trim());
-  return { title: t.name, local: t.local && t.local !== t.name ? t.local : '', facts, edition, history };
+  const info = new Map([...(t.info || []), ...((e && e.info) || [])]);   // lo de la edición elegida pisa lo general
+  return { title: t.name, local: t.local && t.local !== t.name ? t.local : '', facts, edition, history, info: [...info] };
 }
 
 // lado ganador ('b' | 'w' | null) por el texto del resultado: «B+R», «W+0.5», «B+»
@@ -415,7 +416,8 @@ function arShowInfo(jump) {
   box.appendChild(arEl('div', 'facts', card.facts.join(' · ')));
   if (card.edition) box.appendChild(arEl('div', 'facts ed', card.edition));
   if (card.history.length) for (const para of card.history) box.appendChild(arEl('p', '', para));
-  else box.appendChild(arEl('p', 'none', 'No description on kifumaster.'));
+  else if (!card.info.length) box.appendChild(arEl('p', 'none', 'No description available.'));
+  if (card.info.length) arInfoRows(box.appendChild(arEl('div', 'fv-block')), card.info);
   if (typeof gmStopTimer === 'function') gmStopTimer();
   for (const id of ['welcome', 'board-wrap', 'gm-controls', 'comment-box', 'f-view']) document.getElementById(id).style.display = 'none';
   arViewVisible = false;
@@ -825,13 +827,7 @@ function arRenderEdition(box, d) {
     box.appendChild(up);
   }
   if (d.info && d.info.length) {
-    const sec = arFold(box, 'Info');
-    for (const [k, v] of d.info) {
-      const row = arEl('div', 'fv-i');
-      row.appendChild(arEl('span', 'k', k));
-      row.appendChild(arEl('span', '', v));
-      sec.appendChild(row);
-    }
+    arInfoRows(arFold(box, 'Info'), d.info);
   }
   if (d.players && d.players.length) {
     const sec = arFold(box, 'Players', String(d.players.reduce((a, [, ps]) => a + ps.length, 0)));
@@ -870,6 +866,16 @@ function arRenderEdition(box, d) {
     else if (b.tipo === 'liga') arRenderLeague(sec, games);
     else arRenderRounds(sec, b.rounds);
     box.appendChild(sec);
+  }
+}
+
+// datos de la ficha (patrocinador, reloj, premios…): una línea cada uno
+function arInfoRows(box, info) {
+  for (const [k, v] of info) {
+    const row = arEl('div', 'fv-i');
+    row.appendChild(arEl('span', 'k', k));
+    row.appendChild(arEl('span', '', v));
+    box.appendChild(row);
   }
 }
 

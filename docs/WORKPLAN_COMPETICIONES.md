@@ -31,6 +31,7 @@ Esto solo se aplica a las competiciones ya configuradas. Las demás siguen como 
 - `ediciones`: solo excepciones (otro premio, otro formato). Vacío si no hay ninguna.
 - `playgo`: cómo la llama PlayGo, sin el número de edición. `buscar`: palabras que delatan un nombre nuevo.
 - `ficha`: cada dato con su fuente y la fecha en que se miró.
+- `historia`: los párrafos de la ficha (botón ⓘ del archivo), en lugar de los de kifumaster. Sin decir quién ganó.
 
 **Sale solo, sin escribirlo:** fechas, campeón, partidas por fase, huecos y participantes. Los participantes son los
 jugadores de la primera ronda; quien ganó la final de su preliminar aparece como clasificado y el resto como directo.
