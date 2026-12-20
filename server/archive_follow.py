@@ -597,6 +597,7 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
     same_day = q("""SELECT substr(date, 1, 10) AS date, MIN(black_id, white_id) AS p1, MAX(black_id, white_id) AS p2, COUNT(*) AS n,
                            GROUP_CONCAT(id) AS ids, COUNT(DISTINCT black_id) AS colores
                     FROM ar_games WHERE visible = 1 AND date IS NOT NULL AND length(date) >= 10
+                      AND NOT (UPPER(TRIM(COALESCE(result, ''))) IN ('VOID', 'DRAW', 'JIGO', '0') OR result LIKE '%void%')     -- anulada o tablas: se repite el mismo día
                     GROUP BY substr(date, 1, 10), MIN(black_id, white_id), MAX(black_id, white_id) HAVING n > 1 ORDER BY date DESC""")
     add("P2", "PARTIDAS", "misma pareja, mismo día y mismos colores, dos veces (visibles)", [x for x in same_day if x["colores"] == 1],
         "WARNING", "si los dos SGF tienen las mismas jugadas es un duplicado (duplicados.txt); si no, o es otra partida o un SGF está "

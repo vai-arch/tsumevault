@@ -626,13 +626,14 @@ def _etiquetar(con, conf, games, info, ids, kb, pg, kb_torneos, aviso, pareja):
     parecido = re.compile(conf["buscar"], re.I) if conf.get("buscar") else None
     mios = {k for k, v in kb_torneos.items() if v[0] == slug}
     ajenos = collections.Counter()
+    no_es = {sin_edicion(x).lower() for x in conf.get("no_es", [])}      # nombres de otras fuentes que ya se miraron y no son esta
     fechas = {d for _, d in idx}
     for r in kb:
         if r["torneo"] in mios:
             gid = pareja.get(r["uuid"])
             if gid in out:
                 out[gid].append(("kifubara", "", r.get("ronda") or ""))
-        elif parecido and parecido.search(r["torneo"]):
+        elif parecido and parecido.search(r["torneo"]) and sin_edicion(r["torneo"]).lower() not in no_es:
             ajenos[("kifubara", r["torneo"])] += 1
     for m in mios:
         nombre("kifubara", m, "en")
@@ -649,7 +650,7 @@ def _etiquetar(con, conf, games, info, ids, kb, pg, kb_torneos, aviso, pareja):
         else:                                                 # ¿otro nombre de esta competición? se parece, o trae partidas nuestras
             iguales = sum(bool(casar(_nombres_playgo(p.get("black")), _nombres_playgo(p.get("white")), p.get("played_on"), set()))
                           for p in partidas if (p.get("played_on") or "")[:10] in fechas)
-            if iguales >= 2 or parecido and parecido.search(" ".join([en, *(str(x) for x in i18n.values())])):
+            if sin_edicion(en).lower() not in no_es and (iguales >= 2 or parecido and parecido.search(" ".join([en, *(str(x) for x in i18n.values())]))):
                 ajenos[("playgo", en)] += len(partidas)
     for (fu, n), k in sorted(ajenos.items()):
         aviso("nombre_nuevo", None, None, f"{fu}: «{n}» ({k} partidas) ¿es esta competición?")

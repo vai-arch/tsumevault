@@ -76,7 +76,10 @@ T("viejo", "Viejo", seg=0)
 v1 = E("viejo", "1", 0)
 sv = S(v1, "1 Viejo")
 G(v1, sv, "2001-01-01", "Kono", "Kono", "B+R")                               # P1
-G(v1, sv, "2001-02-02", "Kono", "Otake", "B+R"); G(v1, sv, "2001-02-02", "Otake", "Kono", "W+R")   # P2
+G(v1, sv, "2001-02-02", "Kono", "Otake", "B+R"); G(v1, sv, "2001-02-02", "Otake", "Kono", "W+R")   # P7
+P2A = G(v1, sv, "2001-03-03", "Kono", "Otake", "B+R"); P2B = G(v1, sv, "2001-03-03", "Kono", "Otake", "B+R")   # P2
+G(v1, sv, "2001-04-04", "Kono", "Otake", "Void"); G(v1, sv, "2001-04-04", "Kono", "Otake", "B+R")             # anulada y vuelta a jugar: no
+G(v1, sv, "2001-05-05", "Kono", "Otake", "Draw"); G(v1, sv, "2001-05-05", "Kono", "Otake", "W+R")             # tablas y desempate: no
 # calendario de GtE: una partida futura del Meijin, una pasada de la Copa que no está en el archivo y una de hoy
 EV = lambda d, slug, eid, name, until=None: con.execute("INSERT INTO ar_events (date, until, tournament_slug, edition_id, gte_edition, name, link) VALUES (?,?,?,?,?,?,?)",
                                                          (d, until, slug, eid, "x", name, "/news/jp/x/1/"))
@@ -169,7 +172,8 @@ check("auditoría: misma forma que /db/audit", set(rep) >= {"checks", "summary",
 check("P3/P8: sin resultado, aviso solo si es del título o de la final", by["P3"]["count"] == 0 and by["P8"]["severity"] in ("PASS", "INFO"))
 check("S5: anunciada hace más de 3 días y sin partidas en el archivo", [x["name"] for x in by["S5"]["examples"]] == ["Copa final 3"], by["S5"])
 check("P1: negras = blancas", by["P1"]["severity"] == "ERROR" and by["P1"]["count"] == 1)
-check("P7: misma pareja el mismo día con los colores cambiados (INFO); P2 solo con los mismos colores", by["P7"]["count"] == 1 and by["P7"]["severity"] == "INFO" and by["P2"]["count"] == 0)
+check("P7: misma pareja el mismo día con los colores cambiados (INFO); P2 solo con los mismos colores", by["P7"]["count"] == 1 and by["P7"]["severity"] == "INFO" and by["P2"]["count"] == 1
+      and by["P2"]["examples"][0]["ids"] in (f"{P2A},{P2B}", f"{P2B},{P2A}"), by["P2"])
 check("C1: nuestro campeón ≠ GtE (copa 2: GtE dice Kono, nosotros empate) → C2/C3, no C1", by["C1"]["count"] == 0 and by["C3"]["count"] == 1 and by["C2"]["count"] == 1, (by["C1"], by["C2"], by["C3"]))
 check("S4: edición más nueva que la en curso (la 54th con 1 partida)", by["S4"]["count"] == 1 and by["S4"]["examples"][0]["edicion"] == "54th", by["S4"])
 check("S3: lo que falta por bajar en la en curso", any(x["torneo"] == "meijin" for x in by["S3"]["examples"]))

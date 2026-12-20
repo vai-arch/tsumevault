@@ -294,3 +294,6 @@ competición configurada lo decide su fase).
 - Sin arreglar, para el Fix o a mano: K11 de la NHK 22 y del Women's Honinbo 17 (resultado o SGF), P2 de kifumaster (casi todas
   partidas anuladas y vueltas a jugar: comparar los SGF), y las rondas viejas a las que les faltan partidas en todas las fuentes.
 - F1 (SGF sin partida, 101): copias de GtE de partidas que ahora son una sola. kifu_build las aparta en `sgf_sobrantes/` y las devuelve si la partida reaparece.
+- Audit del 21-dic: P2 ya no cuenta las anuladas («Void») ni las tablas, que se repiten el mismo día; `no_es` en el fichero de una
+  competición para los nombres de otras fuentes que ya se miraron y no son ella (K6); Chen Haojin = Chen Haoxin; Women's Meijin 17
+  con su partida 3; una partida de kifubara repetida en la liga china femenina.

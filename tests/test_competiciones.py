@@ -293,6 +293,10 @@ def otra_vez():
     comp.aplicar(db, DAT, av.append, {"etiquetas": {"s1": ("Tournament table", "1st round"), "s2": ("Tournament table", "Semifinals"), "f1": ("Tournament table", "Final 1st round")},
                                       "ediciones": {}}, {"KB Copa": ("copa", True)}, CONF)
     return {t_: d for t_, d in q("SELECT tipo, detalle FROM ar_warnings WHERE tournament_slug = 'copa'")}
+json.dump(dict(conf, no_es=["2nd Open Copa", "Sin Parecido"]), open(os.path.join(CONF, "copa.json"), "w"))
+nn_ = [(t_, d) for t_, d in q("SELECT tipo, detalle FROM ar_warnings WHERE tournament_slug = 'copa'") if t_ == "nombre_nuevo"] if otra_vez() is not None else None
+json.dump(conf, open(os.path.join(CONF, "copa.json"), "w"))
+check("no_es: los nombres ya mirados (sin el número de edición) no vuelven a avisar", nn_ == [] and len([1 for t_, d in q("SELECT tipo, detalle FROM ar_warnings WHERE tournament_slug = 'copa'") if t_ == "nombre_nuevo"]) == 0 and len([x for x in otra_vez() if x == "nombre_nuevo"]) == 1, nn_)
 db.execute("UPDATE ar_games SET result = 'W+R' WHERE id = 's1'")
 check("aviso: en la final sin ganar la semifinal", "en Final sin ganar" in otra_vez().get("cuadro", ""))
 db.execute("UPDATE ar_games SET visible = 0 WHERE id = 's1'")
