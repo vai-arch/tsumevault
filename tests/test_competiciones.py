@@ -40,7 +40,7 @@ check("partidas esperadas", [comp.esperadas(f) for f in C["fases"]] == [(2, 3), 
 
 # ── cuadro con entradas directas, aspirante y campeón que espera: la ronda se deduce de la final hacia atrás ──
 T = {"fases": [{"id": "titulo", "nivel": "titulo", "al_mejor_de": 5}, {"id": "final", "nivel": "principal", "partidas": 1}, {"id": "r4", "nivel": "principal", "al_mejor_de": [1, 3]},
-               {"id": "r8", "nivel": "principal", "partidas": [2, 4]}, {"id": "tercero", "nivel": "principal"}, {"id": "pre", "nivel": "preliminar", "por_grupo": True}], "cuadro": 8}
+               {"id": "r8", "nivel": "principal", "partidas": [2, 4], "ventana": 7}, {"id": "tercero", "nivel": "principal"}, {"id": "pre", "nivel": "preliminar", "por_grupo": True}], "cuadro": 8}
 for args, exp in [(("gte", "Title match", "1st round"), ("titulo", "")), (("gte", "Tournament table", "Challenger decision match"), ("final", "")), (("kifubara", "", "Challengers' Final"), ("final", "")),
                   (("kifubara", "", "Final, Game 1"), ("titulo", "")), (("kifubara", "", "Quarter-final"), ("r8", "")), (("gte", "Tournament table", "Semifinals"), ("r4", "")),
                   (("gte", "Preliminary tournament A", "Final"), ("pre", "A")), (("kifubara", "", "Preliminary B"), ("pre", "B")), (("kifubara", "", "A Preliminary, Group Final"), ("pre", "A")),
@@ -73,6 +73,23 @@ check("terminada: el cuadro manda sobre otra fuente, que rellena huecos si caben
       == {"r8": ["q1", "q2", "q3"], None: ["q4"], "r4": ["s1", "s2"], "final": ["f"], "titulo": ["t1", "t2", "t3", "t4"]})
 lleno = deduce(R8 + [(f"z{i}", 30 + 2 * i, 31 + 2 * i, f"2026-02-0{4 + i}", None, "r8") for i in range(3)] + R4 + [("f", 3, 5, "2026-04-01")] + TIT)
 check("terminada: ni una más de las que caben en la ronda", lleno["r8"] == ["q1", "q2", "z0", "z1"], lleno)
+r4 = [("a1", 1, 7, "2026-02-25"), ("a2", 5, 8, "2026-02-25"), ("a3", 3, 9, "2026-02-25"), ("a4", 6, 10, "2026-02-25")]
+F16 = T["fases"][:3] + [{"id": "r8", "nivel": "principal", "partidas": 4}, {"id": "r16", "nivel": "principal", "partidas": 8}, T["fases"][-1]]
+suelta = [("z", 1, 20, "2026-01-02")] + r4 + R4 + [("f", 3, 5, "2026-04-01")] + TIT
+check("empezó con menos jugadores: una victoria suelta de antes no hace una ronda más", deduce(suelta, fases=F16).get("r16") is None and deduce(suelta, fases=F16)["r8"] == ["a1", "a2", "a3", "a4"]
+      and deduce([suelta[0] + (None, "r16")] + suelta[1:], fases=F16)["r16"] == ["z"], deduce(suelta, fases=F16))
+
+# ── ediciones con otro formato (una liga), y reglas por sección ──
+L = dict(T, fases=T["fases"] + [{"id": "liga", "nivel": "principal", "formato": True, "patron": r"\bleague\b(?! qualif)"}, {"id": "otras", "nivel": "preliminar", "patron": "exhibition"}],
+         traducciones=[{"fuente": "gte", "seccion": "1st tournament", "ronda": "1st round", "fase": "r8"}])
+for args, exp in [(("gte", "League", ""), ("liga", "", "")), (("kifubara", "", "League, Round 7"), ("liga", "", "Round 7")), (("kifubara", "", "League Qualifier, Round 1"), ("pre", "", "League Qualifier, Round 1")),
+                  (("kifubara", "", "Exhibition game"), ("otras", "", "game")), (("gte", "1st tournament", "1st round"), ("r8", "", "1st round")), (("gte", "2nd tournament", "Semifinals"), ("r4", "", "Semifinals")),
+                  (("kifubara", "", "Main Draw Semifinal"), ("r4", "", "Semifinal")), (("kifubara", "", "Challengers' Semi-final"), ("r4", "", "Challengers' Semi-final")), (("kifubara", "", "Challenge Game 2/3"), ("titulo", "", "Challenge Game 2/3"))]:
+    check(f"otro formato, clasificar {args}", comp.clasificar(L, *args) == exp, comp.clasificar(L, *args))
+g0 = lambda i, b, w, fase=None, **k: dict(id=i, b=b, w=w, gana=b, date="2026-01-01", fase=fase, dicen=None, pais="", nb="JP", nw="JP", visible=1, **k)
+gs = [g0("l1", 1, 2, "liga"), g0("l2", 3, 1, "liga"), g0("l3", 2, 3), g0("p", 1, 9), g0("x", 1, 2, None, bn="Ana & Bea", wn="Cho & Dai")]
+comp._deducir(gs, comp.del_cuadro(L), {f["id"]: f for f in L["fases"]}, False, {"liga"})
+check("en una liga no se deduce cuadro: lo de dentro es liga, lo demás preliminar, y las parejas aparte", [g["fase"] for g in gs] == ["liga", "liga", "liga", "pre", "otras"], [g["fase"] for g in gs])
 check("en juego: la última partida no es la final", deduce(R8 + R4, True) == {None: ["q1", "q2", "s1", "s2"]})
 
 # ── informe: 32 jugadores, la edición 1 entera en GtE menos una semifinal; archivo con el esquema de verdad ──

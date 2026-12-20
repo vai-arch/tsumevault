@@ -1,0 +1,24 @@
+{
+  "torneo": "gba-cup",
+  "nombre": "GBA Cup (Chinese Weiqi Master)",
+  "playgo": [],
+  "buscar": "wanqu|greater bay",
+  "cuadro": 32,
+  "ficha": [
+    {"campo": "Format", "valor": "29-player knockout, single-game final", "fuente": "GtE", "fecha": "2026-12-20"}
+  ],
+  "fases": [
+    {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": [1, 3]},
+    {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
+    {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
+    {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": [7, 8]},
+    {"id": "r32", "nombre": "1st round", "nivel": "principal", "partidas": [14, 16]},
+    {"id": "tercero", "nombre": "3rd place match", "nivel": "principal"},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}
+  ],
+  "traducciones": [
+    {"fuente": "kifubara", "ronda": "Round 1", "fase": "r32"},
+    {"fuente": "kifubara", "ronda": "Round 2", "fase": "r16"},
+    {"fuente": "kifubara", "ronda": "Round 3", "fase": "r8"}
+  ]
+}

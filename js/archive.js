@@ -907,7 +907,7 @@ function arRenderBlocks(box, blocks) {
 // na, nb, winner}. Los huecos van de la última ronda jugada hacia atrás: las partidas 2j y 2j+1 de una ronda son las de los dos
 // jugadores del cruce j de la siguiente. Así las líneas cuadran aunque los cruces se sorteen de nuevo entre rondas, y quien entra
 // directo en una ronda deja un hueco en la anterior. Al título («titulo») va quien gana la única partida de antes («final»).
-// closed: edición terminada. null si no ha empezado o no cabe en un cuadro.
+// closed: edición terminada. null si no ha empezado, si fue otro formato o si no cabe en un cuadro.
 function arBracket(phases, blocks, closed) {
   let rounds = phases.map(p => {
     const ties = new Map();
@@ -924,7 +924,8 @@ function arBracket(phases, blocks, closed) {
     }
     return { id: p.id, name: p.name, wins: p.wins, games: p.games, played: ties.size, size: p.slots, ties: [...ties.values()] };
   });
-  if (rounds.every(r => !r.played) || rounds.some(r => r.played > r.size)) return null;
+  if (!rounds.some(r => r.played && r.id[0] === 'r') || rounds.some(r => r.played > r.size)) return null;
+  while (!rounds[0].played) rounds.shift();              // esta edición empezó con menos jugadores
   // sin campeón que espere (las primeras ediciones), las semifinales dan paso directo al título
   if (rounds.some(r => r.id === 'titulo' && r.played)) rounds = rounds.filter(r => r.id !== 'final' || r.played);
   let next = null;

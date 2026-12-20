@@ -1,0 +1,26 @@
+{
+  "torneo": "chinese-mingren",
+  "nombre": "Chinese Mingren",
+  "nombre_local": "名人战",
+  "playgo": ["China Mingren"],
+  "buscar": "china mingren",
+  "cuadro": 32,
+  "ficha": [
+    {"campo": "Format", "valor": "32-player knockout for the challenger, then best-of-3 against the holder", "fuente": "GtE", "fecha": "2026-12-20"}
+  ],
+  "fases": [
+    {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": [3, 5]},
+    {"id": "final", "nombre": "Challenger decision", "nivel": "principal", "al_mejor_de": [1, 3]},
+    {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
+    {"id": "r8", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
+    {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": 8},
+    {"id": "r32", "nombre": "Round of 32", "nivel": "principal", "partidas": 16},
+    {"id": "liga", "nombre": "League", "nivel": "principal", "tipo": "liga", "formato": true, "patron": "\\bleague\\b(?! (?:demotion|qualif|entry))|\\b1st place playoff"},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}
+  ],
+  "traducciones": [
+    {"fuente": "kifubara", "ronda": "Round 1", "fase": "r32"},
+    {"fuente": "kifubara", "ronda": "Round 2", "fase": "r16"},
+    {"fuente": "kifubara", "ronda": "Round 3", "fase": "r8"}
+  ]
+}

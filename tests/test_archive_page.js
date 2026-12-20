@@ -126,8 +126,9 @@ const dir = (k, j, w) => R(`arBracketDirect(TB, ${k}, ${j}, TB[${k}].slots[${j}]
 check('cuadro: quién entra directo', eq([dir(1, 0, 'a'), dir(1, 0, 'b'), dir(1, 1, 'a'), dir(2, 0, 'a'), dir(3, 0, 'a'), dir(3, 0, 'b')], ['', 'seeded', 'seeded', '', 'titleholder', '']));
 check('cuadro sin resultados: los directos sí se nombran', R(`arBracketName(TB, 1, 0, TB[1].slots[0].b, false)`) === 'P10' && R(`arBracketName(TB, 3, 0, TB[3].slots[0].b, false)`) === 'Hidden');
 check('cuadro: siguiente rival hacia el título, y jugadores de cada ronda', R(`arBracketNext(TB, 2, 0).name`) === 'P99' && eq(R(`TB.map(arBracketSize)`), [6, 4, 2, 2]));
-check('cuadro: edición terminada, gana quien más tenga; en juego, aún no', ctx.TB[3].slots[0].winner === 6 && bt([], [], [], T2, false)[2].slots[0].winner === null && bt([], [], [], [], false) === null);
-check('cuadro: sin decisión del aspirante, del título a las semifinales', eq(ids(bt([], [BG('e', 1, 10, 1, '2026-01-03'), BG('f', 11, 6, 6, '2026-01-03')], [], [BG('t', 6, 1, 6, '2026-03-01')], true)), [[null, null, null, null], ['f', 'e'], ['t']]));
+check('cuadro: edición terminada, gana quien más tenga; en juego, aún no', ctx.TB[3].slots[0].winner === 6 && bt([QF[0]], [], [], T2, false).pop().slots[0].winner === null && bt([], [], [], T2, true) === null);
+check('cuadro: sin decisión del aspirante, del título a las semifinales', eq(ids(bt([], [BG('e', 1, 10, 1, '2026-01-03'), BG('f', 11, 6, 6, '2026-01-03')], [], [BG('t', 6, 1, 6, '2026-03-01')], true)), [['f', 'e'], ['t']]));
+check('cuadro: una edición que empezó con menos jugadores, sin la primera columna', eq(ids(bt([], SF2, [BG('g', 1, 6, 6, '2026-02-01')], T2, true)), [['e', 'f'], ['g'], ['t1t2']]));
 check('cuadro en juego: lo que falta por jugar de cada ronda', eq(bt([QF[0]], [], [], []).map(r => r.pending), [1, 2, 1, 1]) && eq(ctx.TB.map(r => r.pending), [0, 0, 0, 0]));
 ctx.PB = bt([QF[0]], [], [], []);
 check('cuadro: fechas anunciadas del aspirante y del título', R(`arBracketWhen(PB, 3, [{ date: '2026-02-05', name: 'X title match 1' }, { date: '2026-02-07', name: 'X title match 2' }])`) === R(`arShortDate('2026-02-05') + ' – ' + arShortDate('2026-02-07')`)
