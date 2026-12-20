@@ -305,12 +305,13 @@ check("la de kifubara es la misma si es del mismo torneo; si la pone en otro de 
 # dos jugadores a los que lleva el mismo nombre: si uno se llama justo así, es ese
 def de_quien(nombre):
     al = os.path.join(TMP, "no.txt"); open(al, "w").write("Kono Rin = Otake Yu\n")
-    open(kb_tsv, "w", encoding="utf-8").write(antes_tsv + "\t".join(("aaaaaaaa-bbbb-cccc-dddd-0000000000f2", nombre, "Nyu Eiko", "2026-06-20", "Women's League", "Final", "B+R", "")) + "\n")
+    open(kb_tsv, "w", encoding="utf-8").write(antes_tsv + "\t".join(("aaaaaaaa-bbbb-cccc-dddd-0000000000f2", nombre, "Nyu Eiko", "2026-10-20", "Women's League", "Final", "B+R", "")) + "\n")
     try:
         c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)
         c.executemany("INSERT INTO ar_players (id, name) VALUES (?,?)", [(1, "Kono Rin"), (2, "Otake Yu"), (3, "Nyu Eiko")])
         c.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('wl', 'WL', 'promocionado')")
-        c.execute("INSERT INTO ar_editions (id, tournament_slug, slug, label, ord) VALUES (1, 'wl', '2026', '2026', 0)")
+        c.execute("INSERT INTO ar_editions (id, tournament_slug, slug, label, date_from, date_to, ord) VALUES (1, 'wl', '2026', '2026', '2026-10-01', '2026-10-31', 0)")
+        c.execute("INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, phase, ord, has_sgf, visible, first_seen) VALUES ('z', 'e', '2026-10-07', 1, 3, 'B+R', 1, '', 0, 0, 1, 'x')")
         catalogo.ampliar(c, DATA, LISTS, lambda *a: None)
         return c.execute("SELECT black_id FROM ar_games WHERE kifubara LIKE '%f2'").fetchall()
     finally:
