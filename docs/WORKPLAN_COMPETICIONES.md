@@ -19,7 +19,7 @@ Estado: **aprobado por Victor el 19-dic-2026**. Hecho: el script del informe (CO
 | partida que GtE no lista | se queda, con la fase traducida por las reglas de la competición |
 | ronda que no se puede traducir | «Unsorted» y aviso en Audit; nunca «principal» por defecto |
 | partida que kifubara trae antes que GtE | entra provisional; cuando GtE la publique, manda GtE y no se duplica |
-| ganador distinto en GtE y en otra fuente | gana GtE y sale en Audit |
+| ganador distinto en GtE y en otra fuente | decide el SGF; si no hay, gana GtE. Sale en Audit (hecho, 20-dic) |
 
 Esto solo se aplica a las competiciones ya configuradas. Las demás siguen como hoy hasta que les toque.
 
@@ -161,3 +161,54 @@ dudas. Las reglas están en `kifumaster/competiciones.py`, que usará también C
 
 Para CO1: `kifu_sync.py codigo` solo sube `*.py`, `*.txt` y `*.sh` de la raíz de `kifumaster/`; hay que añadir
 `competiciones/*.json` para que el servidor los tenga.
+
+## CO0 — Resultado con los datos reales (20-dic)
+
+1.ª edición: 16/16, 8/8, 4/4, 2/2 y final completas una vez unidos los jugadores duplicados. 2.ª: 14 de 16 en la ronda de 32.
+
+### Cada fallo, convertido en regla para todas
+
+| fallo visto aquí | alcance | regla general | estado |
+|---|---|---|---|
+| Entrenamientos metidos en un torneo (6) | en todo el archivo desde 2023, solo estos 6 | ocultas: salen también de las listas de descarga. Aviso en Audit: partida nuestra que kifubara tiene en un torneo ignorado, con los mismos colores y ganador, y en ningún torneo oficial | ocultas: hecho · aviso: CO1 |
+| GtE escribe distinto a un jugador y se crea otro | 50 jugadores solo de GtE/kifubara, 119 partidas; muchos parecen variantes, otros son nuevos de verdad | 2 unidos (27 partidas). Aviso en Audit con el candidato más parecido; se confirma una vez y queda como alias | 2: hecho · aviso y revisión de los 48: CO1 |
+| GtE da el ganador equivocado, o lo da kifumaster | 5 partidas contradictorias: en 3 el SGF da la razón a GtE, en 1 no, 1 sin SGF | decide el SGF; sin SGF, GtE | hecho |
+| El id de una partida cambia y su SGF queda suelto | 2 partidas al unir jugadores | si ya tiene SGF, conserva su id | hecho |
+| kifubara fecha un día antes y la partida no entra (Byun – Dang) | cualquier torneo en juego | lo «posterior a GtE» se mira con un día de margen y solo si GtE no la tiene | CO1 |
+| Nombre en otra escritura (Ha Quynh Anh, «하꾸윈안») | partidas recientes de jugadores poco conocidos | no se descarta en silencio: Audit, para añadir el alias | CO1 |
+| Clasificados que salen como directos (GtE no da todos los resultados) | preliminares | clasificado = quien avanza en el cuadro de GtE, aunque no conste la partida | CO1 |
+| Ronda que no se entiende | todas | «Unsorted» y Audit; se intenta antes por fecha y país de los jugadores | CO1 |
+| El torneo tiene varios nombres | todos | tabla de nombres (abajo) | CO1 |
+
+Cada fallo corregido lleva su test, para que no vuelva.
+
+## Nombres e información, en la base de datos
+
+Tres tablas nuevas en `archive.db`, que rehace `kifu_build` en cada pasada:
+
+- **`ar_tournament_names`** (torneo, fuente, nombre, idioma, confirmado): «Shinhan Bank Cup», «World Go Immortal
+  Championship», «World Qixian», «신한은행 세계 기선전»… Sirve para reconocerlo en cada fuente y para buscarlo en la app por
+  cualquiera de sus nombres.
+- **`ar_tournament_info`** (torneo, edición o vacío, campo, valor, fuente, fecha en que se leyó): una fila por dato. Lo general va
+  sin edición; lo que cambie en una (premio, sede), con ella. Al guardar la fuente se sabe de dónde sale cada dato y si es viejo.
+- **`ar_phases`** (torneo, edición o vacío, fase, nombre, nivel, orden, partidas esperadas).
+
+### De dónde sale cada dato
+
+| dato | de dónde | cuándo |
+|---|---|---|
+| nombres en coreano, chino, japonés e inglés | PlayGo (ya los descargamos con cada torneo) | cada día, solo |
+| edición en curso, calendario, campeón, cabezas de serie | GtE (ya descargado) | cada día, solo |
+| fechas, participantes, campeones anteriores | nuestras partidas | cada día, solo |
+| historia | kifumaster (24 de los 34 seguidos ya la tienen) | ya está |
+| organizador, reloj, komi, premios, sede | los busca Claude (prensa, web oficial, Wikipedia), con su fuente | una vez, al configurar la competición |
+
+Lo último no se automatiza: ninguna fuente nuestra lo da de forma ordenada, y cambia poco. Va en el JSON de la competición.
+Cuando empieza una edición nueva, Audit recuerda repasar la ficha si tiene más de un año.
+
+## Receta para cada competición
+
+1. `competicion_informe.bat <torneo>`: nombres, rondas, huecos y dudas.
+2. Claude escribe el JSON (nombres, fases, ficha con fuentes) y Victor lo revisa.
+3. Lo que falle y no sea propio de ese torneo se arregla como regla general, con su test.
+4. Se compara el catálogo completo antes y después: solo puede cambiar lo previsto.
