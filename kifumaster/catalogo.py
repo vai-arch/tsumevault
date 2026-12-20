@@ -265,7 +265,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
         r = (res or "").strip()
         if not re.match(r"^[BW]\+", r, re.I):
             return
-        row = con.execute("SELECT black_id, white_id, result, result_text FROM ar_games WHERE id = ?", (gid,)).fetchone()
+        row = con.execute("SELECT black_id, white_id, result, result_text, sgf_path FROM ar_games WHERE id = ?", (gid,)).fetchone()
         if not row or (row[2] or "").strip():
             return
         w = ids(winner_name)
@@ -274,10 +274,17 @@ def ampliar(con, data_dir, lists_dir, warn, today=None):
             stats["resultado_sin_casar_ganador"] += 1
             return
         m = re.match(r"\s*(black|white) wins", row[3] or "", re.I)
-        if m and m.group(1)[0].upper() != side:               # la propia partida dice otra cosa: no se pisa; lo pondrá su SGF
+        if m and m.group(1)[0].upper() != side:               # el catálogo dice otro ganador: decide el SGF; sin él, la fuente
+            h = _sgf_head(os.path.join(lists_dir, *row[4].split("/"))) if row[4] else {}
+            s = re.match(r"\s*([BW])\+", h.get("RE", ""), re.I)
+            s = s.group(1).upper() if s else None
+            if s and (row[1] in ids(h.get("PB"))) and row[0] not in ids(h.get("PB")):
+                s = "W" if s == "B" else "B"                  # el SGF tiene los colores al revés que nosotros
             stats["ganador_distinto"] += 1
-            warn(f"{gid}: {res} gana {winner_name}, pero el archivo dice «{row[3]}»; no se usa")
-            return
+            warn(f"{gid}: ganador distinto: {res} gana {winner_name}, catálogo «{row[3]}», SGF {h.get('RE') or 'no hay'}"
+                 f" → {'el del SGF' if s and s != side else 'la fuente'}")
+            if s and s != side:
+                return                                        # el resultado lo pone results_from_sgf
         con.execute("UPDATE ar_games SET result = ? WHERE id = ?", (side + "+" + r[2:], gid))
         stats["resultados_completados"] += 1
 

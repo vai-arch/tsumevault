@@ -231,19 +231,27 @@ open(os.path.join(DATA, "gte", "jp", "kisei", "51.html"), "w", encoding="utf-8")
 e51 = con.execute("INSERT INTO ar_editions (tournament_slug, slug, label, date_from, date_to, ord) VALUES ('kisei','51','51st','2027-01-01','2027-01-31',-1)").lastrowid
 s51 = con.execute("INSERT INTO ar_sections (edition_id, event_name, ord) VALUES (?, '51st Kisei', 0)", (e51,)).lastrowid
 ins("w" * 32, "2027-01-08", P["Kono Rin"], P["Otake Yu"], None, e51, s51)             # GtE: gana Kono (negras)
-con.execute("UPDATE ar_games SET result_text = 'White wins by 5.5 points' WHERE id = ?", ("w" * 32,))
+con.execute("UPDATE ar_games SET result_text = 'White wins by 5.5 points', sgf_path = 'kisei/51/w.sgf' WHERE id = ?", ("w" * 32,))
 kbs = [("bbbbbbbb-0000-0000-0000-000000000002", "Otake Yu", "Kono Rin", "2027-01-12"), ("bbbbbbbb-0000-0000-0000-000000000003", "Kono Rin", "Otake Yu", "2027-01-16")]
 open(os.path.join(DATA, "kifubara", "games.tsv"), "w").write("uuid\tnegras\tblancas\tfecha\ttorneo\tronda\tresultado\tleida\n"
     + "".join(f"{u}\t{b}\t{w}\t{d}\tKisei\tFinal\t\t\n" for u, b, w, d in kbs))
 viejo = hashlib.md5(b"gte|jp/kisei|51|51_k_f_2").hexdigest()                          # la 2.ª ya se bajó de GtE; la 3.ª, no
 os.makedirs(os.path.join(LISTS, "kisei", "51"), exist_ok=True)
 open(os.path.join(LISTS, "kisei", "51", viejo + ".sgf"), "w").write("(;)")
+SGFW = os.path.join(LISTS, "kisei", "51", "w.sgf")
+open(SGFW, "w").write("(;PB[Kono Rin]PW[Otake Yu]RE[W+5.5])")
 avisos.clear()
 st6 = catalogo.ampliar(con, DATA, LISTS, avisos.append)
 got = q("SELECT id, kifubara, has_sgf, result FROM ar_games WHERE edition_id = ? ORDER BY date", e51)
 check("id estable: con SGF bajado conserva el de GtE (y gana el uuid de kifubara); sin SGF, el de kifubara",
       got[1][:3] == (viejo, kbs[0][0], 1) and got[2][:3] == (kbs[1][0].replace("-", ""), kbs[1][0], 0), got)
-check("ganador contradictorio: no se usa, y avisa", got[0][3] is None and st6["ganador_distinto"] == 1 and any("w" * 32 in a for a in avisos), (got, avisos))
+check("ganador contradictorio: el SGF no da la razón a GtE: no se usa, y avisa", got[0][3] is None and st6["ganador_distinto"] == 1 and any("w" * 32 in a for a in avisos), (got, avisos))
+for name, sgf, exp in (("el SGF le da la razón: GtE", "(;PB[Kono Rin]PW[Otake Yu]RE[B+R])", "B+5.5"), ("…con los colores al revés en el SGF", "(;PB[Otake Yu]PW[Kono Rin]RE[W+R])", "B+5.5"),
+                       ("…y en contra, al revés", "(;PB[Otake Yu]PW[Kono Rin]RE[B+R])", None), ("sin SGF: GtE", None, "B+5.5")):
+    con.execute("UPDATE ar_games SET result = NULL WHERE id = ?", ("w" * 32,))
+    os.remove(SGFW) if sgf is None else open(SGFW, "w").write(sgf)
+    catalogo.ampliar(con, DATA, LISTS, avisos.append)
+    check("ganador contradictorio, " + name, q("SELECT result FROM ar_games WHERE id = ?", "w" * 32) == [(exp,)], q("SELECT result FROM ar_games WHERE id = ?", "w" * 32))
 
 print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
 sys.exit(1 if F else 0)
