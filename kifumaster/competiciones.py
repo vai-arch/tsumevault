@@ -384,19 +384,18 @@ def _cuentas(gs):
     return gano, perdio
 
 
-def _ultima(gs, cuadro, fases):
+def _ultima(gs, cuadro, fases, invicto=False):
     """La serie que decide una edición terminada, si GtE no la dice: la que otra fuente llama así o, si ninguna, las últimas
-    partidas, todas de los mismos dos. Si la final es a una partida no hace falta la fecha, que a veces falta o está mal: es la
-    del único que no ha perdido nunca contra el que más ganó."""
+    partidas, todas de los mismos dos. invicto: sin mirar la fecha, la del que no ha perdido nunca contra el que más ganó."""
     gs = sorted((g for g in gs if g["fase"] is None and g["date"]), key=lambda g: g["date"])
     if not gs:
         return
     dicen = [frozenset((g["b"], g["w"])) for g in gs if g["dicen"] == cuadro[-1]]
     par = collections.Counter(dicen).most_common(1)[0][0] if dicen else {gs[-1]["b"], gs[-1]["w"]}
-    if not dicen and "titulo" not in fases and esperadas(fases["final"]) == (1, 1):
+    if invicto:
         gano, perdio = _cuentas(gs)
-        invicto = max((p for p in gano if not perdio[p] and gano[p] > 1), key=lambda p: gano[p], default=None)
-        suyas = [g for g in gs if g["gana"] == invicto]
+        campeon = max((p for p in gano if not perdio[p] and gano[p] > 1), key=lambda p: gano[p], default=None)
+        suyas = [g for g in gs if g["gana"] == campeon]
         if suyas:
             x = max(suyas, key=lambda g: gano[g["w"] if g["gana"] == g["b"] else g["b"]])
             par = {x["b"], x["w"]}
@@ -416,7 +415,8 @@ def _hacia_atras(gs, cuadro, fases, modo="fecha"):
     """De la final a la primera ronda: cada jugador de una ronda ganó la anterior, así que su última victoria antes de ella es
     esa partida (con las demás de los mismos dos, si era a varias o hubo que repetirla). Quien no la tiene entró directo, o
     falta la partida. La última se busca por fecha; pero quien pierde una sola vez ganó antes todas las demás, y el rival de la
-    última es el que más ganó: modo «dudosas» lo usa solo con las partidas sin día o con una fecha imposible, y «rival», con todas."""
+    última es el que más ganó. modo: con qué partidas se usa eso, «dudosas» (sin día o con una fecha imposible), «jugador» (las de quien
+    tiene alguna dudosa) o «rival» (todas)."""
     gano, perdio = _cuentas(gs)
     rival = lambda g, p: g["w"] if g["b"] == p else g["b"]
     for g in gs:
@@ -443,7 +443,7 @@ def _hacia_atras(gs, cuadro, fases, modo="fecha"):
             mias = [g for g in todas if g["date"] <= d and (modo == "fecha" or len(g["date"]) == 10)]
             x = max(mias, key=lambda g: g["date"], default=None)
             if modo != "fecha" and perdio[p] <= 1:
-                for g in todas if modo == "rival" else [g for g in todas if g not in mias]:
+                for g in todas if modo == "rival" or modo == "jugador" and len(mias) < len(todas) else [g for g in todas if g not in mias]:
                     if x is None or gano[rival(g, p)] > gano[rival(x, p)]:
                         x = g
             if p in pasan or x is None:
@@ -488,13 +488,16 @@ def _deducir(gs, cuadro, fases, abierta, formato=()):
             elif g["fase"] is None and "liga" in formato:
                 g["fase"] = "liga"
         return
-    if not abierta and cuadro and not any(g["fase"] in cuadro[-2:] and g["fase"] != "r4" for g in vis):
-        _ultima(vis, cuadro, fases)
-    antes, mejor = [g["fase"] for g in vis], None
-    # hay fechas mal puestas y resultados mal apuntados: de las tres formas de buscar la ronda anterior, la que más partidas coloca
-    for modo in ("fecha",) if abierta or "titulo" in fases else ("fecha", "dudosas", "rival"):
+    sin_final = not abierta and cuadro and not any(g["fase"] in cuadro[-2:] and g["fase"] != "r4" for g in vis)
+    antes, mejor, formas = [g["fase"] for g in vis], None, [("fecha", False)]
+    if not abierta and "titulo" not in fases:                 # hay fechas y resultados mal apuntados: de todas las formas, la que más partidas coloca
+        una = sin_final and esperadas(fases["final"]) == (1, 1)
+        formas = [(m, i) for i in ((False, True) if una else (False,)) for m in ("fecha", "dudosas", "jugador", "rival")]
+    for modo, invicto in formas:
         for g, f in zip(vis, antes):
             g["fase"] = f
+        if sin_final:
+            _ultima(vis, cuadro, fases, invicto)
         _hacia_atras(vis, cuadro, fases, modo)
         n = sum(g["fase"] in cuadro for g in vis)
         if mejor is None or n > mejor[0]:
