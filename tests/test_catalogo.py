@@ -263,10 +263,15 @@ check("ganador contradictorio: el SGF no da la razón a GtE: no se usa, y avisa"
 con.execute("DELETE FROM ar_games WHERE edition_id = ? AND id <> ?", (e51, "w" * 32))
 viejo3 = os.path.join(LISTS, "kisei", "51", hashlib.md5(b"gte|jp/kisei|51|51_k_f_3").hexdigest() + ".sgf")
 open(viejo3, "w").write("(;)")
+guardado = dict(est["jp/kisei"])
+est["jp/kisei"]["en_curso"] = "51"
+json.dump(est, open(os.path.join(DATA, "gte", "estado.json"), "w"))
 catalogo.ampliar(con, DATA, LISTS, avisos.append)
 check("la última de GtE, con su SGF ya bajado, no entra otra vez por kifubara", q("SELECT kifubara, COUNT(*) FROM ar_games WHERE edition_id = ? AND kifubara IS NOT NULL GROUP BY 1 ORDER BY 1", e51)
       == [(kbs[0][0], 1), (kbs[1][0], 1)], q("SELECT id, kifubara, date FROM ar_games WHERE edition_id = ?", e51))
 os.remove(viejo3)
+est["jp/kisei"] = guardado
+json.dump(est, open(os.path.join(DATA, "gte", "estado.json"), "w"))
 for name, sgf, exp in (("el SGF le da la razón: GtE", "(;PB[Kono Rin]PW[Otake Yu]RE[B+R])", "B+5.5"), ("…con los colores al revés en el SGF", "(;PB[Otake Yu]PW[Kono Rin]RE[W+R])", "B+5.5"),
                        ("…y en contra, al revés", "(;PB[Otake Yu]PW[Kono Rin]RE[B+R])", None), ("sin SGF: GtE", None, "B+5.5")):
     con.execute("UPDATE ar_games SET result = NULL WHERE id = ?", ("w" * 32,))
