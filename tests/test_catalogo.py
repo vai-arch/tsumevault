@@ -303,7 +303,7 @@ def en_kifubara(torneo):
 check("la de kifubara es la misma si es del mismo torneo; si la pone en otro de los nuestros, no", (en_kifubara("Honinbo"), en_kifubara("Women's League")) == ([True], [False]))
 
 # liga por equipos: GtE fecha la jornada y kifumaster, la partida
-def liga(dias, res="B+R", tipo="equipos", nuestras=1, color=True):
+def liga(dias, res="B+R", tipo="equipos", nuestras=1, color=True, gte="B+3.5"):
     c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)
     c.executemany("INSERT INTO ar_players (id, name) VALUES (?,?)", [(1, "Kono Rin"), (2, "Otake Yu")])
     c.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('honinbo', 'Honinbo', 'kifumaster')")
@@ -314,13 +314,13 @@ def liga(dias, res="B+R", tipo="equipos", nuestras=1, color=True):
         c.execute("INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, section_id, phase, ord, has_sgf, visible, first_seen) VALUES (?, 'e', ?, ?, ?, ?, 1, 1, '', 0, 0, 1, 'x')",
                   (f"m{i}", d, *((1, 2) if color else (2, 1)), res))
     pp = catalogo.gp.parse_page
-    catalogo.gp.parse_page = lambda h: (None, [dict(fase="League", ronda="1st round", ganador="Kono Rin", perdedor="Otake Yu", resultado="B+3.5", fecha="2026-01-01", kifu="kl1", tipo=tipo)])
+    catalogo.gp.parse_page = lambda h: (None, [dict(fase="League", ronda="1st round", ganador="Kono Rin", perdedor="Otake Yu", resultado=gte, fecha="2026-01-01", kifu="kl1", tipo=tipo)])
     try:
         catalogo.ampliar(c, DATA, LISTS, lambda *a: None)
     finally:
         catalogo.gp.parse_page = pp
     return c.execute("SELECT COUNT(*), SUM(gte = 'kl1' AND id LIKE 'm%') FROM ar_games").fetchone()
-check("liga por equipos: a tres días o a un mes, es la misma partida", liga(3) == (1, 1) and liga(31) == (1, 1), (liga(3), liga(31)))
+check("liga por equipos: a tres días o a un mes, es la misma partida", liga(3) == (1, 1) and liga(31) == (1, 1) and liga(3, res="W+R", color=False, gte="W+3.5") == (1, 1), (liga(3), liga(31)))
 check("…no, si es la vuelta, si ganó el otro, si los colores van al revés, si hay dos posibles, o si no es una liga por equipos",
       [liga(50), liga(3, res="W+R"), liga(3, color=False), liga(3, nuestras=2)[1], liga(3, tipo="liga")] == [(2, 0), (2, 0), (2, 0), 0, (2, 0)], [liga(50), liga(3, res="W+R"), liga(3, color=False), liga(3, nuestras=2), liga(3, tipo="liga")])
 
