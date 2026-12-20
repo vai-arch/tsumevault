@@ -283,9 +283,10 @@ def _partir(con, conf):
         if "de" not in p:                                     # una edición que la fuente no tiene: la llena _completar
             continue
         con.execute("""UPDATE ar_games SET edition_id = ?, section_id = NULL, visible = CASE WHEN edition_id IN (SELECT e.id FROM ar_editions e JOIN ar_tournaments t
-                       ON t.slug = e.tournament_slug WHERE t.kind = 'otros') THEN 1 ELSE visible END, nivel = COALESCE(nivel, 'principal')
+                       ON t.slug = e.tournament_slug WHERE t.kind = 'otros') THEN 1 ELSE visible END, nivel = COALESCE(nivel, 'principal'),
+                       sgf_path = COALESCE(sgf_path, ? || '/' || id || '.sgf')     -- las de un oculto de «otros» no tenían ruta
                        WHERE edition_id = (SELECT id FROM ar_editions WHERE tournament_slug = ? AND slug = ?) AND edition_id <> ? AND COALESCE(date, '9') <= ?""",
-                    (nueva, *p["de"], nueva, p.get("hasta", "9999")))
+                    (nueva, f"{slug}/{p['a']}", *p["de"], nueva, p.get("hasta", "9999")))
     for i, e in enumerate(conf.get("orden", [])):
         con.execute("UPDATE ar_editions SET ord = ? WHERE tournament_slug = ? AND slug = ?", (i, slug, e))
 

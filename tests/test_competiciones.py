@@ -417,15 +417,17 @@ check("edición nueva: el título, para la de su aspirante, solo si no teníamos
       comp._edicion_nueva(cie([28, 29, 31, 32]), Dd("2018-01-06"), {29})) == (29, None, None))
 pb = sqlite3.connect(":memory:")
 pb.executescript("""CREATE TABLE ar_tournaments (slug TEXT, kind TEXT); CREATE TABLE ar_editions (id INTEGER PRIMARY KEY, tournament_slug TEXT, slug TEXT, label TEXT, ord INT, UNIQUE(tournament_slug, slug));
-CREATE TABLE ar_games (id TEXT, edition_id INT, section_id INT, visible INT, nivel TEXT, date TEXT);
+CREATE TABLE ar_games (id TEXT, edition_id INT, section_id INT, visible INT, nivel TEXT, date TEXT, sgf_path TEXT);
 INSERT INTO ar_tournaments VALUES ('q', 'promocionado'), ('otros-q', 'otros'); INSERT INTO ar_editions VALUES (1, 'q', '3', '3', 0), (2, 'otros-q', '2', '2', 0);
-INSERT INTO ar_games VALUES ('v', 1, 5, 1, 'titulo', '2001-07-01'), ('n', 1, 5, 1, 'titulo', '2018-11-13'), ('dup', 1, 5, 0, 'titulo', '2001-07-01'), ('o', 2, 5, 0, NULL, '2014-09-23');""")
+INSERT INTO ar_games VALUES ('v', 1, 5, 1, 'titulo', '2001-07-01', 'q/3/v.sgf'), ('n', 1, 5, 1, 'titulo', '2018-11-13', 'q/3/n.sgf'), ('dup', 1, 5, 0, 'titulo', '2001-07-01', 'q/3/dup.sgf'), ('o', 2, 5, 0, NULL, '2014-09-23', NULL);""")
 PC = {"torneo": "q", "partir": [{"de": ["q", "3"], "hasta": "2004-12-31", "a": "3-2001", "nombre": "3 (2001)"}, {"de": ["otros-q", "2"], "a": "2-2014", "nombre": "2 (2014)"}, {"a": "4", "nombre": "4th"}], "orden": ["4", "3", "2-2014", "3-2001"]}
 comp._partir(pb, PC); comp._partir(pb, PC)
 check("partir: cada serie en su edición, en orden; lo de «otros» se ve y lo oculto sigue oculto; repetirlo no cambia nada",
       pb.execute("SELECT g.id, e.slug, e.label, e.ord, g.visible FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id ORDER BY g.id").fetchall()
       == [("dup", "3-2001", "3 (2001)", 3, 0), ("n", "3", "3", 1, 1), ("o", "2-2014", "2 (2014)", 2, 1), ("v", "3-2001", "3 (2001)", 3, 1)]
       and pb.execute("SELECT label, ord FROM ar_editions WHERE slug = '4'").fetchall() == [("4th", 0)], pb.execute("SELECT * FROM ar_games").fetchall())
+check("partir: la que viene de un oculto de «otros» tiene ruta de SGF (en su edición nueva); las demás conservan la suya",
+      pb.execute("SELECT id, sgf_path FROM ar_games ORDER BY id").fetchall() == [("dup", "q/3/dup.sgf"), ("n", "q/3/n.sgf"), ("o", "q/2-2014/o.sgf"), ("v", "q/3/v.sgf")])
 def dobles(dia, **k):
     gs = [jug(f"d{i}", "2001-06-12", 10 + i, 20 + i, 10 + i, "r8") for i in range(4)] + [jug("x", dia, 10, 30, 30, "r8")]
     comp._dobles(gs, ["r8"], {"r8": k}); return gs[-1]["fase"], gs[0]["fase"]
