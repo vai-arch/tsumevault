@@ -452,12 +452,14 @@ def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir, orden=(
             if any(difflib.SequenceMatcher(None, otro(g), r["blancas"] if b in (g["b"], g["w"]) else r["negras"]).ratio() >= 0.8 for g in suyas if g.get("bn")
                    and {g["b"], g["w"]} != {b, w}):           # el mismo rival con otro nombre («Kim En», «Kin En»): ya está
                 continue
+            # la final a medias: la partida que falta va con las otras de esos dos, aunque se jugara meses después del resto
+            junto = fase in ("final", "titulo") and any({g["b"], g["w"]} == {b, w} and _dia(g["date"]) and abs((_dia(g["date"]) - d).days) <= 30 for g in suyas)
             # si la fecha dice la edición, basta; si no, alguno de los dos tiene que jugarla ya
-            if e not in abiertas and (suya or dias and suyas and min(dias) - datetime.timedelta(days=15) <= d <= max(dias) + datetime.timedelta(days=150)) \
+            if e not in abiertas and (suya or junto or dias and suyas and min(dias) - datetime.timedelta(days=15) <= d <= max(dias) + datetime.timedelta(days=150)) \
                     and not any(_dia(g["date"]) == d or {g["b"], g["w"]} == {b, w} and not varias[fase] for g in suyas):
                 # la que se estaba jugando esos días; una final, la de la edición que acaba: la siguiente ya ha empezado sus primeras rondas
                 dias = dias or [d]
-                cand.append((-abs((max(dias) - d).days) if fase in ("final", "titulo") else sum(abs((x - d).days) <= 60 for x in dias),
+                cand.append((1 if junto else -abs((max(dias) - d).days) if fase in ("final", "titulo") else sum(abs((x - d).days) <= 60 for x in dias),
                              -min(abs((x - d).days) for x in dias), e))
         if not cand:
             continue
