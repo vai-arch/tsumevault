@@ -128,6 +128,9 @@ check('cuadro sin resultados: los directos sí se nombran', R(`arBracketName(TB,
 check('cuadro: siguiente rival hacia el título, y jugadores de cada ronda', R(`arBracketNext(TB, 2, 0).name`) === 'P99' && eq(R(`TB.map(arBracketSize)`), [6, 4, 2, 2]));
 check('cuadro: edición terminada, gana quien más tenga; en juego, aún no', ctx.TB[3].slots[0].winner === 6 && bt([QF[0]], [], [], T2, false).pop().slots[0].winner === null && bt([], [], [], T2, true) === null);
 check('cuadro: serie incompleta en una edición terminada: ganó el de la última', bt([QF[0]], SF2, [], [BG('x1', 6, 1, 6, '2026-03-01'), BG('x2', 6, 1, 6, '2026-03-02'), BG('x3', 1, 6, 1, '2026-03-09')], true).pop().slots[0].winner === 1);
+const inc = [BG('x1', 6, 1, 6, '2026-03-01'), BG('x2', 6, 1, 1, '2026-03-02')];
+const conCamp = (id) => R(`arBracket(${JSON.stringify(PT)}, ${JSON.stringify([...BB([QF[0]], SF2, []), { section: 'T', rounds: [['', inc]] }])}, true, ${id})`).pop().slots[0].winner;
+check('cuadro: título a medias: manda el campeón que se sabe por otro lado; si no es ninguno de los dos, el de la última', conCamp(6) === 6 && conCamp(77) === 1 && conCamp('undefined') === 1);
 check('cuadro: sin decisión del aspirante, del título a las semifinales', eq(ids(bt([], [BG('e', 1, 10, 1, '2026-01-03'), BG('f', 11, 6, 6, '2026-01-03')], [], [BG('t', 6, 1, 6, '2026-03-01')], true)), [['f', 'e'], ['t']]));
 check('cuadro: una edición que empezó con menos jugadores, sin la primera columna', eq(ids(bt([], SF2, [BG('g', 1, 6, 6, '2026-02-01')], T2, true)), [['e', 'f'], ['g'], ['t1t2']]));
 check('cuadro en juego: lo que falta por jugar de cada ronda', eq(bt([QF[0]], [], [], []).map(r => r.pending), [1, 2, 1, 1]) && eq(ctx.TB.map(r => r.pending), [0, 0, 0, 0]));

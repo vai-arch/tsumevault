@@ -254,6 +254,19 @@ Reglas para todas las competiciones, no arreglos sueltos:
 Sigue incompleto porque ninguna fuente tiene las partidas: Women's Honinbo 15–32, Women's Kuksu 1–17, Mingren 27, 29 y 30, Tianyuan 30. Sin dato
 en la ficha: tiempo de Mingren, Tianyuan y Women's Kisei, y premios de Mingren y Women's Kisei.
 
+### Repaso antes del Fix (20-dic, rama `competiciones-repaso`)
+Comprobado contra listas de campeones de fuera (NHK, Gosei, Oza, Women's Honinbo, Women's Kuksu: todas iguales). Reglas nuevas:
+- **Edición vecina**: una partida del cuadro es de la edición cuya final viene después (`_cierres`, `_edicion_de`). Corrige las que kifumaster
+  archiva en la de al lado (Judan 51–55) y las que nuestro propio relleno ponía mal. Una preliminar a más de veinte meses de las demás va a la
+  edición que las jugaba entonces (Oza 28 → 26). Lo que dice GtE no se mueve.
+- **Título a medias o sin partidas**: campeón, quien lo defiende en la edición siguiente sin jugar el cuadro (`titular`): Mingren 23 y 27, Tianyuan 30.
+- **Nadie juega dos veces una ronda**: la que se jugó a más de mes y medio de las demás se queda sin fase.
+- **`partir` y `orden`** (JSON): dos series con la misma numeración. Qisheng: 1–4 (1999–2004) y 1–6 (desde 2013), con la 2.ª de 2014, que no salía.
+- **Women's Kuksu**: ganadores y perdedores en las ediciones a doble eliminación.
+- 7 duplicadas, 6 partidas de otra época y 16 nombres de jugador, en los ficheros de siempre.
+
+Falta, porque necesita los SGF del PC: comparar las jugadas de partidas repetidas con fechas distintas, y los datos del SGF con los del catálogo.
+
 Pendiente: CO3 (corregir desde la app), SGF de GtE primero (CO4), los alias de los 30 jugadores parecidos (K10). En CO3, las
 correcciones de fase tienen que aplicarse después de `competiciones.aplicar` (hoy el «nivel» de `correcciones.txt` va antes y en una
 competición configurada lo decide su fase).

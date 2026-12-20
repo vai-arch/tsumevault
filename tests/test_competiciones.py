@@ -336,6 +336,8 @@ HC8 = dict(HC, cuadro=8, fases=HC["fases"][:3] + [{"id": "r8", "nombre": "Q", "n
 F8 = [fila("k-fin", "2025-05-01", 1, 3, "Challengers' Final"), fila("k-x8", "2025-04-15", 4, 5, "Semi-final")]
 comp._completar(hb, HC8, jugadas(), F8, {"k-fin": "a3"}, Ids(), {}, TMP)
 check("completar: una semifinal va a la edición cuya final viene después, aunque la siguiente tenga más partidas esos días", hb.execute("SELECT edition_id FROM ar_games WHERE id = 'kx8'").fetchone() == (1,))
+comp._completar(hb, HC, jugadas(), [fila("k-t4", "2025-05-03", 3, 1, "Final, Game 4")], {"k-fin": "a3"}, Ids(), {}, TMP)
+check("completar: la siguiente de la misma final entra aunque la anterior, ya emparejada, sea de dos días antes", hb.execute("SELECT edition_id FROM ar_games WHERE id = 'kt4'").fetchone() == (1,))
 def jug(i, d, b, w, gana, fase=None, nom=None): return dict(id=i, date=d, b=b, w=w, gana=gana, fase=fase, visible=1, nivel="principal", result="B+R" if gana == b else "W+R", bn=(nom or {}).get(b, f"j{b}"), wn=(nom or {}).get(w, f"j{w}"))
 LEE = {7: "Lee Jihyun", 8: "Lee Jihyun (m)"}
 hg = [jug("x1", "2025-01-01", 7, 1, 7, nom=LEE), jug("x2", "2025-01-02", 8, 2, 8, nom=LEE), jug("x3", "2025-01-03", 3, 7, 3, nom=LEE)]

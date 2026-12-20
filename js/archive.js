@@ -871,7 +871,7 @@ function arRenderEdition(box, d) {
     }
   }
   if (!d.blocks.length) box.appendChild(arEl('div', 'msg', 'No games'));
-  const rounds = d.bracket && arBracket(d.bracket, d.blocks, !e.open);
+  const rounds = d.bracket && arBracket(d.bracket, d.blocks, !e.open, d.champion && d.champion.id);
   if (rounds) {
     arRenderBracketOrList(box, d, rounds);
     arRenderBlocks(box, d.blocks.filter(b => !d.bracket.some(p => p.name === b.section)));
@@ -907,8 +907,8 @@ function arRenderBlocks(box, blocks) {
 // na, nb, winner}. Los huecos van de la última ronda jugada hacia atrás: las partidas 2j y 2j+1 de una ronda son las de los dos
 // jugadores del cruce j de la siguiente. Así las líneas cuadran aunque los cruces se sorteen de nuevo entre rondas, y quien entra
 // directo en una ronda deja un hueco en la anterior. Al título («titulo») va quien gana la única partida de antes («final»).
-// closed: edición terminada. null si no ha empezado, si fue otro formato o si no cabe en un cuadro.
-function arBracket(phases, blocks, closed) {
+// closed: edición terminada. champion: id del campeón, si se sabe (a la serie por el título le pueden faltar partidas). null si no ha empezado, si fue otro formato o si no cabe en un cuadro.
+function arBracket(phases, blocks, closed, champion) {
   let rounds = phases.map(p => {
     const ties = new Map();
     for (const b of blocks) if (b.section === p.name) for (const [, gs] of b.rounds) for (const g of gs) {
@@ -921,7 +921,7 @@ function arBracket(phases, blocks, closed) {
       t.na = t.games.filter(g => g.winner_id === t.a.id).length;
       t.nb = t.games.filter(g => g.winner_id === t.b.id).length;
       const last = closed ? t.games.filter(g => g.winner_id !== null).pop() : null;      // terminada y nadie llega: faltan partidas, y ganó el de la última
-      t.winner = t.na >= p.wins && t.na > t.nb ? t.a.id : t.nb >= p.wins && t.nb > t.na ? t.b.id : last ? last.winner_id : null;
+      t.winner = t.na >= p.wins && t.na > t.nb ? t.a.id : t.nb >= p.wins && t.nb > t.na ? t.b.id : p.id === 'titulo' && closed && [t.a.id, t.b.id].includes(champion) ? champion : last ? last.winner_id : null;
     }
     return { id: p.id, name: p.name, wins: p.wins, games: p.games, played: ties.size, size: p.slots, ties: [...ties.values()] };
   });

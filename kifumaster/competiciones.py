@@ -393,7 +393,7 @@ def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir):
         """El jugador, si es seguro: el único, o el que tiene diez veces más partidas que los que se llaman igual."""
         xs = sorted(ids(nombre), key=lambda x: -veces[x])
         return xs[0] if xs and (len(xs) == 1 or veces[xs[0]] >= 10 * max(1, veces[xs[1]])) else None
-    nuevas, traidas, cierres = set(), {}, _cierres(conf, games, filas, pareja)
+    nuevas, traidas, cierres, casadas = set(), {}, _cierres(conf, games, filas, pareja), set(pareja.values())
     for r in filas:
         d = _dia(r["fecha"])
         if r["uuid"] in pareja or not d or r["fecha"][5:10] == "01-01":
@@ -407,7 +407,7 @@ def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir):
         nuestra = [x for p in ids.parejas(r["negras"], r["blancas"]) if len(p) == 2 for x in con.execute(f"""SELECT g.id, t.kind, substr(g.date, 1, 10), g.black_id, g.white_id
             FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug
             WHERE substr(g.date, 1, 10) IN ({','.join('?' * 5)}) AND ((black_id = ? AND white_id = ?) OR (black_id = ? AND white_id = ?))""", (*cerca, *p, *reversed(list(p)))).fetchall()]
-        nuestra = [x for x in nuestra if x[0] not in traidas]     # las otras partidas de la misma final
+        nuestra = [x for x in nuestra if x[0] not in traidas and x[0] not in casadas]     # las otras partidas de la misma final
         nuestra.sort(key=lambda x: abs((_dia(x[2]) - d).days))
         if nuestra:
             b, w = nuestra[0][3:]
