@@ -336,6 +336,8 @@ HC8 = dict(HC, cuadro=8, fases=HC["fases"][:3] + [{"id": "r8", "nombre": "Q", "n
 F8 = [fila("k-fin", "2025-05-01", 1, 3, "Challengers' Final"), fila("k-x8", "2025-04-15", 4, 5, "Semi-final")]
 comp._completar(hb, HC8, jugadas(), F8, {"k-fin": "a3"}, Ids(), {}, TMP)
 check("completar: una semifinal va a la edición cuya final viene después, aunque la siguiente tenga más partidas esos días", hb.execute("SELECT edition_id FROM ar_games WHERE id = 'kx8'").fetchone() == (1,))
+comp._completar(hb, HC8, jugadas(), [F8[0], fila("k-nj", "2025-03-20", 7, 8, "Semi-final")], {"k-fin": "a3"}, Ids(), {}, TMP)
+check("completar: si la fecha dice la edición, entra aunque ninguno de los dos salga aún en ella", hb.execute("SELECT edition_id FROM ar_games WHERE id = 'knj'").fetchone() == (1,))
 comp._completar(hb, HC, jugadas(), [fila("k-t4", "2025-05-03", 3, 1, "Final, Game 4")], {"k-fin": "a3"}, Ids(), {}, TMP)
 check("completar: la siguiente de la misma final entra aunque la anterior, ya emparejada, sea de dos días antes", hb.execute("SELECT edition_id FROM ar_games WHERE id = 'kt4'").fetchone() == (1,))
 def jug(i, d, b, w, gana, fase=None, nom=None): return dict(id=i, date=d, b=b, w=w, gana=gana, fase=fase, visible=1, nivel="principal", result="B+R" if gana == b else "W+R", bn=(nom or {}).get(b, f"j{b}"), wn=(nom or {}).get(w, f"j{w}"))
@@ -380,16 +382,27 @@ check("mudar: la semifinal archivada en la edición siguiente vuelve a la suya; 
 check("mudar: una preliminar de tres años antes, a la edición que las jugaba entonces", donde["vieja"] == 1 and donde["z5"] == 3 and donde["r5"] == 2, donde)
 MG2 = [g for g in MG if g["id"] != "f1"]
 check("cierres: si no tenemos la final, la que da kifubara", comp._cierres(HC, MG2, MF, {k: v for k, v in mp.items() if v != "f1"})[0] == (Dd("2025-02-05"), 1))
+# ediciones sin ninguna fecha (o que la fuente no tiene): sus finales están en kifubara
+VG = [dict(id="o1", date="2015-08-01", b=1, w=2, eid=28, nivel="titulo", kifubara=None), dict(id="o2", date="2019-09-22", b=1, w=3, eid=32, nivel="titulo", kifubara=None)]
+VF = [fila("v1", "2017-01-12", 4, 5, "Challengers' Final"), fila("v1t", "2017-07-01", 5, 1, "Final, Game 1"), fila("v2", "2018-08-03", 4, 6, "Challengers' Final"), fila("v0", "2014-01-01", 4, 6, "Challengers' Final"), fila("v00", "2014-02-02", 4, 6, "Challengers' Final")]
+cie = lambda orden: comp._cierres(HC, VG, VF, {}, orden)
+check("cierres: tantas finales sueltas como ediciones sin fecha entre dos que la tienen, en orden (el título, con su aspirante)", cie([27, 28, 29, 31, 32])
+      == [(Dd("2014-02-02"), 27), (Dd("2015-08-01"), 28), (Dd("2017-01-12"), 29), (Dd("2018-08-03"), 31), (Dd("2019-09-22"), 32)], cie([27, 28, 29, 31, 32]))
+check("cierres: si no hay tantas, la final es de una edición que no tenemos, y sus partidas no se meten en la vecina", cie([28, 29, 32])[1:4] == [(Dd("2015-08-01"), 28), (Dd("2017-01-12"), None), (Dd("2018-08-03"), None)]
+      and comp._edicion_de(cie([28, 29, 32]), Dd("2018-05-16"), False) is None)
+check("edición nueva: el título, para la de su aspirante, solo si no teníamos nada de ella", (comp._edicion_nueva(cie([28, 29, 31, 32]), Dd("2017-03-06"), {29}), comp._edicion_nueva(cie([28, 29, 31, 32]), Dd("2017-03-06"), {31}),
+      comp._edicion_nueva(cie([28, 29, 31, 32]), Dd("2018-01-06"), {29})) == (29, None, None))
 pb = sqlite3.connect(":memory:")
 pb.executescript("""CREATE TABLE ar_tournaments (slug TEXT, kind TEXT); CREATE TABLE ar_editions (id INTEGER PRIMARY KEY, tournament_slug TEXT, slug TEXT, label TEXT, ord INT, UNIQUE(tournament_slug, slug));
 CREATE TABLE ar_games (id TEXT, edition_id INT, section_id INT, visible INT, nivel TEXT, date TEXT);
 INSERT INTO ar_tournaments VALUES ('q', 'promocionado'), ('otros-q', 'otros'); INSERT INTO ar_editions VALUES (1, 'q', '3', '3', 0), (2, 'otros-q', '2', '2', 0);
 INSERT INTO ar_games VALUES ('v', 1, 5, 1, 'titulo', '2001-07-01'), ('n', 1, 5, 1, 'titulo', '2018-11-13'), ('dup', 1, 5, 0, 'titulo', '2001-07-01'), ('o', 2, 5, 0, NULL, '2014-09-23');""")
-PC = {"torneo": "q", "partir": [{"de": ["q", "3"], "hasta": "2004-12-31", "a": "3-2001", "nombre": "3 (2001)"}, {"de": ["otros-q", "2"], "a": "2-2014", "nombre": "2 (2014)"}], "orden": ["3", "2-2014", "3-2001"]}
+PC = {"torneo": "q", "partir": [{"de": ["q", "3"], "hasta": "2004-12-31", "a": "3-2001", "nombre": "3 (2001)"}, {"de": ["otros-q", "2"], "a": "2-2014", "nombre": "2 (2014)"}, {"a": "4", "nombre": "4th"}], "orden": ["4", "3", "2-2014", "3-2001"]}
 comp._partir(pb, PC); comp._partir(pb, PC)
 check("partir: cada serie en su edición, en orden; lo de «otros» se ve y lo oculto sigue oculto; repetirlo no cambia nada",
       pb.execute("SELECT g.id, e.slug, e.label, e.ord, g.visible FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id ORDER BY g.id").fetchall()
-      == [("dup", "3-2001", "3 (2001)", 2, 0), ("n", "3", "3", 0, 1), ("o", "2-2014", "2 (2014)", 1, 1), ("v", "3-2001", "3 (2001)", 2, 1)], pb.execute("SELECT * FROM ar_games").fetchall())
+      == [("dup", "3-2001", "3 (2001)", 3, 0), ("n", "3", "3", 1, 1), ("o", "2-2014", "2 (2014)", 2, 1), ("v", "3-2001", "3 (2001)", 3, 1)]
+      and pb.execute("SELECT label, ord FROM ar_editions WHERE slug = '4'").fetchall() == [("4th", 0)], pb.execute("SELECT * FROM ar_games").fetchall())
 def dobles(dia, **k):
     gs = [jug(f"d{i}", "2001-06-12", 10 + i, 20 + i, 10 + i, "r8") for i in range(4)] + [jug("x", dia, 10, 30, 30, "r8")]
     comp._dobles(gs, ["r8"], {"r8": k}); return gs[-1]["fase"], gs[0]["fase"]

@@ -280,6 +280,45 @@ for name, sgf, exp in (("el SGF le da la razón: GtE", "(;PB[Kono Rin]PW[Otake Y
     catalogo.ampliar(con, DATA, LISTS, avisos.append)
     check("ganador contradictorio, " + name, q("SELECT result FROM ar_games WHERE id = ?", "w" * 32) == [(exp,)], q("SELECT result FROM ar_games WHERE id = ?", "w" * 32))
 
+# GtE con el año mal: la misma pareja, el mismo día y mes, en la misma edición
+def con_fecha(d, label="81st"):
+    c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)
+    for i, n in enumerate(("Kono Rin", "Otake Yu"), 1):
+        c.execute("INSERT INTO ar_players (id, name) VALUES (?,?)", (i, n))
+    c.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('honinbo', 'Honinbo', 'kifumaster')")
+    c.execute("INSERT INTO ar_editions (id, tournament_slug, slug, label, ord) VALUES (1, 'honinbo', ?, ?, 0)", (label[:2], label))
+    c.execute("INSERT INTO ar_sections (id, edition_id, event_name, ord) VALUES (1, 1, 'x', 0)")
+    c.execute("INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, section_id, phase, ord, has_sgf, visible, first_seen) VALUES ('f', 'e', ?, 2, 1, 'B+2.5', 1, 1, '', 0, 0, 1, 'x')", (d,))
+    catalogo.ampliar(c, DATA, LISTS, lambda *a: None)
+    return c.execute("SELECT id, date, kifubara FROM ar_games WHERE gte = 't_c'").fetchall()
+check("año mal en GtE: es la nuestra, con nuestra fecha", con_fecha("2023-03-30") == [("f", "2023-03-30", None)], con_fecha("2023-03-30"))
+check("…pero no si es otro día, ni si es de otra edición", con_fecha("2023-03-25")[0][0] != "f" and con_fecha("2023-03-30", "78th")[0][0] != "f")
+kb_tsv = os.path.join(DATA, "kifubara", "games.tsv"); antes_tsv = open(kb_tsv, encoding="utf-8").read()
+def en_kifubara(torneo):
+    open(kb_tsv, "w", encoding="utf-8").write(antes_tsv + "\t".join(("aaaaaaaa-bbbb-cccc-dddd-0000000000f1", "Otake Yu", "Kono Rin", "2026-03-30", torneo, "Final", "B+2.5", "")) + "\n")
+    try:
+        return [r[2] is not None for r in con_fecha("2020-01-01")]
+    finally:
+        open(kb_tsv, "w", encoding="utf-8").write(antes_tsv)
+check("la de kifubara es la misma si es del mismo torneo; si la pone en otro de los nuestros, no", (en_kifubara("Honinbo"), en_kifubara("Women's League")) == ([True], [False]))
+
+# jugadores_iguales.txt
+def juntos(sgf1, sgf2, fecha2="2025-06-01", res2="B+R"):
+    c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)
+    for i, n in enumerate(("Ri Ishu", "Lee Ishu", "Kono Rin"), 1):
+        c.execute("INSERT INTO ar_players (id, name) VALUES (?,?)", (i, n)); c.execute("INSERT INTO ar_player_aliases VALUES (?,?,'canonical')", (n, i))
+    for i, (b, d, s, r) in enumerate(((1, "2025-06-01", sgf1, "B+R"), (2, fecha2, sgf2, res2))):
+        c.execute("INSERT INTO ar_games (id, date, black_id, white_id, result, edition_id, has_sgf, visible, first_seen) VALUES (?,?,?,3,?,1,?,1,'x')", ("ab"[i], d, b, r, s))
+    av = []
+    n = catalogo.juntar_jugadores(c, IG, av.append)
+    return n, c.execute("SELECT id, black_id, visible FROM ar_games ORDER BY id").fetchall(), c.execute("SELECT alias, player_id FROM ar_player_aliases ORDER BY 1").fetchall(), c.execute("SELECT COUNT(*) FROM ar_players").fetchone()[0], len(av)
+IG = os.path.join(TMP, "iguales.txt"); open(IG, "w").write("Ri Ishu = Lee Ishu  # el mismo\nRi Ishu = No Existe\nNadie = Kono Rina\n")
+check("jugadores iguales: partidas y nombres a una ficha; la repetida se oculta", juntos(0, 0) == (1, [("a", 1, 1), ("b", 1, 0)], [("Kono Rin", 3), ("Lee Ishu", 1), ("Ri Ishu", 1)], 2, 0), juntos(0, 0))
+check("…se queda la que tiene SGF", juntos(0, 1)[1] == [("a", 1, 0), ("b", 1, 1)] and juntos(1, 0)[1] == [("a", 1, 1), ("b", 1, 0)])
+check("…otro día u otro resultado: las dos", juntos(0, 0, "2025-06-02")[1][1][2] == 1 and juntos(0, 0, res2="W+R")[1][1][2] == 1)
+open(IG, "w").write("No Esta = Lee Ishu\n")
+check("…si no existe el que se queda, avisa y no toca nada", juntos(0, 0)[0] == 0 and juntos(0, 0)[4] == 1 and juntos(0, 0)[3] == 3)
+
 D = __import__("datetime").date
 for caso, args, exp in (("la final, después de la última nota y del año siguiente al de las semifinales", ("06-23", D(2025, 6, 23), D(2024, 1, 27)), "2025-06-23"),
                         ("la página va por detrás de las partidas", ("12-17", D(2026, 12, 4), D(2026, 10, 9)), "2026-12-17"),

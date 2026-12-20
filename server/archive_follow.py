@@ -525,6 +525,39 @@ def _num(label):
     return int(m.group(1)) if m else None
 
 
+MOVE_RE = re.compile(r";\s*[BW]\[([a-s]{2})\]")
+
+
+def moves_key(sgf, n=60):
+    """Las primeras n jugadas, iguales aunque el tablero esté girado o en espejo. None si la partida es más corta."""
+    m = [(ord(x[0]) - 97, ord(x[1]) - 97) for x in MOVE_RE.findall(sgf)[:n]]
+    if len(m) < n:
+        return None
+    giros = []
+    for k in range(8):
+        g = [((18 - x if k & 1 else x), (18 - y if k & 2 else y)) for x, y in m]
+        giros.append(tuple((y, x) for x, y in g) if k & 4 else tuple(g))
+    return min(giros)
+
+
+def same_moves(con, sgfs, desde):
+    """Partidas visibles de los seguidos, de esa fecha en adelante, con las mismas 60 primeras jugadas: o es una partida que sale dos
+    veces (con otro nombre u otra fecha, y por eso no la ve P2), o una de las dos tiene el SGF de la otra."""
+    grupos = collections.defaultdict(list)
+    for r in con.execute("""SELECT g.id, g.date, b.name AS negras, w.name AS blancas, g.result, e.tournament_slug AS torneo, e.label AS edicion
+            FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug
+            LEFT JOIN ar_players b ON b.id = g.black_id LEFT JOIN ar_players w ON w.id = g.white_id
+            WHERE g.visible = 1 AND t.seguido = 1 AND g.date >= ? ORDER BY g.date, g.id""", (desde,)):
+        try:
+            with open(sgfs[r["id"]], encoding="utf-8", errors="replace") as f:
+                k = moves_key(f.read())
+        except (KeyError, OSError):
+            continue
+        if k:
+            grupos[k].append(dict(r))
+    return [dict(x, grupo=i + 1) for i, v in enumerate(v for v in grupos.values() if len(v) > 1) for x in v]
+
+
 def run_audit(con, limit=20, skip_integrity=False, today=None):
     """Comprobaciones del archivo. Misma forma que run_audit de la app (/db/audit): checks con id, section, title,
     severity (ERROR / WARNING / INFO / PASS / SKIP), count, examples y note."""
@@ -600,6 +633,10 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
     known = {r[0] for r in con.execute("SELECT id FROM ar_games")}
     add("F1", "SGF", "SGF en el servidor sin partida en el catálogo", [{"id": x} for x in sorted(have - known)], "WARNING",
         "sobran o el catálogo subido es viejo", t0)
+    t0 = time.perf_counter()
+    add("F2", "SGF", "partidas del último año con las mismas 60 primeras jugadas",
+        same_moves(con, aa.sgf_map(), (today - datetime.timedelta(days=400)).isoformat()), "WARNING",
+        "o es la misma dos veces (dos nombres del mismo jugador: jugadores_iguales.txt; si no, duplicados.txt), o una tiene el SGF de la otra", t0)
 
     # ── [SEGUIMIENTO] y [CAMPEONES] ──
     nofix, stale, sinsgf, newer = [], [], [], []

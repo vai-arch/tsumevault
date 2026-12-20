@@ -265,8 +265,15 @@ Comprobado contra listas de campeones de fuera (NHK, Gosei, Oza, Women's Honinbo
 - **Women's Kuksu**: ganadores y perdedores en las ediciones a doble eliminación.
 - 7 duplicadas, 6 partidas de otra época y 16 nombres de jugador, en los ficheros de siempre.
 
-Falta, porque necesita los SGF del PC: comparar las jugadas de partidas repetidas con fechas distintas, y los datos del SGF con los del catálogo.
+- **Ediciones que la fuente no tiene o no fecha**: salen de kifubara, en orden, entre las que sí tienen fecha. Mingren 29–31 y Women's Kisung 1–5.
+- **Las jugadas de los 36.818 SGF, comparadas entre sí** (también con el tablero girado) y con los datos del catálogo. De ahí:
+  - `jugadores_iguales.txt`: jugadores que kifumaster tiene en dos fichas (Ri Ishu y Lee Ishu…). `kifu_build` los junta antes de cruzar las fuentes.
+  - GtE con el año mal (previa de la Ing 9, Qisheng 5): la misma pareja, el mismo día y mes, en la misma edición, es la misma partida.
+  - Una partida de GtE no casa con la de kifubara si kifubara la pone en otro de nuestros torneos.
+  - Auditoría **F2**: partidas del último año con las mismas 60 primeras jugadas. Avisa de las repetidas que no se ven por nombre y fecha.
+- SGF que son de otra partida, sin arreglar (hay que ver cuál de los dos está mal): Wu Qingyuan 9, partidas 2 y 3 de la final (454d0649, 85d65653);
+  Judan 12 (71a0e6fd, c4eccd30); Yokotsuka – Takeuchi del Judan 65 y la Gosei 51 (54f7d269, ba668bb1).
 
-Pendiente: CO3 (corregir desde la app), SGF de GtE primero (CO4), los alias de los 30 jugadores parecidos (K10). En CO3, las
+Pendiente: CO3 (corregir desde la app), SGF de GtE primero (CO4), 14 jugadores parecidos sin confirmar (K10), los SGF cambiados de arriba. En CO3, las
 correcciones de fase tienen que aplicarse después de `competiciones.aplicar` (hoy el «nivel» de `correcciones.txt` va antes y en una
 competición configurada lo decide su fase).

@@ -218,6 +218,20 @@ check("titular: si no jugó este título, o los dos salen del cuadro, no se usa"
 check("titular: con el título completo no hace falta", titular([NV(f"2002-11-0{i}", "A", "B", "B") for i in (1, 2, 3)], cuadro3 + tit3) == ("titulo", "B"))
 af._editions = editions_
 af.edition_games, af.is_open = guarda
+# F2: las mismas jugadas en dos partidas
+import itertools
+pts = [a + b for a, b in itertools.product("abcdefghijklmnopqrs", repeat=2)][3:200:3]
+sg = lambda ps: "(;GM[1]" + "".join(f";{'BW'[i % 2]}[{p}]" for i, p in enumerate(ps)) + ")"
+giro = lambda p: p[1] + chr(97 + 18 - (ord(p[0]) - 97))
+check("jugadas: da igual girar el tablero; otra partida, no; una corta no se compara", af.moves_key(sg(pts)) == af.moves_key(sg([giro(p) for p in pts])) != af.moves_key(sg(pts[1:]))
+      and af.moves_key(sg(pts[:50])) is None and len(af.moves_key(sg(pts))) == 60)
+cf = aa._connect()
+vis_ = [r[0] for r in cf.execute("SELECT g.id FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id JOIN ar_tournaments t ON t.slug = e.tournament_slug WHERE g.visible = 1 AND t.seguido = 1 AND g.date >= ? ORDER BY g.date, g.id", (D(300),))][:3]
+rutas = {}
+for i, ps in zip(vis_, (pts, [giro(p) for p in pts], pts[1:])):
+    rutas[i] = os.path.join(TMP, i + ".txt"); open(rutas[i], "w").write(sg(ps))
+check("F2: salen las dos iguales, y la otra no; las viejas no se miran", [(x["id"], x["grupo"]) for x in af.same_moves(cf, rutas, D(300))] == [(vis_[0], 1), (vis_[1], 1)] and af.same_moves(cf, rutas, D(-900)) == [], vis_)
+cf.close()
 # catálogo viejo (sin columnas de seguimiento): no rompe
 old = os.path.join(TMP, "old"); os.makedirs(old)
 c2_ = sqlite3.connect(os.path.join(old, "archive.db"))

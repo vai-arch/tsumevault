@@ -24,6 +24,7 @@ import kifu_gogod as kg                                     # noqa: E402
 import gte_parse as gp                                      # noqa: E402
 
 GTE_TORNEOS = os.environ.get("GTE_TORNEOS", os.path.join(HERE, "gte_torneos.txt"))
+IGUALES = os.environ.get("KIFU_IGUALES", os.path.join(HERE, "jugadores_iguales.txt"))
 KB_TORNEOS = os.environ.get("KIFUBARA_TORNEOS", os.path.join(HERE, "kifubara_torneos.txt"))
 KB_FASES = os.environ.get("KIFUBARA_FASES", os.path.join(HERE, "kifubara_fases.txt"))
 FULL = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -140,6 +141,34 @@ def _anios(mmdd, ref, creada):
     return [x.isoformat() for x in dict.fromkeys(orden)]
 
 
+def juntar_jugadores(con, path=IGUALES, warn=print):
+    """jugadores_iguales.txt: «<el que se queda> = <el que sobra>». kifumaster tiene a algunos jugadores en dos fichas, escritos de dos
+    formas. Sus partidas y alias pasan a una; si con eso una partida sale dos veces, se oculta la que sobra (la que no tiene SGF)."""
+    n, tocadas = 0, set()
+    pid = lambda x: (con.execute("SELECT id FROM ar_players WHERE name = ?", (x,)).fetchone() or (None,))[0]
+    for bueno, sobra in kg.read_alias_file(path):
+        a, b = pid(bueno), pid(sobra)
+        if not b:
+            continue                                          # la fuente ya lo ha arreglado, o ya no sale
+        if not a:
+            warn(f"{os.path.basename(path)}: no hay ningún {bueno}")
+            continue
+        tocadas |= {r[0] for r in con.execute("SELECT id FROM ar_games WHERE ? IN (black_id, white_id)", (b,))}
+        for c in ("black_id", "white_id"):
+            con.execute(f"UPDATE ar_games SET {c} = ? WHERE {c} = ?", (a, b))
+        con.execute("INSERT OR IGNORE INTO ar_player_aliases SELECT alias, ?, script FROM ar_player_aliases WHERE player_id = ?", (a, b))
+        con.execute("DELETE FROM ar_player_aliases WHERE player_id = ?", (b,))
+        con.execute("DELETE FROM ar_players WHERE id = ?", (b,))
+        n += 1
+    for g in sorted(tocadas):
+        otra = con.execute("""SELECT o.id, o.has_sgf, g.has_sgf FROM ar_games g JOIN ar_games o ON o.id <> g.id AND o.edition_id = g.edition_id AND o.date = g.date
+            AND o.black_id = g.black_id AND o.white_id = g.white_id AND COALESCE(o.result, '') = COALESCE(g.result, '') AND o.visible = 1
+            WHERE g.id = ? AND g.visible = 1 AND length(g.date) = 10""", (g,)).fetchone()
+        if otra:
+            con.execute("UPDATE ar_games SET visible = 0 WHERE id = ?", (otra[0] if otra[2] and not otra[1] else g,))
+    return n
+
+
 def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
     """Amplía el catálogo (la base abierta en con). Devuelve un diccionario de recuentos. Si se pasa info (un dict), deja en
     él lo que necesita competiciones.py: «etiquetas» {partida: (fase, ronda) de GtE}, «ganadores» {partida: el de GtE}, «ediciones» {(torneo de GtE, edición):
@@ -199,12 +228,14 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
 
     # índices del archivo y de kifubara
     ar_pair, ar_one = collections.defaultdict(list), collections.defaultdict(list)
+    ar_dia = collections.defaultdict(list)                    # lo mismo sin el año: (pareja, «MM-DD», torneo, edición) → (id, fecha)
     ar_ed = {}                                                # id → (torneo, número de edición) para elegir el año de «MM-DD»
     for gid, d, b, w, slug, lab in con.execute("""SELECT g.id, g.date, g.black_id, g.white_id, e.tournament_slug, e.label FROM ar_games g
                                              JOIN ar_editions e ON e.id = g.edition_id WHERE g.date IS NOT NULL"""):
         if b and w and d and len(d) >= 10:
             ar_ed[gid] = (slug, ed_number(lab))
             ar_pair[(frozenset((b, w)), d[:10])].append(gid)
+            ar_dia[(frozenset((b, w)), d[5:10]) + ar_ed[gid]].append((gid, d[:10]))
             ar_one[(slug, b, d[:10])].append(gid); ar_one[(slug, w, d[:10])].append(gid)
     kb = []
     if os.path.exists(kb_path):
@@ -238,11 +269,12 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                         return hit[0]
         return None
 
-    def find_kb(a, b, d, ks=(0, -1, 1)):
+    def find_kb(a, b, d, ks=(0, -1, 1), slug=None):
+        """slug: si kifubara la pone en otro de nuestros torneos, no es esta (los mismos dos, un año después, en el Judan)."""
         for ds in near(d, ks):
             for pk in pairs(a, b):
                 for r in kb_pair.get((pk, ds), ()):
-                    if r["uuid"] not in claimed_kb:
+                    if r["uuid"] not in claimed_kb and (not slug or kbt.get(r["torneo"], (slug,))[0] == slug):
                         return r
         return None
 
@@ -370,7 +402,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                     d = opts[0] if opts else ""
                     # el año: el de una partida de la pareja ese día (±1) en la edición del archivo con el mismo número;
                     # si no, el primero en el que la jugaron (una liga se repite cada año con los mismos jugadores)
-                    hits = [x for x in opts if find_ar(slug, g["ganador"], g["perdedor"], x) or find_kb(g["ganador"], g["perdedor"], x)]
+                    hits = [x for x in opts if find_ar(slug, g["ganador"], g["perdedor"], x) or find_kb(g["ganador"], g["perdedor"], x, slug=slug)]
                     same = [x for x in hits if ar_ed.get(find_ar(slug, g["ganador"], g["perdedor"], x)) == (slug, int(ed))]
                     if same or hits:
                         d = (same or hits)[0]
@@ -389,9 +421,18 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                         if item[2]:
                             claimed_ar.add(item[2])
                     if item[3] is None:
-                        item[3] = find_kb(g["ganador"], g["perdedor"], d, ks)
+                        item[3] = find_kb(g["ganador"], g["perdedor"], d, ks, slug)
                         if item[3]:
                             claimed_kb.add(item[3]["uuid"])
+            # GtE se equivoca a veces de año (la previa de la Ing 9, en 2023 y fue en 2020): la misma pareja el mismo día y mes, en esta
+            # edición del archivo, es la misma partida
+            for item in resolved:
+                g, d = item[0], item[1]
+                if d and item[2] is None and not item[3]:
+                    otra = [(x, f) for pk in pairs(g["ganador"], g["perdedor"]) for x, f in ar_dia.get((pk, d[5:10], slug, int(ed)), ()) if x not in claimed_ar]
+                    if len(otra) == 1:
+                        item[1], item[2] = otra[0][1], otra[0][0]
+                        claimed_ar.add(otra[0][0])
             resolved = [tuple(x) for x in resolved]
             # edición del archivo para esta edición de GtE: la de sus partidas ya conocidas; si no, la del mismo número
             votes = collections.Counter()

@@ -622,6 +622,7 @@ def main():
     # catálogo v2: partidas de Go to Everyone y kifubara en los torneos seguidos (catalogo.py)
     import catalogo, competiciones
     v2 = {}
+    catalogo.juntar_jugadores(con, warn=warn)                    # los que kifumaster tiene en dos fichas (jugadores_iguales.txt)
     cat = catalogo.ampliar(con, DATA, LISTS, warn, info=v2)
     catalogo.apply_corrections(con, corr, set(games), warn)        # las de correcciones.txt que tocan al catálogo v2 o al nivel
     catalogo.results_from_sgf(con, LISTS, DATA, cat)             # resultados que faltan, del propio SGF

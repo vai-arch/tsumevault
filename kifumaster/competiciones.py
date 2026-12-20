@@ -272,7 +272,7 @@ def _juntas(dias, hueco=240):
 
 def _partir(con, conf):
     """Ediciones que en el catálogo van juntas y son de dos series distintas (la Qisheng de 1998–2004 y la de 2013), o que están en
-    un torneo de los de «otros»: {"de": [torneo, edición], "hasta": fecha (opcional), "a": edición, "nombre": lo que se ve}. El SGF
+    un torneo de los de «otros»: {"de": [torneo, edición], "hasta": fecha (opcional), "a": edición, "nombre": lo que se ve}. Sin «de», la crea vacía. El SGF
     no se mueve: su ruta va en cada partida. «orden»: las ediciones, de la más nueva a la más antigua."""
     slug = conf["torneo"]
     for p in conf.get("partir", []):
@@ -280,6 +280,8 @@ def _partir(con, conf):
                     (slug, p["a"], p["nombre"], slug, p["a"]))
         nueva = con.execute("SELECT id FROM ar_editions WHERE tournament_slug = ? AND slug = ?", (slug, p["a"])).fetchone()[0]
         con.execute("UPDATE ar_editions SET label = ? WHERE id = ?", (p["nombre"], nueva))
+        if "de" not in p:                                     # una edición que la fuente no tiene: la llena _completar
+            continue
         con.execute("""UPDATE ar_games SET edition_id = ?, section_id = NULL, visible = CASE WHEN edition_id IN (SELECT e.id FROM ar_editions e JOIN ar_tournaments t
                        ON t.slug = e.tournament_slug WHERE t.kind = 'otros') THEN 1 ELSE visible END, nivel = COALESCE(nivel, 'principal')
                        WHERE edition_id = (SELECT id FROM ar_editions WHERE tournament_slug = ? AND slug = ?) AND edition_id <> ? AND COALESCE(date, '9') <= ?""",
@@ -288,15 +290,16 @@ def _partir(con, conf):
         con.execute("UPDATE ar_editions SET ord = ? WHERE tournament_slug = ? AND slug = ?", (i, slug, e))
 
 
-def _cierres(conf, games, filas, pareja):
-    """[(día, edición)]: cuándo acabó el cuadro de cada edición (la decisión del aspirante; si no se sabe, el principio del título)."""
+def _cierres(conf, games, filas, pareja, orden=()):
+    """[(día, edición)]: cuándo acabó el cuadro de cada edición (la decisión del aspirante; si no se sabe, el principio del título).
+    orden: las ediciones, de la más antigua a la más nueva. Una final de kifubara que no es de ninguna va con edición None."""
     eid, fin, tit, sueltas = {g["id"]: g["eid"] for g in games}, {}, {}, []
     for r in filas:
         d, e = _dia(r["fecha"]), eid.get(pareja.get(r["uuid"]))
         if d and r["fecha"][5:10] != "01-01":
             f = clasificar(conf, "kifubara", "", r.get("ronda"))[0]
             if not e:
-                sueltas += [d] if f in ("final", "titulo") else []
+                sueltas += [(d, f)] if f in ("final", "titulo") else []
             elif f == "final":
                 fin.setdefault(e, []).append(d)
             elif f == "titulo":
@@ -312,10 +315,22 @@ def _cierres(conf, games, filas, pareja):
             por_ed[g["eid"]].append(_dia(g["date"]))
     for e, l in por_ed.items():                               # no tenemos su final, pero kifubara sí: la primera que hay después
         ultima = _juntas(l)[-1]
-        d = min((d for d in sueltas if -30 <= (d - ultima).days <= 200), default=None)
+        d = min((d for d, _ in sueltas if -30 <= (d - ultima).days <= 200), default=None)
         if d:
             out[e] = d
-    return sorted((d, e) for e, d in out.items())
+    # finales que no son de ninguna: si entre dos ediciones con fecha hay tantas como ediciones sin ella, van en orden
+    tandas = []
+    for d, f in sorted((d, f) for d, f in sueltas if not any(-100 <= (d - x).days <= 250 for x in out.values())):
+        if not tandas or (d - tandas[-1][-1]).days > (250 if f == "titulo" else 100):        # el título va meses después de su aspirante
+            tandas.append([])
+        tandas[-1].append(d)
+    con_fecha, libres = [e for e in orden if e in out], {t[0]: None for t in tandas}
+    for ant, sig in zip([None] + con_fecha, con_fecha):
+        entre = [t[0] for t in tandas if (not ant or out[ant] < t[0]) and t[0] < out[sig]]
+        sin = orden[orden.index(ant) + 1 if ant else 0:orden.index(sig)]
+        if len(entre) == len(sin):
+            libres.update(zip(entre, sin))
+    return sorted([(d, e) for e, d in out.items()] + list(libres.items()), key=lambda x: x[0])
 
 
 def _edicion_de(cierres, d, primera):
@@ -328,12 +343,18 @@ def _edicion_de(cierres, d, primera):
     return None if not primera and any(0 < (d - x).days <= 60 for x, _ in cierres) else c[1]
 
 
+def _edicion_nueva(cierres, d, vacias):
+    """La final o el título de una edición de la que no teníamos ninguna fecha: la última decisión del aspirante, hasta ocho meses antes."""
+    c = next(((x, e) for x, e in reversed(cierres) if x <= d), None)
+    return c[1] if c and c[1] in vacias and (d - c[0]).days <= 250 else None
+
+
 def _mudar(con, conf, games, filas, pareja, cierres, abiertas, de_gte):
     """Partidas archivadas en la edición vecina. Las del cuadro, por la fecha en que acabó cada uno; las de las preliminares, solo las
     que están a más de veinte meses de las demás: a la edición que las jugaba con esa antelación. Lo que dice GtE no se toca."""
     ronda = {pareja[r["uuid"]]: clasificar(conf, "kifubara", "", r.get("ronda"))[0] for r in filas if r["uuid"] in pareja}
     cuadro = {*del_cuadro(conf), *(f["id"] for f in conf["fases"] if f.get("formato"))} - {"final", "titulo"}
-    cierre, por_ed, n = {e: x for x, e in cierres}, collections.defaultdict(list), 0
+    cierre, por_ed, n = {e: x for x, e in cierres if e}, collections.defaultdict(list), 0
     for g in games:
         d = _dia(g["date"])
         if d and g["date"][5:] != "01-01":
@@ -348,8 +369,8 @@ def _mudar(con, conf, games, filas, pareja, cierres, abiertas, de_gte):
                 continue
             if ronda.get(g["id"]) in cuadro:
                 a = _edicion_de(cierres, d, ronda[g["id"]] == del_cuadro(conf)[0])
-            elif g["id"] not in ronda and len(l) >= 5 and abs((d - mitad[e]).days) > 600 and antes is not None and cierres:
-                a = min(cierres, key=lambda c: abs((c[0] - d).days - antes))
+            elif g["id"] not in ronda and len(l) >= 5 and abs((d - mitad[e]).days) > 600 and antes is not None and cierre:
+                a = min(((x, e_) for e_, x in cierre.items()), key=lambda c: abs((c[0] - d).days - antes))
                 a = a[1] if abs((a[0] - d).days - antes) <= 200 else None
             if a and a != e and a not in abiertas:
                 con.execute("UPDATE ar_games SET edition_id = ?, section_id = NULL WHERE id = ?", (a, g["id"]))
@@ -376,7 +397,7 @@ def _dobles(gs, cuadro, fases):
                     lejos["fase"] = None
 
 
-def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir):
+def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir, orden=()):
     """Las partidas del cuadro (o de la liga) que kifubara pone en este torneo y nosotros no, en ediciones terminadas. Las de las
     preliminares no. Si kifumaster la tiene entre las que no sabe de qué torneo son, se trae de allí. Solo si los dos jugadores son
     seguros y alguno juega ya esa edición. Devuelve los ids de las añadidas y, de las traídas, cómo estaban."""
@@ -386,6 +407,9 @@ def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir):
     for g in games:
         por_ed[g["eid"]].append(g)
     eds = {e: (s, l) for e, s, l in con.execute("SELECT id, slug, label FROM ar_editions WHERE tournament_slug = ?", (slug,))}
+    for e in orden:
+        por_ed.setdefault(e, [])
+    vacias = {e for e, gs in por_ed.items() if not any(_dia(g["date"]) and g["date"][5:] != "01-01" for g in gs)}
     varias = {f["id"]: bool(f.get("al_mejor_de") or f.get("formato")) for f in conf["fases"]}
     veces = collections.Counter(x for r in con.execute("SELECT black_id, white_id FROM ar_games") for x in r)
 
@@ -393,8 +417,8 @@ def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir):
         """El jugador, si es seguro: el único, o el que tiene diez veces más partidas que los que se llaman igual."""
         xs = sorted(ids(nombre), key=lambda x: -veces[x])
         return xs[0] if xs and (len(xs) == 1 or veces[xs[0]] >= 10 * max(1, veces[xs[1]])) else None
-    nuevas, traidas, cierres, casadas = set(), {}, _cierres(conf, games, filas, pareja), set(pareja.values())
-    for r in filas:
+    nuevas, traidas, cierres, casadas = set(), {}, _cierres(conf, games, filas, pareja, orden), set(pareja.values())
+    for r in sorted(filas, key=lambda r: r["fecha"]):         # por fecha: quien juega el título ya ha salido en las rondas anteriores
         d = _dia(r["fecha"])
         if r["uuid"] in pareja or not d or r["fecha"][5:10] == "01-01":
             continue
@@ -415,22 +439,24 @@ def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir):
             b, w = quien(r["negras"]), quien(r["blancas"])
         if fase not in quiero or not b or not w or b == w:
             continue
+        suya = _edicion_de(cierres, d, fase == del_cuadro(conf)[0]) if fase not in ("final", "titulo") else _edicion_nueva(cierres, d, vacias)
         cand = []
         for e, gs in por_ed.items():
+            if suya and e != suya:
+                continue
             dias = _juntas([_dia(g["date"]) for g in gs if _dia(g["date"])])
             suyas = [g for g in gs if {b, w} & {g["b"], g["w"]}]
             otro = lambda g: (g["wn"] if g["b"] in (b, w) else g["bn"]) or ""
             if any(difflib.SequenceMatcher(None, otro(g), r["blancas"] if b in (g["b"], g["w"]) else r["negras"]).ratio() >= 0.8 for g in suyas if g.get("bn")
                    and {g["b"], g["w"]} != {b, w}):           # el mismo rival con otro nombre («Kim En», «Kin En»): ya está
                 continue
-            if e not in abiertas and suyas and dias and min(dias) - datetime.timedelta(days=15) <= d <= max(dias) + datetime.timedelta(days=150) \
+            # si la fecha dice la edición, basta; si no, alguno de los dos tiene que jugarla ya
+            if e not in abiertas and (suya or dias and suyas and min(dias) - datetime.timedelta(days=15) <= d <= max(dias) + datetime.timedelta(days=150)) \
                     and not any(_dia(g["date"]) == d or {g["b"], g["w"]} == {b, w} and not varias[fase] for g in suyas):
                 # la que se estaba jugando esos días; una final, la de la edición que acaba: la siguiente ya ha empezado sus primeras rondas
+                dias = dias or [d]
                 cand.append((-abs((max(dias) - d).days) if fase in ("final", "titulo") else sum(abs((x - d).days) <= 60 for x in dias),
                              -min(abs((x - d).days) for x in dias), e))
-        suya = _edicion_de(cierres, d, fase == del_cuadro(conf)[0]) if fase not in ("final", "titulo") else None
-        if suya:
-            cand = [c for c in cand if c[2] == suya]
         if not cand:
             continue
         eid, gid = max(cand)[2], nuestra[0][0] if nuestra else r["uuid"].replace("-", "").lower()
@@ -479,8 +505,9 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
         LEFT JOIN ar_players pw ON pw.id = g.white_id WHERE e.tournament_slug = ? ORDER BY g.date, g.id""", (slug,))]
     games = leer()
     pareja = _emparejar(filas, games, ids)
-    _mudar(con, conf, games, filas, pareja, _cierres(conf, games, filas, pareja), abiertas, info.get("etiquetas", {}))
-    nuevas_kb, traidas = _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir)
+    orden = [r[0] for r in con.execute("SELECT id FROM ar_editions WHERE tournament_slug = ? ORDER BY ord DESC", (slug,))]
+    _mudar(con, conf, games, filas, pareja, _cierres(conf, games, filas, pareja, orden), abiertas, info.get("etiquetas", {}))
+    nuevas_kb, traidas = _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir, orden)
     de_kb = nuevas_kb | set(traidas)
     if de_kb:
         games = leer()
