@@ -71,6 +71,8 @@ check("a varias partidas, y la que se repite por empate, en el mismo cruce; otra
       == {"r8": ["q0?", "q1", "q2"], "pre": ["qx"], "r4": ["s0", "s1", "s2"], "final": ["f"], "titulo": ["t1", "t2", "t3", "t4"]})
 check("terminada: el cuadro manda sobre otra fuente, que rellena huecos si caben", deduce([R8[0] + (None, "r4"), R8[1], ("q3", 7, 8, "2026-02-03", None, "r8"), ("q4", 7, 2, "2026-02-04", None, "r8")] + R4 + [("f", 3, 5, "2026-04-01")] + TIT)
       == {"r8": ["q1", "q2", "q3"], None: ["q4"], "r4": ["s1", "s2"], "final": ["f"], "titulo": ["t1", "t2", "t3", "t4"]})
+lleno = deduce(R8 + [(f"z{i}", 30 + 2 * i, 31 + 2 * i, f"2026-02-0{4 + i}", None, "r8") for i in range(3)] + R4 + [("f", 3, 5, "2026-04-01")] + TIT)
+check("terminada: ni una más de las que caben en la ronda", lleno["r8"] == ["q1", "q2", "z0", "z1"], lleno)
 check("en juego: la última partida no es la final", deduce(R8 + R4, True) == {None: ["q1", "q2", "s1", "s2"]})
 
 # ── informe: 32 jugadores, la edición 1 entera en GtE menos una semifinal; archivo con el esquema de verdad ──
