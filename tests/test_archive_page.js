@@ -104,6 +104,8 @@ check('cuadro: cada ronda ordenada por la siguiente, aunque se sortee; la final 
 check('cuadro: final al mejor de tres: marcador y ganador', full[2].slots[0].na === 1 && full[2].slots[0].nb === 2 && full[2].slots[0].winner === 7);
 const half = br(QF, [BG('e', 7, 1, 7, '2026-01-03')], []);
 check('cuadro a medias: huecos donde falta, y el resto detrás', eq(ids(half), [['d', 'a', 'b', 'c'], ['e', null], [null]]), JSON.stringify(ids(half)));
+const gap = br([QF[0], QF[2]], [BG('e', 7, 1, 7, '2026-01-03')], []);
+check('cuadro: si falta la partida de uno de los dos, la del otro se queda en su sitio', eq(ids(gap)[0], ['c', 'a', null, null]) && R(`arBracketFrom(${JSON.stringify(gap)}, 1, 0, { id: 7 })`) === null, JSON.stringify(ids(gap)));
 check('cuadro: una final 1–0 no tiene ganador todavía', br(QF, [], [BG('g', 4, 7, 4, '2026-02-01')])[2].slots[0].winner === null);
 check('cuadro: más partidas de las que caben → no hay cuadro (se queda la lista)', br(QF, [BG('e', 1, 4, 1, 'x'), BG('f', 6, 7, 6, 'x'), BG('z', 2, 3, 2, 'x')], []) === null);
 ctx.FB = full;
