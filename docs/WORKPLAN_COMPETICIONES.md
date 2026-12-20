@@ -269,7 +269,7 @@ Comprobado contra listas de campeones de fuera (NHK, Gosei, Oza, Women's Honinbo
 - **Las jugadas de los 36.818 SGF, comparadas entre sí** (también con el tablero girado) y con los datos del catálogo. De ahí:
   - `jugadores_iguales.txt`: jugadores que kifumaster tiene en dos fichas (Ri Ishu y Lee Ishu…). `kifu_build` los junta antes de cruzar las fuentes.
   - GtE con el año mal (previa de la Ing 9, Qisheng 5): la misma pareja, el mismo día y mes, en la misma edición, es la misma partida.
-  - Ligas por equipos: GtE pone la fecha de la jornada y kifumaster la de la partida, y salían dos veces (148 en la liga coreana y la china). Mismos
+  - Ligas por equipos: GtE pone la fecha de la jornada y kifumaster la de la partida, y salían dos veces (unas 145 en la liga coreana y la china). Mismos
     colores y ganador, a menos de cinco semanas, es la misma.
   - Una partida de GtE no casa con la de kifubara si kifubara la pone en otro de nuestros torneos.
   - Auditoría **F2**: partidas del último año con las mismas 60 primeras jugadas. Avisa de las repetidas que no se ven por nombre y fecha.
