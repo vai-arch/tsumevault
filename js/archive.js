@@ -461,11 +461,11 @@ function arRenderCrumb() {
   box.appendChild(n);
 }
 
-// «negras – blancas» (o el orden que se pida) con el ganador destacado; win: 'b' | 'w' | null
-function arPlayersEl(cls, names, win, sep) {
+// «negras – blancas», siempre en ese orden, con el ganador destacado; win: 'b' | 'w' | null
+function arPlayersEl(cls, names, win) {
   const e = arEl('span', cls);
   names.forEach(([side, name], i) => {
-    if (i) e.appendChild(document.createTextNode(sep || ' – '));
+    if (i) e.appendChild(document.createTextNode(' – '));
     e.appendChild(arEl('span', win ? (win === side ? 'win-n' : 'lose-n') : '', name));
   });
   return e;
@@ -919,8 +919,8 @@ function arRenderSeries(sec, games) {
     const row = arEl('div', 'fv-g');
     row.appendChild(arEl('span', 'd', g.date || '—'));
     row.appendChild(arEl('span', 'k', g.ronda || String(i + 1)));
-    const w = arState.res ? arWinnerName(g) : null;
-    row.appendChild(arGameCell(g, w ? `${w} wins` : `${g.black || '?'} – ${g.white || '?'}`, 'w'));
+    const w = arState.res && arWinnerName(g) ? (g.winner_id === g.black_id ? 'b' : 'w') : null;
+    row.appendChild(arGameCell(g, arPlayersEl('', arBW({ black: g.black || '?', white: g.white || '?' }), w), 'w'));
     row.appendChild(arEl('span', 'r', arState.res ? g.result || '' : ''));
     tb.appendChild(row);
   });
@@ -935,8 +935,7 @@ function arRenderRounds(sec, rounds) {
       const row = arEl('div', 'fv-g');
       row.appendChild(arEl('span', 'd', g.date || '—'));
       const w = arState.res && arWinnerName(g) ? (g.winner_id === g.black_id ? 'b' : 'w') : null;
-      const names = arBW({ black: g.black || '?', white: g.white || '?' });
-      row.appendChild(arGameCell(g, arPlayersEl('', w === 'w' ? names.reverse() : names, w, w ? ' ▸ ' : ' – '), 'p'));
+      row.appendChild(arGameCell(g, arPlayersEl('', arBW({ black: g.black || '?', white: g.white || '?' }), w), 'p'));
       row.appendChild(arEl('span', 'r', arState.res ? g.result || '' : ''));
       tb.appendChild(row);
     }

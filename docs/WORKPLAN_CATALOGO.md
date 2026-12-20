@@ -423,7 +423,7 @@ Réplica: C1 = 0; P1 9, P2 93, S4 6 (Kisei 66th, Judan 70th… una partida cada 
 **Página** (`archive.html`, `js/archive.js`): pestañas Archive / Following. Following: torneos por país (● en juego,
 edición en curso y SGF, campeón vigente; la del título si sigue en juego mientras empieza la siguiente), últimos 14
 días, botón Audit. Vista de edición en el centro (‹ ›, Champions, Game list), serie con marcador, liga con tabla
-cruzada (○ ●, se abre la partida al tocar), rondas «ganador ▸ perdedor». Móvil: misma pantalla única que el resto
+cruzada (○ ●, se abre la partida al tocar), rondas «negras – blancas» (ganador en negrita, 20-dic). Móvil: misma pantalla única que el resto
 del archivo (← vuelve), tablas con desplazamiento horizontal. Pestaña, ★ y vista abierta se guardan.
 Tests: `test_archive_follow.py` (31), `test_archive_page.js` (46), `test_archive_server.py`, `test_catalogo.py` (20).
 
