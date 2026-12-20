@@ -319,6 +319,31 @@ def _layout(games):
     return out
 
 
+def _competition(con, slug, eid, blocks):
+    """Lo de los torneos configurados (kifumaster/competiciones.py): ficha, participantes por país y, en cada bloque, cuántas
+    partidas tocan («expected») y si se pliega (las preliminares). {} si no está configurado."""
+    if not _cols(con, "ar_phases"):
+        return {}
+    fases = {n: (lo, hi) for n, lo, hi in con.execute("SELECT nombre, min_partidas, max_partidas FROM ar_phases WHERE tournament_slug = ?", (slug,))}
+    if not fases:
+        return {}
+    for b in blocks:
+        lo, hi = fases.get(b["section"], (None, None))
+        b["expected"] = None if hi is None else str(hi) if lo == hi else f"{lo}–{hi}"
+        b["fold"] = b["nivel"] == "preliminar"
+        if len(b["rounds"]) == 1 and b["rounds"][0][0] == b["section"]:
+            b["rounds"][0][0] = ""                            # la ronda es la propia fase: no se repite
+    info = {}
+    for campo, valor, ed in con.execute("""SELECT campo, valor, edition_id FROM ar_tournament_info WHERE tournament_slug = ? AND (edition_id IS NULL OR edition_id = ?)
+                                           ORDER BY edition_id IS NOT NULL, ord""", (slug, eid)):
+        info[campo] = valor                                   # lo de la edición pisa lo general
+    players = {}
+    for pais, pid, name, forma in con.execute("""SELECT COALESCE(p.pais, '?'), p.player_id, pl.name, p.forma FROM ar_participants p
+                                                 JOIN ar_players pl ON pl.id = p.player_id WHERE p.edition_id = ? ORDER BY pl.name""", (eid,)):
+        players.setdefault(pais, []).append({"id": pid, "name": name, "how": forma})
+    return {"info": [[k, v] for k, v in info.items()], "players": sorted(([k, v] for k, v in players.items()), key=lambda x: (-len(x[1]), x[0]))}
+
+
 def _split_league(b):
     """Una sección de liga de kifumaster puede traer varias ligas a la vez (Kisei: S, A, B-1, B-2, C) y alguna
     eliminatoria: cada grupo de jugadores que juegan entre sí es una liga si está bastante lleno (al menos la mitad de
@@ -388,7 +413,7 @@ def handle_edition(qs):
                 "edition": {"id": eid, "label": e["label"] or e["slug"], "from": e["date_from"], "to": e["date_to"], "current": t["en_curso"] == eid,
                             "open": op, "games": len(games), "sgf": sum(1 for g in games if g["id"] in have)},
                 "newer": eds[i - 1]["id"] if i > 0 else None, "older": eds[i + 1]["id"] if i + 1 < len(eds) else None,
-                "champion": ch, "blocks": blocks,
+                "champion": ch, "blocks": blocks, **_competition(con, t["slug"], eid, blocks),
                 "events": [v for v in events(con, "0000-00-00", "9999-99-99") if v["edition_id"] == eid
                            and (v["until"] or v["date"]) >= _today().isoformat()]}
     finally:
@@ -585,8 +610,28 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
     add("C7", "CAMPEONES", "ediciones antiguas sin campeón", missing_old, "INFO", "suele ser que faltan las partidas de la final", t0)
     add("C8", "CAMPEONES", "campeón con una sola victoria en la serie o la final", short, "INFO",
         "si el formato es a más partidas, faltan las otras: el campeón puede estar mal", t0)
+    if _cols(con, "ar_warnings"):
+        for tipo, (cid, sev, title, note) in AVISOS.items():
+            t0 = time.perf_counter()
+            add(cid, "COMPETICIONES", title, [{k: v for k, v in r.items() if v} for r in q("""SELECT w.tournament_slug AS torneo, e.label AS edicion, w.game_id AS id,
+                w.detalle AS detail FROM ar_warnings w LEFT JOIN ar_editions e ON e.id = w.edition_id WHERE w.tipo = ? ORDER BY w.rowid""", (tipo,))], sev, note, t0)
     checks.append({"id": "T", "section": "_", "title": "_", "severity": "_", "elapsed_ms": round((time.perf_counter() - t_all) * 1000.0, 1)})
     return checks
+
+
+# avisos que deja kifu_build en ar_warnings (competiciones.py y catalogo.py): tipo → (id, gravedad, título, nota)
+AVISOS = collections.OrderedDict([
+    ("config", ("K1", "ERROR", "fichero de una competición con errores", "kifumaster/competiciones/<torneo>.json: mientras tanto, el torneo se queda sin ordenar")),
+    ("sin_fase", ("K2", "WARNING", "partida sin fase («Unsorted»)", "ninguna fuente dice de qué ronda es: añadir la traducción al fichero de la competición")),
+    ("sobran", ("K3", "WARNING", "fase con más partidas de las que caben", "una repetida, una de otro torneo o un cambio de formato")),
+    ("faltan", ("K4", "WARNING", "fase a la que le faltan partidas", "ya se ha jugado la ronda siguiente, o la edición ha terminado")),
+    ("cuadro", ("K5", "WARNING", "juega una ronda sin haber ganado la anterior", "un resultado o una fase mal puestos")),
+    ("nombre_nuevo", ("K6", "WARNING", "torneo de otra fuente que parece una competición configurada", "si lo es, añadir el nombre a su fichero")),
+    ("entrenamiento", ("K7", "WARNING", "partida de entrenamiento dentro de un torneo", "kifubara la tiene como entrenamiento y en ningún torneo: correcciones.txt, «ocultar»")),
+    ("ganador", ("K8", "INFO", "ganador distinto en dos fuentes", "decide el SGF; si no hay, Go to Everyone")),
+    ("jugador_desconocido", ("K9", "WARNING", "partida que no entra por un nombre que no conocemos", "añadir el alias a gogod_alias.txt")),
+    ("jugador_parecido", ("K10", "INFO", "jugador que solo da GtE o kifubara, con un nombre casi igual a otro", "si es el mismo, añadir el alias a gogod_alias.txt")),
+])
 
 
 _AUDIT_CACHE = {"key": None, "checks": None}

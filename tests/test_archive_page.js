@@ -12,6 +12,8 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'archive.js'), 
 const R = (code) => vm.runInContext(code, ctx);
 const S = (o) => R(`Object.assign(arEmptyState(), ${JSON.stringify(o)})`);
 
+check('buscar un torneo por cualquiera de sus nombres', R(`arMatchTournament({ name: 'World Go Immortal', slug: 'x', names: ['Shinhan Bank Cup', '棋仙'] }, 'shinhan')`) && R(`arMatchTournament({ name: 'W', slug: 'x', names: ['棋仙'] }, '棋仙')`));
+
 // ── estado guardado ──
 check('estado roto o de otra versión → vacío', eq(R('arSanitizeState("x")'), R('arEmptyState()')) && eq(R('arSanitizeState(null)'), R('arEmptyState()')));
 const dirty = R(`arSanitizeState({ t: 'meijin', e: 3, s: 7, ph: 'Preliminary B', p1: { id: 5, name: 'Iyama Yuta' }, p2: { id: 'x' }, color: 'rojo', y1: '20x', y2: '2026', sgf: 'si', extra: 1 })`);

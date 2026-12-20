@@ -85,7 +85,7 @@ function arGroupByCountry(tournaments) {
 function arMatchTournament(t, text) {
   const q = (text || '').trim().toLowerCase();
   if (!q) return true;
-  return [t.name, t.local, t.slug].some(x => x && String(x).toLowerCase().includes(q));
+  return [t.name, t.local, t.slug, ...(t.names || [])].some(x => x && String(x).toLowerCase().includes(q));
 }
 
 // nombre corto de una sección dentro de su edición: "52nd Meijin Title Match" → "Title Match"; "52nd Meijin" → ""
@@ -824,20 +824,64 @@ function arRenderEdition(box, d) {
     up.appendChild(tb);
     box.appendChild(up);
   }
+  if (d.info && d.info.length) {
+    const sec = arFold(box, 'Info');
+    for (const [k, v] of d.info) {
+      const row = arEl('div', 'fv-i');
+      row.appendChild(arEl('span', 'k', k));
+      row.appendChild(arEl('span', '', v));
+      sec.appendChild(row);
+    }
+  }
+  if (d.players && d.players.length) {
+    const sec = arFold(box, 'Players', String(d.players.reduce((a, [, ps]) => a + ps.length, 0)));
+    for (const [country, ps] of d.players) {
+      const row = arEl('div', 'fv-i');
+      row.appendChild(arEl('span', 'k', `${country} ${ps.length}`));
+      const list = arEl('span', '');
+      ps.forEach((p, i) => {
+        if (i) list.appendChild(arEl('span', '', ', '));
+        const nm = arEl('span', p.how === 'qualified' ? 'q' : '', p.name);
+        if (p.how) nm.title = p.how === 'qualified' ? 'Qualified through the preliminaries' : 'Seeded';
+        list.appendChild(nm);
+      });
+      row.appendChild(list);
+      sec.appendChild(row);
+    }
+  }
   if (!d.blocks.length) box.appendChild(arEl('div', 'msg', 'No games'));
   for (const b of d.blocks) {
-    const sec = arEl('div', 'fv-block');
     const title = [b.section || '', b.phase || '', b.group || ''].filter(Boolean).join(' · ');
+    const games = b.rounds.flatMap(([, gs]) => gs);
+    if (b.fold) {
+      arRenderRounds(arFold(box, title, String(games.length)), b.rounds);
+      continue;
+    }
+    const sec = arEl('div', 'fv-block');
     const hh = arEl('div', 'fv-bh');
     hh.appendChild(arEl('span', '', title));
-    if (b.nivel) hh.appendChild(arEl('span', 'tag n-' + b.nivel.replace(' ', '-'), AR_NIVEL[b.nivel] || b.nivel));
+    if (b.expected) {
+      const n = arEl('span', 'n', `${games.length}/${b.expected}`);
+      n.title = 'Games in the archive / games in this round';
+      hh.appendChild(n);
+    } else if (b.nivel) hh.appendChild(arEl('span', 'tag n-' + b.nivel.replace(' ', '-'), AR_NIVEL[b.nivel] || b.nivel));
     sec.appendChild(hh);
-    const games = b.rounds.flatMap(([, gs]) => gs);
     if (b.tipo === 'titulo') arRenderSeries(sec, games);
     else if (b.tipo === 'liga') arRenderLeague(sec, games);
     else arRenderRounds(sec, b.rounds);
     box.appendChild(sec);
   }
+}
+
+// bloque plegado (<details>): devuelve dónde poner su contenido
+function arFold(box, title, count) {
+  const d = arEl('details', 'fv-block');
+  const s = arEl('summary', 'fv-bh');
+  s.appendChild(arEl('span', '', title));
+  if (count) s.appendChild(arEl('span', 'n', count));
+  d.appendChild(s);
+  box.appendChild(d);
+  return d;
 }
 
 function arRenderSeries(sec, games) {

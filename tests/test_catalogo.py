@@ -66,6 +66,8 @@ rows = [("uuid", "negras", "blancas", "fecha", "torneo", "ronda", "resultado", "
         ("aaaaaaaa-bbbb-cccc-dddd-000000000005", "X", "Y", "2026-10-07", "Otra cosa", "", "B+R", ""),
         # Honinbo (con GtE, al día hasta el 2026-06-01): la 2.ª del título, jugada después, solo está en kifubara
         ("aaaaaaaa-bbbb-cccc-dddd-000000000006", "Ichiriki Ryo", "Otake Yu", "2026-06-10", "Honinbo", "Title Match Game 2", "W+R", ""),
+        # …y la 3.ª, de antes de que GtE tocara la página pero después de la última partida que da: entra
+        ("aaaaaaaa-bbbb-cccc-dddd-000000000009", "Otake Yu", "Ichiriki Ryo", "2026-05-20", "Honinbo", "Title Match Game 3", "B+R", ""),
         # …y una de antes de esa fecha que GtE no lista: manda GtE, no entra
         ("aaaaaaaa-bbbb-cccc-dddd-000000000007", "Kono Rin", "Otake Yu", "2026-04-20", "Honinbo", "Round 2", "B+R", ""),
         # …y una posterior con un jugador que no conocemos: no entra (cuando GtE la liste no casaría y se duplicaría)
@@ -121,13 +123,13 @@ check("liga sin GtE: entra la de kifubara en la edición por fecha (aunque sea p
 check("…con la fase de kifubara_fases", wl[UU[:-1] + "3"][1:3] == ("Preliminary", "preliminar") and wl[UU[:-1] + "2"][1:3] == ("", "principal"))
 check("la de kifubara que ya estaba no se repite; ignorar no entra", st["kifubara_ya_en_archivo"] == 1 and not any(v[4] and v[4].endswith("05") for v in games.values()), dict(st))
 k6, k7 = UU[:-1].replace("-", "") + "6", UU[:-1].replace("-", "") + "7"
-check("con GtE: la de kifubara posterior a la última actualización de GtE entra en la edición en curso",
+check("con GtE: la de kifubara posterior a la última partida de GtE entra en la edición en curso",
       k6 in games and games[k6][3:5] == ("kifubara", UU[:-1] + "6") and q("SELECT edition_id FROM ar_games WHERE id=?", k6) == [(e81,)], games.get(k6))
 check("…en la sección de su nivel (la del título), con nivel titulo y su ronda", games[k6][0] == "Title match" and games[k6][2] == "titulo"
       and q("SELECT ronda FROM ar_games WHERE id=?", k6) == [("Title Match Game 2",)] and nm(games[k6][8]) == "Otake Yu", games[k6])
-check("…la anterior a esa fecha no entra (manda GtE)", k7 not in games and st["kifubara_tras_gte"] == 1, dict(st))
+check("…la anterior a esa fecha no entra (manda GtE)", k7 not in games and UU[:-1].replace("-", "") + "9" in games and st["kifubara_tras_gte"] == 2, dict(st))
 check("…ni la de un jugador desconocido", UU[:-1].replace("-", "") + "8" not in games and st["kifubara_tras_gte_nombre_desconocido"] == 1, dict(st))
-check("recuentos de la edición actualizados", q("SELECT game_count FROM ar_editions WHERE id=?", e81) == [(7,)], q("SELECT game_count FROM ar_editions"))
+check("recuentos de la edición actualizados", q("SELECT game_count FROM ar_editions WHERE id=?", e81) == [(8,)], q("SELECT game_count FROM ar_editions"))
 check("seguidos marcados (los de «; seguido»)", q("SELECT slug FROM ar_tournaments WHERE seguido = 1 ORDER BY slug") == [("honinbo",), ("wl",)])
 check("edición en curso: la de GtE (sin terminar: el campeón es de la 80); sin GtE, la más reciente",
       q("SELECT slug, en_curso, gte_en_curso, gte_cerrada FROM ar_tournaments ORDER BY slug") == [("honinbo", e81, e81, 0), ("wl", ewl, None, None)], q("SELECT slug, en_curso, gte_en_curso, gte_cerrada FROM ar_tournaments"))

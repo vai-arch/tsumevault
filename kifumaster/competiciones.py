@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.environ.get("KIFU_COMPETICIONES", os.path.join(HERE, "competiciones"))
 
 PAISES = [("Korea", r"\bkorean?\b|한국|국내|韓国|韩国"), ("Taiwan", r"\btaiwan(ese)?\b|\bchinese taipei\b|대만|台湾|中華台北"),
-          ("China", r"\bchin(a|ese)\b|중국|中国"), ("Japan", r"\bjapan(ese)?\b|일본|日本"), ("Vietnam", r"\bvietnam(ese)?\b|베트남|越南")]
+          ("China", r"\bchin(a|ese)\b|중국|中国"), ("Japan", r"\bjapan(ese)?\b|일본|日本"), ("Vietnam", r"\bvietn[au]m(ese)?\b|베트남|越南")]
 CODIGOS = {"KR": "Korea", "CN": "China", "JP": "Japan", "TW": "Taiwan", "VN": "Vietnam"}
 PRELIMINAR = re.compile(r"prelim|qualif|예선|선발|予選|预选|选拔", re.I)
 SEMIS = re.compile(r"semi-?\s*final|준결승|準決勝|半决赛", re.I)
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS ar_phases (                                -- fases d
   min_partidas INTEGER, max_partidas INTEGER, PRIMARY KEY (tournament_slug, fase));
 CREATE TABLE IF NOT EXISTS ar_participants (                          -- quién juega el cuadro: forma = qualified | seed | NULL
   edition_id INTEGER NOT NULL, player_id INTEGER NOT NULL, pais TEXT, forma TEXT, PRIMARY KEY (edition_id, player_id));
-CREATE TABLE IF NOT EXISTS ar_warnings (                              -- lo que Audit enseña (tipo: ver AVISOS en archive_follow.py)
+CREATE TABLE IF NOT EXISTS ar_warnings (                              -- lo que Audit enseña (los tipos, en AVISOS de server/archive_follow.py)
   tipo TEXT NOT NULL, tournament_slug TEXT, edition_id INTEGER, game_id TEXT, detalle TEXT NOT NULL);
 """
 
@@ -222,8 +222,8 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
     for eid, gs in por_ed.items():
         _deducir(gs, cuadro, fases)
         _secciones(con, conf, eid, gs, aviso)
-        gte = _participantes(con, slug, eid, gs, cuadro, data_dir, info, ids)
-        _comprobar(eid, [g for g in gs if g["visible"]], fases, cuadro, eid in abiertas, aviso, gte)
+        _participantes(con, eid, gs, cuadro, data_dir, info, ids)
+        _comprobar(eid, [g for g in gs if g["visible"]], fases, cuadro, eid in abiertas, aviso)
     return len(games)
 
 
@@ -349,37 +349,38 @@ def _secciones(con, conf, eid, gs, aviso):
             rd = f"Game {i + 1}" if f["nivel"] == "titulo" else nombre if f["nivel"] == "principal" else g["rd"]
             if f.get("por_pais") and (not rd or pais(rd) or rd.lower() in ("result", "prelim", "preliminary")):
                 rd = None                                     # «Korean qualifier», «Result»: no dicen qué ronda es
-            con.execute("UPDATE ar_games SET section_id = ?, phase = '', ord = ?, nivel = ?, ronda = ? WHERE id = ?", (sid, i, f["nivel"], rd, g["id"]))
+            con.execute("UPDATE ar_games SET section_id = ?, phase = '', ord = ?, nivel = ?, ronda = ? WHERE id = ?", (sid, i, f["nivel"], rd or None, g["id"]))
             if nombre == "Unsorted":
                 aviso("sin_fase", eid, g["id"], f"{g['date']} {g['bn']} – {g['wn']}: ninguna fuente dice su fase")
 
 
-def _participantes(con, slug, eid, gs, cuadro, data_dir, info, ids):
-    """Los jugadores de la primera ronda y los que GtE da como participantes. Devuelve cuántos da GtE."""
+def _participantes(con, eid, gs, cuadro, data_dir, info, ids):
+    """Los jugadores de la primera ronda y los que GtE da como participantes."""
     gte = {}
     for (torneo, ed), e in info.get("ediciones", {}).items():
         p = os.path.join(data_dir, "gte", *torneo.split("/"), f"{ed}.html")
         if e == eid and os.path.exists(p):
             with open(p, encoding="utf-8", errors="replace") as f:
-                for nom, v in gp.parse_participantes(f.read()).items():
-                    for i in ids(nom):
-                        gte[i] = v
+                datos = gp.parse_participantes(f.read())
+            juegan = {x for g in gs for x in (g["b"], g["w"])}
+            for nom, v in datos.items():
+                quien = ids(nom) & juegan or ids(nom)         # homónimos: el que juega esta edición
+                if len(quien) == 1:
+                    gte[min(quien)] = dict(v, pais=pais(v["pais"]))
     nat = {}
     primera = [g for g in gs if cuadro and g["fase"] == cuadro[0] and g["visible"]]
     for g in primera:
         nat[g["b"]], nat[g["w"]] = g["nb"], g["nw"]
-    miembros = {i for i, v in gte.items() if v["pais"]}
-    for i in miembros - set(nat):
+    for i in {i for i, v in gte.items() if v["pais"]} - set(nat):
         nat[i] = (con.execute("SELECT nationality FROM ar_players WHERE id = ?", (i,)).fetchone() or [None])[0]
     pre = {g["gana"] for g in gs if g["fase"] == "pre"}
     for i, code in nat.items():
         v = gte.get(i, {"pais": "", "forma": ""})
         forma = v["forma"] or ("qualified" if not gte and i in pre else None)
         con.execute("INSERT OR IGNORE INTO ar_participants VALUES (?,?,?,?)", (eid, i, v["pais"] or CODIGOS.get((code or "")[:2]), forma or None))
-    return len(miembros)
 
 
-def _comprobar(eid, gs, fases, cuadro, abierta, aviso, n_gte):
+def _comprobar(eid, gs, fases, cuadro, abierta, aviso):
     """El cuadro: ni más partidas de las que caben, ni menos si ya se jugó la ronda siguiente, ni nadie que no ganara la anterior."""
     por = {f: [g for g in gs if g["fase"] == f] for f in cuadro}
     for k, f in enumerate(cuadro):

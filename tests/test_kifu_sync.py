@@ -83,7 +83,7 @@ importlib.reload(ks)
 ks.subir_codigo(lambda m: None)
 code_dir = os.path.join(SRV, "kifumaster")
 check("código: kifumaster (.py, .txt, archivo_diario.sh ejecutable y con LF) al servidor",
-      os.path.exists(os.path.join(code_dir, "diario.py")) and os.path.exists(os.path.join(code_dir, "correcciones.txt"))
+      os.path.exists(os.path.join(code_dir, "diario.py")) and os.path.exists(os.path.join(code_dir, "competiciones", "world-go-immortal.json")) and os.path.exists(os.path.join(code_dir, "correcciones.txt"))
       and os.access(os.path.join(code_dir, "archivo_diario.sh"), os.X_OK) and b"\r\n" not in open(os.path.join(code_dir, "archivo_diario.sh"), "rb").read())
 # migrar_al_servidor (una vez): sube raw, gte, kifubara, NamesXML y archive.db; enlace lists; cron; no repite
 shutil.rmtree(KDATA)

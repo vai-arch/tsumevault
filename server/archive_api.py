@@ -131,13 +131,17 @@ def handle_tree(qs):
             editions.setdefault(r["tournament_slug"], []).append({
                 "id": r["id"], "slug": r["slug"], "label": r["label"], "from": r["date_from"], "to": r["date_to"],
                 "games": sum(s["games"] for s in secs), "sgf": sum(s["sgf"] for s in secs), "sections": secs})
+        names = {}                                            # otros nombres de los torneos configurados (para buscarlos)
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'ar_tournament_names'").fetchone():
+            for slug, nombre in con.execute("SELECT DISTINCT tournament_slug, nombre FROM ar_tournament_names ORDER BY 1, 2"):
+                names.setdefault(slug, []).append(nombre)
         tournaments = []
         # los torneos 'otros' están ocultos (solo se ven los de kifumaster y los promocionados)
         has_seg = any(c[1] == "seguido" for c in con.execute("PRAGMA table_info(ar_tournaments)"))
         for r in con.execute("SELECT slug, name, name_local, kind, years, country, history, " + ("seguido" if has_seg else "0 AS seguido")
                              + " FROM ar_tournaments WHERE kind <> 'otros'"):
             eds = editions.get(r["slug"], [])
-            tournaments.append({"slug": r["slug"], "name": r["name"], "local": r["name_local"], "kind": r["kind"], "years": r["years"],
+            tournaments.append({"slug": r["slug"], "name": r["name"], "local": r["name_local"], "names": names.get(r["slug"], []), "kind": r["kind"], "years": r["years"],
                                 "country": r["country"] or "other", "seguido": bool(r["seguido"]),
                                 "history": json.loads(r["history"]) if r["history"] else [],   # párrafos de kifumaster (ficha del torneo)
                                 "games": sum(e["games"] for e in eds), "sgf": sum(e["sgf"] for e in eds), "editions": eds})

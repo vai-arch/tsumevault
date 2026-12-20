@@ -121,6 +121,14 @@
     .fv-bh { display: flex; gap: 8px; align-items: baseline; font-size: 11px; color: var(--text); border-bottom: 1px solid var(--border2); padding-bottom: 3px; }
     .tag { font-size: 9px; letter-spacing: .08em; padding: 0 5px; border: 1px solid var(--border2); border-radius: 2px; color: var(--dim); }
     .tag.n-titulo { color: var(--gold); border-color: var(--gold-dim); } .tag.n-principal { color: var(--text); }
+    .fv-bh .n { color: var(--dim); font-size: 10px; }
+    summary.fv-bh { cursor: pointer; list-style: none; }
+    summary.fv-bh::-webkit-details-marker { display: none; }
+    summary.fv-bh::before { content: '▸'; color: var(--dim); }
+    details[open] > summary.fv-bh::before { content: '▾'; }
+    .fv-i { display: flex; gap: 8px; padding: 3px 0; font-size: 11px; align-items: baseline; }
+    .fv-i .k { color: var(--dim); flex: 0 0 78px; }
+    .fv-i .q { color: var(--gold-dim); }
     .fv-score { font-family: var(--serif); font-size: 15px; color: var(--gold); margin: 6px 0 2px; }
     .fv-rh { font-size: 10px; color: var(--gold-dim); margin: 8px 0 2px; letter-spacing: .06em; }
     .fv-list { font-size: 11px; }

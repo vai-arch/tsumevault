@@ -112,6 +112,117 @@ db.execute("UPDATE ar_games SET result = 'W+R' WHERE date = '2025-12-24' AND bla
 check("cuadro: avisa si juega quien no ganó", "en r16 juega alguien que no ganó en r32" in ci.informe("world-go-immortal"))
 with contextlib.redirect_stdout(io.StringIO()):
     check("torneo mal escrito: uso", ci.main(["../x"]) == 2)
+
+# ── aplicar(): el catálogo ordenado por fases ──
+import catalogo, importlib
+DB = os.path.join(TMP, "aplicar", "archive.db"); CONF = os.path.join(TMP, "conf"); DAT = os.path.join(TMP, "aplicar")
+os.makedirs(CONF); os.makedirs(os.path.join(DAT, "kifubara")); os.makedirs(os.path.join(DAT, "playgo", "torneos")); os.makedirs(os.path.join(DAT, "gte", "wr", "copa"))
+db = sqlite3.connect(DB); db.executescript(kifu_build.SCHEMA)
+for sl, nm in (("copa", "Copa vieja"), ("otro", "Otro"), ("rota", "Rota")):
+    db.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES (?,?,'kifumaster')", (sl, nm))
+db.execute("INSERT INTO ar_editions (id, tournament_slug, slug, label, ord) VALUES (1,'copa','1','1st',0), (2,'otro','1','1st',0), (3,'rota','1','1st',0)")
+db.execute("INSERT INTO ar_sections (id, edition_id, event_name, ord) VALUES (1,1,'1st Copa Banco',0), (2,2,'1st Otro',0), (3,1,'1st World Copa',1), (4,3,'1st Rota',0)")
+J = ["Ana", "Bea", "Cho", "Dai", "Eva", "Fei", "Gil"]
+for i, (n, c) in enumerate(zip(J, ("KR", "CN", "KR", "JP", "KR", "KR", None)), 1):
+    db.execute("INSERT INTO ar_players VALUES (?,?,?)", (i, n, c))
+db.execute("INSERT INTO ar_players VALUES (8, 'Geal', NULL), (9, 'Zoe Martinez', 'KR'), (10, 'Zoe Martines', NULL)")
+def put(gid, b, w, d, res, sid=1, ed=1, fuente="kifumaster", vis=1, ev="1st Copa Banco"):
+    db.execute("""INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, section_id, phase, ord, has_sgf, visible, first_seen, nivel, fuente)
+                  VALUES (?,?,?,?,?,?,?,?,'',0,0,?,'x','principal',?)""", (gid, ev, d, b, w, res, ed, sid, vis, fuente))
+put("p1", 5, 6, "2026-01-01", "B+R")                                  # nadie dice su fase: antes del cuadro y los dos coreanos → preliminar de Corea
+put("p2", 1, 5, "2026-01-02", "B+R")                                  # kifubara: «Korean qualifier»
+put("s1", 1, 2, "2026-02-01", "B+R"); put("s2", 3, 4, "2026-02-01", "W+R", sid=3, ev="1st World Copa")
+put("f1", 1, 4, "2026-03-01", "B+R")                                  # nadie dice su fase: los dos ganaron la semifinal → final
+put("f2", 4, 1, "2026-03-02", "W+R")                                  # PlayGo: «Final Game 2»
+put("xx", 2, 3, "2026-03-05", "B+R")                                  # ni las fuentes ni el cuadro lo aclaran
+put("oc", 2, 3, "2026-01-05", "B+R", vis=0)                           # oculta
+put("o1", 1, 3, "2026-04-01", "B+R", sid=2, ed=2, ev="1st Otro"); put("o2", 10, 3, "2026-04-02", "B+R", sid=2, ed=2, fuente="gte"); put("o3", 9, 3, "2026-04-03", "B+R", sid=2, ed=2)
+put("r1", 1, 3, "2026-07-04", "B+R", sid=4, ed=3)
+db.execute("UPDATE ar_tournaments SET en_curso = 1, gte_cerrada = 1 WHERE slug = 'copa'")
+conf = {"torneo": "copa", "nombre": "Copa", "nombre_local": "코파", "playgo": ["Copa Banco"], "buscar": "copa", "cuadro": 4, "otros_nombres": ["La Copa"],
+        "ficha": [{"campo": "Time", "valor": "1 h", "fuente": "web", "fecha": "2026-01-01"}, {"campo": "Prizes", "valor": "10"}],
+        "ediciones": {"1": [{"campo": "Prizes", "valor": "20"}]},
+        "fases": [{"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 3}, {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
+                  {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar", "por_pais": True}]}
+json.dump(conf, open(os.path.join(CONF, "copa.json"), "w")); open(os.path.join(CONF, "rota.json"), "w").write("{mal")
+with open(os.path.join(DAT, "kifubara", "games.tsv"), "w", encoding="utf-8") as f:
+    f.write("uuid\tnegras\tblancas\tfecha\ttorneo\tronda\tresultado\tleida\n")
+    f.write("k1\tAna\tEva\t2026-01-03\tKB Copa\tKorean qualifier\tB+R\t\n")                          # un día de diferencia
+    f.write("k2\tAna\tCho\t2026-04-03\tNational Squad Training\t\tB+R\t\nk3\tBea\tDai\t2026-04-03\tOpen Copa\t\tB+R\t\n")
+pgt = lambda fn, en, ko, gs: json.dump({"tournament": {"slug": fn, "name_i18n": {"en": en, "ko": ko}}, "games": [
+    {"played_on": d, "black": {"name": b}, "white": {"name": w}, "round_i18n": {"en": r}} for b, w, d, r in gs]}, open(os.path.join(DAT, "playgo", "torneos", fn + ".json"), "w"))
+pgt("a", "2026 Copa Banco", "제1회 코파", [("Dai", "Ana", "2026-03-02", "Final Game 2")])
+pgt("b", "Sin Parecido", "x", [("Ana", "Bea", "2026-02-01", "R1"), ("Cho", "Dai", "2026-02-01", "R1")])     # no se parece, pero trae dos partidas nuestras
+pgt("c", "Torneo Ajeno", "x", [("Ana", "Bea", "2026-09-01", "R1")])
+open(os.path.join(DAT, "gte", "wr", "copa", "1.html"), "w", encoding="utf-8").write('''<main><article><h2>1st Copa</h2><section><h3>Tournament table</h3>
+<aside class="note"><div class="note-title bold">Tournament member;</div><div class="note-description"><span class="note-description-country">Korea;</span>
+<span class="note-description-member">Ana(9d), Cho(9d)</span><span class="note-description-country">Vietnum;</span><span class="note-description-member">Bea(5d)</span></div></aside></section>
+<section><h3>Preliminary tournament of Korea</h3><table class="inner-table"><tr><th>Players</th><th>1st round</th><th>Final</th></tr>
+<tr><td>Ana(9d)</td><td rowspan="2"><span class="tournament-result"><span class="tournament-result-item">Ana</span></span></td>
+<td rowspan="3"><span class="tournament-result"><span class="tournament-result-item">Ana</span><span class="tournament-result-item">2026-01-02</span></span></td></tr>
+<tr><td>Fei(5d)</td></tr><tr><td>Eva(5d)</td><td></td></tr></table>
+<aside class="note"><div class="note-title">Seeded players;</div><div class="note-description"><span class="note-description-history">Cho(9d), Dai(9d)</span></div>
+<div class="note-title">History;</div><div class="note-description"><span class="note-description-history">2026-01-01 Table was created.</span></div></aside></section></article></main>''')
+gp = importlib.reload(ci.gp)
+check("GtE: participantes por país, quién avanza sin resultado y cabezas de serie", gp.parse_participantes(open(os.path.join(DAT, "gte", "wr", "copa", "1.html")).read())
+      == {"Ana": {"pais": "Korea", "forma": "qualified"}, "Cho": {"pais": "Korea", "forma": "seed"}, "Bea": {"pais": "Vietnum", "forma": ""}, "Dai": {"pais": "", "forma": "seed"}})
+av = []
+n = comp.aplicar(db, DAT, av.append, {"etiquetas": {"s1": ("Tournament table", "1st round"), "s2": ("Tournament table", "Semifinals")}, "ediciones": {("wr/copa", "1"): 1},
+                                      "avisos": [("ganador", None, None, "s1", "x")]}, {"KB Copa": ("copa", True)}, CONF)
+db.commit()
+q = lambda sql: db.execute(sql).fetchall()
+secs = q("SELECT s.event_name, s.tipo, g.id, g.nivel, g.ronda FROM ar_sections s JOIN ar_games g ON g.section_id = s.id WHERE s.edition_id = 1 ORDER BY s.ord, g.ord")
+check("secciones por fase, de la final hacia abajo: GtE, otras fuentes, cuadro y país", secs == [
+    ("Final", "titulo", "f1", "titulo", "Game 1"), ("Final", "titulo", "f2", "titulo", "Game 2"), ("Semifinals", "cuadro", "s1", "principal", "Semifinals"),
+    ("Semifinals", "cuadro", "s2", "principal", "Semifinals"), ("Preliminary · Korea", "cuadro", "p1", "preliminar", None), ("Preliminary · Korea", "cuadro", "p2", "preliminar", None),
+    ("Unsorted", "cuadro", "xx", "preliminar", None)], secs)
+check("sin secciones viejas; la oculta, sin sección; el torneo sin configurar, igual", q("SELECT COUNT(*) FROM ar_sections WHERE edition_id = 1") == [(4,)]
+      and q("SELECT section_id FROM ar_games WHERE id = 'oc'") == [(None,)] and q("SELECT section_id, nivel, ronda FROM ar_games WHERE id = 'o1'") == [(2, "principal", None)])
+check("JSON roto: se avisa y ese torneo se queda igual", n["configuradas"] == 1 and len(av) == 1 and "rota.json" in av[0] and q("SELECT section_id FROM ar_games WHERE id = 'r1'") == [(4,)], (n, av))
+noms = {(a, b) for a, b in q("SELECT fuente, nombre FROM ar_tournament_names WHERE tournament_slug = 'copa'")}
+check("nombres sin número de edición, de todas las fuentes", noms == {("kifumaster", "Copa Banco"), ("kifumaster", "World Copa"), ("kifubara", "KB Copa"), ("playgo", "Copa Banco"),
+      ("playgo", "코파"), ("nuestro", "Copa"), ("nuestro", "코파"), ("otros", "La Copa")}, noms)
+w = {}
+for a, b, c_ in q("SELECT tipo, game_id, detalle FROM ar_warnings"):
+    w.setdefault(a, []).append((b, c_))
+check("avisos: sin fase, nombres nuevos (parecido y por sus partidas), entrenamiento, jugador parecido, ganador", [x[0] for x in w.get("sin_fase", [])] == ["xx"]
+      and sorted(x[1].split("«")[1].split("»")[0] for x in w["nombre_nuevo"]) == ["Open Copa", "Sin Parecido"] and [x[0] for x in w["entrenamiento"]] == ["o1"]
+      and [x[1] for x in w["jugador_parecido"]] == ["Zoe Martines (1 partidas) ¿es Zoe Martinez?"] and len(w["ganador"]) == 1 and set(w) == {"sin_fase", "nombre_nuevo", "entrenamiento", "jugador_parecido", "ganador", "config"}, w)
+check("participantes: país de GtE (con su errata) o el nuestro; forma", q("SELECT player_id, pais, forma FROM ar_participants ORDER BY 1")
+      == [(1, "Korea", "qualified"), (2, "Vietnam", None), (3, "Korea", "seed"), (4, "Japan", "seed")], q("SELECT * FROM ar_participants"))
+check("fases esperadas en la base de datos", q("SELECT fase, min_partidas, max_partidas FROM ar_phases ORDER BY ord") == [("final", 2, 3), ("r4", 2, 2), ("pre", None, None)])
+check("sin_edicion", [comp.sin_edicion(x) for x in ("2nd World Qixian Cup China", "2026 Shinhan Bank Cup", "제2회 신한은행배", "第2届新韩银行杯", "Samsung Cup")]
+      == ["World Qixian Cup China", "Shinhan Bank Cup", "신한은행배", "新韩银行杯", "Samsung Cup"])
+
+# cuadro incompleto o imposible
+def otra_vez():
+    for tb in ("ar_warnings", "ar_phases", "ar_tournament_info", "ar_participants", "ar_tournament_names"):
+        db.execute("DELETE FROM " + tb)
+    comp.aplicar(db, DAT, av.append, {"etiquetas": {"s1": ("Tournament table", "1st round"), "s2": ("Tournament table", "Semifinals"), "f1": ("Tournament table", "Final 1st round")},
+                                      "ediciones": {}}, {"KB Copa": ("copa", True)}, CONF)
+    return {t_: d for t_, d in q("SELECT tipo, detalle FROM ar_warnings WHERE tournament_slug = 'copa'")}
+db.execute("UPDATE ar_games SET result = 'W+R' WHERE id = 's1'")
+check("aviso: en la final sin ganar la semifinal", "en Final sin ganar" in otra_vez().get("cuadro", ""))
+db.execute("UPDATE ar_games SET visible = 0 WHERE id = 's1'")
+check("aviso: faltan partidas en una ronda ya pasada", otra_vez().get("faltan") == "Semifinals: 1 de 2")
+db.execute("UPDATE ar_games SET visible = 1, result = 'B+R' WHERE id = 's1'"); db.commit()
+otra_vez(); db.commit()
+
+# ── la página lo recibe ──
+os.environ["TSUMEVAULT_ARCHIVE_DIR"] = DAT
+sys.path.insert(0, os.path.join(ROOT, "server"))
+import archive_api as aa, archive_follow as af
+ed = af.handle_edition({"id": ["1"]})
+check("edición: bloques con lo esperado, preliminares plegadas, la ronda no repite el título", [(b["section"], b["expected"], b["fold"], [r for r, _ in b["rounds"]]) for b in ed["blocks"]]
+      == [("Final", "2–3", False, ["Game 1", "Game 2"]), ("Semifinals", "2", False, [""]), ("Preliminary · Korea", None, True, [""]), ("Unsorted", None, True, [""])], ed["blocks"])
+check("edición: ficha (lo de la edición pisa lo general), jugadores y campeón", ed["info"] == [["Time", "1 h"], ["Prizes", "20"]] and ed["players"][0][0] == "Korea" and ed["champion"]["name"] == "Ana"
+      and ed["champion"]["score"] == "2–0", (ed["info"], ed["players"], ed["champion"]))
+check("torneo sin configurar: nada nuevo", "info" not in af.handle_edition({"id": ["2"]}) and "fold" not in af.handle_edition({"id": ["2"]})["blocks"][0])
+tr = {t_["slug"]: t_ for t_ in aa.handle_tree({})["tournaments"]}
+check("árbol: nombre nuestro y los otros, para buscar", tr["copa"]["name"] == "Copa" and "La Copa" in tr["copa"]["names"] and tr["otro"]["names"] == [])
+au = {c_["id"]: c_ for c_ in af.run_audit(aa._connect(), limit=None, skip_integrity=True)}
+check("auditoría: K2 sin fase y K1 fichero roto", au["K2"]["count"] == 1 and au["K2"]["examples"][0]["id"] == "xx" and au["K1"]["severity"] == "ERROR" and au["K3"]["severity"] == "PASS", au["K2"])
+db.close()
 shutil.rmtree(TMP)
 print(f"\n{N - F}/{N} PASS")
 sys.exit(1 if F else 0)
