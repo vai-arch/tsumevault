@@ -222,6 +222,9 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
     for eid, gs in por_ed.items():
         _deducir(gs, cuadro, fases)
         _secciones(con, conf, eid, gs, aviso)
+        dias = [g["date"] for g in gs if g["visible"] and g["date"]]
+        if dias:                                              # las fechas de kifumaster cuentan también las que hemos quitado
+            con.execute("UPDATE ar_editions SET date_from = ?, date_to = ? WHERE id = ?", (min(dias), max(dias), eid))
         _participantes(con, eid, gs, cuadro, data_dir, info, ids)
         _comprobar(eid, [g for g in gs if g["visible"]], fases, cuadro, eid in abiertas, aviso)
     return len(games)

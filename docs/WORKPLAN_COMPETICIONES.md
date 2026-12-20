@@ -1,6 +1,6 @@
 # Orden de las competiciones, una a una (plan, 19-dic-2026)
 
-Estado: **aprobado por Victor el 19-dic-2026**. Hecho: el script del informe (CO0). Primera competición: World Go Immortal (Shinhan Bank).
+Estado: **aprobado por Victor el 19-dic-2026**. Hecho: CO0, CO1 y CO2 (lo último, al final). Primera competición: World Go Immortal (Shinhan Bank).
 
 ## 1. Objetivo
 
@@ -25,53 +25,15 @@ Esto solo se aplica a las competiciones ya configuradas. Las demás siguen como 
 
 ## 3. Configuración: un fichero por competición
 
-`kifumaster/competiciones/<torneo>.json`, en git. Lo escribe Claude y lo supervisa Victor. Borrador del primero:
-
-```json
-{
-  "torneo": "world-go-immortal",
-  "nombre": "World Go Immortal",
-  "nombre_local": "신한은행 세계 기선전",
-  "ficha": {
-    "patrocinador": "Shinhan Bank",
-    "organizador": "Maekyung Media Group",
-    "gestion": "Hanguk Kiwon",
-    "reloj": "Fischer, 30 min + 20 s",
-    "premios": "400M KRW / 100M KRW"
-  },
-  "fases": [
-    {"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 3},
-    {"id": "sf", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
-    {"id": "qf", "nombre": "Quarterfinals", "nivel": "principal", "partidas": 4},
-    {"id": "r16", "nombre": "Round of 16", "nivel": "principal", "partidas": 8},
-    {"id": "r32", "nombre": "Round of 32", "nivel": "principal", "partidas": 16},
-    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar", "por_pais": true}
-  ],
-  "traducciones": [
-    {"fuente": "kifubara", "ronda": "Chinese Qualifier", "fase": "pre", "pais": "China"}
-  ],
-  "ediciones": {}
-}
-```
+`kifumaster/competiciones/<torneo>.json`, en git. Lo escribe Claude y lo supervisa Victor. El primero: `world-go-immortal.json`.
 
 - `traducciones`: solo lo que no cubran unas reglas comunes a todas las competiciones («Semifinal», «Best 4», «4강»…).
 - `ediciones`: solo excepciones (otro premio, otro formato). Vacío si no hay ninguna.
-- El komi no está en el borrador: hay que confirmarlo antes de ponerlo.
+- `playgo`: cómo la llama PlayGo, sin el número de edición. `buscar`: palabras que delatan un nombre nuevo.
+- `ficha`: cada dato con su fuente y la fecha en que se miró.
 
 **Sale solo, sin escribirlo:** fechas, campeón, partidas por fase, huecos y participantes. Los participantes son los
 jugadores de la primera ronda; quien ganó la final de su preliminar aparece como clasificado y el resto como directo.
-
-### Nombres de la competición
-
-Cada fuente la llama a su manera («Shinhan Bank Cup», «World Go Immortal Championship», «Shinhan Bank World Baduk
-Immortal»…). Hoy esas equivalencias están en tres ficheros (`promocionados.txt`, `gte_torneos.txt` y
-`kifubara_torneos.txt`). Al configurar una competición pasan a su JSON, en `nombres`, por fuente, y se quitan de los otros.
-
-- En la app solo se ve **nuestro** nombre.
-- Los números de edición se ignoran al comparar («2nd …» y «3rd …» son el mismo nombre).
-- **Nombre nuevo** (cambia el patrocinador, por ejemplo): se detecta porque se parece o porque trae partidas que ya
-  tenemos de esa competición. Sale en Audit con un botón para aceptarlo; nunca se une solo, porque hay torneos distintos
-  con nombres casi iguales (Kiseon / Kiseong, Lanke Cup nacional / mundial).
 
 ## 4. Correcciones a mano
 
@@ -212,3 +174,26 @@ Cuando empieza una edición nueva, Audit recuerda repasar la ficha si tiene más
 2. Claude escribe el JSON (nombres, fases, ficha con fuentes) y Victor lo revisa.
 3. Lo que falle y no sea propio de ese torneo se arregla como regla general, con su test.
 4. Se compara el catálogo completo antes y después: solo puede cambiar lo previsto.
+
+## CO1 y CO2 — Hecho (20-dic, rama `competiciones-fases`)
+
+`kifumaster/competiciones.py`, llamado por `kifu_build` al final de cada reconstrucción (esquema 10). Tablas nuevas:
+`ar_tournament_names`, `ar_tournament_info`, `ar_phases`, `ar_participants` y `ar_warnings` (lo que enseña Audit, K1-K10).
+
+- **Fase de cada partida:** GtE → kifubara y PlayGo → el cuadro (los dos ganaron la ronda anterior) → antes de empezar el
+  cuadro, la preliminar de su país. Si nada lo aclara, «Unsorted». Una sección por fase, de la final hacia abajo.
+- **Participantes:** la primera ronda y la lista de GtE («Tournament member»), con país; clasificado = quien avanza en la
+  preliminar aunque no conste el resultado; «seed» = cabeza de serie.
+- **Nombres:** salen solos de kifumaster, kifubara y PlayGo. Los ficheros `promocionados.txt`, `gte_torneos.txt` y
+  `kifubara_torneos.txt` se quedan: dicen qué torneo es cada cosa antes de que exista la configuración.
+- **Para todos los torneos seguidos:** lo reciente de kifubara entra desde la última partida que da GtE, no desde que GtE tocó
+  su página (27 partidas que se quedaban fuera en 8 torneos). Alias de Ha Quynh Anh.
+- **Un JSON con errores no para la pasada:** ese torneo se queda sin ordenar y sale en Audit (K1).
+- **Página:** Info y Players plegados, «16/16» en cada fase, preliminares plegadas, y buscar por cualquiera de sus nombres.
+
+Con los datos reales: 1.ª edición completa (32, 16, 8, 4 y final); 2.ª, 16 de 16 en la ronda de 32; ninguna partida sin fase;
+ninguna partida de otro torneo cambia.
+
+Pendiente: CO3 (corregir desde la app), SGF de GtE primero (CO4), los alias de los 30 jugadores parecidos (K10). En CO3, las
+correcciones de fase tienen que aplicarse después de `competiciones.aplicar` (hoy el «nivel» de `correcciones.txt` va antes y en una
+competición configurada lo decide su fase).

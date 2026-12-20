@@ -125,7 +125,7 @@ db.execute("INSERT INTO ar_sections (id, edition_id, event_name, ord) VALUES (1,
 J = ["Ana", "Bea", "Cho", "Dai", "Eva", "Fei", "Gil"]
 for i, (n, c) in enumerate(zip(J, ("KR", "CN", "KR", "JP", "KR", "KR", None)), 1):
     db.execute("INSERT INTO ar_players VALUES (?,?,?)", (i, n, c))
-db.execute("INSERT INTO ar_players VALUES (8, 'Geal', NULL), (9, 'Zoe Martinez', 'KR'), (10, 'Zoe Martines', NULL)")
+db.execute("INSERT INTO ar_players VALUES (8, 'Geal', NULL), (9, 'Zoe Martinez', 'KR'), (10, 'Zoe Martines', NULL), (11, 'Ana (2)', 'CN')")
 def put(gid, b, w, d, res, sid=1, ed=1, fuente="kifumaster", vis=1, ev="1st Copa Banco"):
     db.execute("""INSERT INTO ar_games (id, event_name, date, black_id, white_id, result, edition_id, section_id, phase, ord, has_sgf, visible, first_seen, nivel, fuente)
                   VALUES (?,?,?,?,?,?,?,?,'',0,0,?,'x','principal',?)""", (gid, ev, d, b, w, res, ed, sid, vis, fuente))
@@ -138,13 +138,15 @@ put("xx", 2, 3, "2026-03-05", "B+R")                                  # ni las f
 put("oc", 2, 3, "2026-01-05", "B+R", vis=0)                           # oculta
 put("o1", 1, 3, "2026-04-01", "B+R", sid=2, ed=2, ev="1st Otro"); put("o2", 10, 3, "2026-04-02", "B+R", sid=2, ed=2, fuente="gte"); put("o3", 9, 3, "2026-04-03", "B+R", sid=2, ed=2)
 put("r1", 1, 3, "2026-07-04", "B+R", sid=4, ed=3)
+db.execute("INSERT INTO ar_player_aliases VALUES ('Ana', 11, 'canonical')")
 db.execute("UPDATE ar_tournaments SET en_curso = 1, gte_cerrada = 1 WHERE slug = 'copa'")
 conf = {"torneo": "copa", "nombre": "Copa", "nombre_local": "코파", "playgo": ["Copa Banco"], "buscar": "copa", "cuadro": 4, "otros_nombres": ["La Copa"],
         "ficha": [{"campo": "Time", "valor": "1 h", "fuente": "web", "fecha": "2026-01-01"}, {"campo": "Prizes", "valor": "10"}],
         "ediciones": {"1": [{"campo": "Prizes", "valor": "20"}]},
         "fases": [{"id": "final", "nombre": "Final", "nivel": "titulo", "al_mejor_de": 3}, {"id": "r4", "nombre": "Semifinals", "nivel": "principal", "partidas": 2},
                   {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar", "por_pais": True}]}
-json.dump(conf, open(os.path.join(CONF, "copa.json"), "w")); open(os.path.join(CONF, "rota.json"), "w").write("{mal")
+json.dump(conf, open(os.path.join(CONF, "copa.json"), "w")); json.dump(dict(conf, torneo="rota", nombre="No", nombre_local=None, ediciones={"9": [{"campo": "x", "valor": "y"}]}), open(os.path.join(CONF, "rota.json"), "w"))   # falla a medias
+db.execute("UPDATE ar_editions SET date_from = '2020-01-01', date_to = '2030-01-01'")
 with open(os.path.join(DAT, "kifubara", "games.tsv"), "w", encoding="utf-8") as f:
     f.write("uuid\tnegras\tblancas\tfecha\ttorneo\tronda\tresultado\tleida\n")
     f.write("k1\tAna\tEva\t2026-01-03\tKB Copa\tKorean qualifier\tB+R\t\n")                          # un día de diferencia
@@ -178,7 +180,9 @@ check("secciones por fase, de la final hacia abajo: GtE, otras fuentes, cuadro y
     ("Unsorted", "cuadro", "xx", "preliminar", None)], secs)
 check("sin secciones viejas; la oculta, sin sección; el torneo sin configurar, igual", q("SELECT COUNT(*) FROM ar_sections WHERE edition_id = 1") == [(4,)]
       and q("SELECT section_id FROM ar_games WHERE id = 'oc'") == [(None,)] and q("SELECT section_id, nivel, ronda FROM ar_games WHERE id = 'o1'") == [(2, "principal", None)])
-check("JSON roto: se avisa y ese torneo se queda igual", n["configuradas"] == 1 and len(av) == 1 and "rota.json" in av[0] and q("SELECT section_id FROM ar_games WHERE id = 'r1'") == [(4,)], (n, av))
+check("las fechas de la edición, de sus partidas visibles", q("SELECT date_from, date_to FROM ar_editions WHERE id = 1") == [("2026-01-01", "2026-03-05")])
+check("configuración que falla a medias: se avisa y ese torneo se queda como estaba", q("SELECT name FROM ar_tournaments WHERE slug = 'rota'") == [("Rota",)]
+      and q("SELECT COUNT(*) FROM ar_phases WHERE tournament_slug = 'rota'") == [(0,)] and n["configuradas"] == 1 and len(av) == 1 and "rota.json" in av[0] and q("SELECT section_id FROM ar_games WHERE id = 'r1'") == [(4,)], (n, av))
 noms = {(a, b) for a, b in q("SELECT fuente, nombre FROM ar_tournament_names WHERE tournament_slug = 'copa'")}
 check("nombres sin número de edición, de todas las fuentes", noms == {("kifumaster", "Copa Banco"), ("kifumaster", "World Copa"), ("kifubara", "KB Copa"), ("playgo", "Copa Banco"),
       ("playgo", "코파"), ("nuestro", "Copa"), ("nuestro", "코파"), ("otros", "La Copa")}, noms)
