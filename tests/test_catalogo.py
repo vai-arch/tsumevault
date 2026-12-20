@@ -303,7 +303,7 @@ def en_kifubara(torneo):
 check("la de kifubara es la misma si es del mismo torneo; si la pone en otro de los nuestros, no", (en_kifubara("Honinbo"), en_kifubara("Women's League")) == ([True], [False]))
 
 # liga por equipos: GtE fecha la jornada y kifumaster, la partida
-def liga(dias, res="B+R", tipo="equipos", nuestras=1, color=True, gte="B+3.5"):
+def liga(dias, res="B+R", tipo="equipos", nuestras=1, color=True, gte="B+3.5", con_db=False):
     c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)
     c.executemany("INSERT INTO ar_players (id, name) VALUES (?,?)", [(1, "Kono Rin"), (2, "Otake Yu")])
     c.execute("INSERT INTO ar_tournaments (slug, name, kind) VALUES ('honinbo', 'Honinbo', 'kifumaster')")
@@ -319,10 +319,23 @@ def liga(dias, res="B+R", tipo="equipos", nuestras=1, color=True, gte="B+3.5"):
         catalogo.ampliar(c, DATA, LISTS, lambda *a: None)
     finally:
         catalogo.gp.parse_page = pp
-    return c.execute("SELECT COUNT(*), SUM(gte = 'kl1' AND id LIKE 'm%') FROM ar_games").fetchone()
+    return c if con_db else c.execute("SELECT COUNT(*), SUM(gte = 'kl1' AND id LIKE 'm%') FROM ar_games").fetchone()
 check("liga por equipos: a tres días o a un mes, es la misma partida", liga(3) == (1, 1) and liga(31) == (1, 1) and liga(3, res="W+R", color=False, gte="W+3.5") == (1, 1), (liga(3), liga(31)))
 check("…no, si es la vuelta, si ganó el otro, si los colores van al revés, si hay dos posibles, o si no es una liga por equipos",
       [liga(50), liga(3, res="W+R"), liga(3, color=False), liga(3, nuestras=2)[1], liga(3, tipo="liga")] == [(2, 0), (2, 0), (2, 0), 0, (2, 0)], [liga(50), liga(3, res="W+R"), liga(3, color=False), liga(3, nuestras=2), liga(3, tipo="liga")])
+def liga_kb(fecha, res="B+3.5"):
+    open(kb_tsv, "w", encoding="utf-8").write(antes_tsv + "\t".join(("aaaaaaaa-bbbb-cccc-dddd-0000000000f3", "Kono Rin", "Otake Yu", fecha, "Honinbo", "League", res, "")) + "\n")
+    try:
+        return liga(0, nuestras=0, con_db=True).execute("SELECT date, kifubara LIKE '%f3' FROM ar_games WHERE gte = 'kl1'").fetchall()
+    finally:
+        open(kb_tsv, "w", encoding="utf-8").write(antes_tsv)
+check("…y con la de kifubara, con su fecha; si ganó el otro, no", (liga_kb("2026-01-04"), liga_kb("2026-01-04", "W+R")) == ([("2026-01-04", 1)], [("2026-01-01", None)]), (liga_kb("2026-01-04"), liga_kb("2026-01-04", "W+R")))
+
+# una errata que, al revés, es otro jugador
+ce = sqlite3.connect(":memory:"); ce.executescript(kb.SCHEMA)
+ce.executemany("INSERT INTO ar_players (id, name) VALUES (?,?)", [(1, "Li Xinchen"), (2, "Chen Linxin"), (3, "Ri Ishu"), (4, "Lee Ishu")])
+quien_ = catalogo.kg.player_resolver(ce, {"Chen Linxin": {"Linxin Chen"}}, [("Li Xinchen", "Lin Xinchen"), ("Ri Ishu", "Lee Ishu")])
+check("alias de una errata: es ese, y el otro sigue siendo el otro; entre dos que existen, los dos", [quien_(x) for x in ("Lin Xinchen", "Chen Linxin", "Li Xinchen", "Lee Ishu")] == [{1}, {2}, {1}, {3, 4}], [quien_(x) for x in ("Lin Xinchen", "Chen Linxin", "Li Xinchen", "Lee Ishu")])
 
 # dos jugadores a los que lleva el mismo nombre: si uno se llama justo así, es ese
 def de_quien(nombre):

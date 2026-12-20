@@ -245,8 +245,10 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
             for r in csv.DictReader(f, delimiter="\t"):
                 if r.get("fecha") and r.get("negras") and r.get("blancas"):
                     kb.append(r)
-    kb_pair = collections.defaultdict(list)
+    kb_pair, kb_torneo = collections.defaultdict(list), collections.defaultdict(list)
     for r in kb:
+        if kbt.get(r["torneo"]) and day(r["fecha"]):
+            kb_torneo[kbt[r["torneo"]][0]].append(r)
         for pk in pairs(r["negras"], r["blancas"]):
             kb_pair[(pk, r["fecha"][:10])].append(r)
 
@@ -477,6 +479,13 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                         x, f = otra.pop()
                         claimed_ar.add(x)
                         resolved[i] = (g, f, x, None)
+                    elif not otra:                            # lo mismo con kifubara, en la temporada en curso
+                        n, b = (g["ganador"], g["perdedor"]) if c == "B" else (g["perdedor"], g["ganador"])
+                        otra = [r for r in kb_torneo[slug] if r["uuid"] not in claimed_kb and (r["resultado"] or "")[:1] == c and abs((day(r["fecha"]) - day(d)).days) <= 35
+                                and key(r["negras"]) & key(n) and key(r["blancas"]) & key(b)]
+                        if len(otra) == 1:
+                            claimed_kb.add(otra[0]["uuid"])
+                            resolved[i] = (g, otra[0]["fecha"][:10], None, otra[0])
             ed_map[(torneo, str(ed))] = e["id"]
             if str(ed) == str(st.get("en_curso", "")):
                 gte_cur[slug] = (e, max((x[1] for x in resolved if x[1]), default=(ficha.get("modificada") or ficha.get("leida") or "")[:10]))

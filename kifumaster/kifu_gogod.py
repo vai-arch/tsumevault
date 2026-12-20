@@ -201,6 +201,8 @@ def player_resolver(con, cands, aliases):
     """Función nombre → ids de jugador del archivo, con los alias de kifumaster, el diccionario de GoGoD (cands) y
     gogod_alias.txt. La usan match() y otros cruces (kifubara, Go to Everyone)."""
     km = collections.defaultdict(set)
+    directos = {norm(x[0]) for x in con.execute("SELECT name FROM ar_players UNION SELECT alias FROM ar_player_aliases")}
+    erratas = {}                                             # alias que, con el orden apellido-nombre al revés, es otro jugador
     for pid, name in con.execute("SELECT id, name FROM ar_players"):
         km[norm(name)].add(pid)
         parts = name.split()
@@ -210,10 +212,14 @@ def player_resolver(con, cands, aliases):
         km[norm(alias)].add(pid)
     for km_name, gd_name in aliases:                         # gogod_alias.txt: el nombre de GoGoD pasa a ser un alias más
         ids = km.get(norm(km_name), set())
-        if ids:
+        if ids and km.get(norm(gd_name), ids) != ids and norm(gd_name) not in directos:
+            erratas[gd_name] = set(ids)                      # «Lin Xinchen» es Li Xinchen, sin llevarse lo de Chen Linxin
+        elif ids:
             km[norm(gd_name)] |= ids
 
     def players(name):
+        if name in erratas:
+            return set(erratas[name])
         out = set()
         for n in cands.get(name, set()) | cands.get(strip_marks(name), set()) | {name}:
             out |= km.get(norm(n), set())
