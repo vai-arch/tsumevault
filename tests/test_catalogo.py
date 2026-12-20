@@ -267,5 +267,13 @@ for name, sgf, exp in (("el SGF le da la razón: GtE", "(;PB[Kono Rin]PW[Otake Y
     catalogo.ampliar(con, DATA, LISTS, avisos.append)
     check("ganador contradictorio, " + name, q("SELECT result FROM ar_games WHERE id = ?", "w" * 32) == [(exp,)], q("SELECT result FROM ar_games WHERE id = ?", "w" * 32))
 
+D = __import__("datetime").date
+for caso, args, exp in (("la final, después de la última nota y del año siguiente al de las semifinales", ("06-23", D(2025, 6, 23), D(2024, 1, 27)), "2025-06-23"),
+                        ("la página va por detrás de las partidas", ("12-17", D(2026, 12, 4), D(2026, 10, 9)), "2026-12-17"),
+                        ("las primeras partidas, antes de que se hiciera la tabla", ("06-19", D(2025, 9, 5), D(2025, 7, 7)), "2025-06-19"),
+                        ("cabe en dos años: el que no pasa de la última fecha", ("10-20", D(2026, 10, 2), D(2025, 7, 25)), "2025-10-20"),
+                        ("sin notas, el último que no es futuro", ("12-25", D(2026, 6, 1), None), "2025-12-25")):
+    check("año de una partida de GtE: " + caso, catalogo._anios(*args)[0] == exp, catalogo._anios(*args))
+
 print(f"\n{N - F}/{N}" + (" TODO OK" if not F else f"  {F} FALLOS"))
 sys.exit(1 if F else 0)

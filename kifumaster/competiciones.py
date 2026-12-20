@@ -79,7 +79,9 @@ def pais(texto):
 
 def sin_edicion(nombre):
     """«2nd Shinhan Bank Cup», «2026 Shinhan Bank Cup», «제2회 신한은행배» → el nombre sin el número ni el año."""
-    return re.sub(r"\s+", " ", EDICION.sub("", nombre or "")).strip()
+    for _ in range(2):                                       # «2025 5th Bay Area Cup»: lleva los dos
+        nombre = EDICION.sub("", nombre or "")
+    return re.sub(r"\s+", " ", nombre).strip()
 
 
 def del_cuadro(conf):

@@ -27,7 +27,7 @@ GTE_TORNEOS = os.environ.get("GTE_TORNEOS", os.path.join(HERE, "gte_torneos.txt"
 KB_TORNEOS = os.environ.get("KIFUBARA_TORNEOS", os.path.join(HERE, "kifubara_torneos.txt"))
 KB_FASES = os.environ.get("KIFUBARA_FASES", os.path.join(HERE, "kifubara_fases.txt"))
 FULL = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-ACTUALIZADA = re.compile(r"(20\d\d-\d\d-\d\d)[-~,\d]* ?Updated")
+ANOTADA = re.compile(r"(20\d\d-\d\d-\d\d)[-~,\d]* ?(?:Updated|Table was created)")
 NIVELES = ("titulo", "principal", "preliminar final", "preliminar")
 
 
@@ -124,6 +124,20 @@ def _en_curso_por_defecto(con):
         big = next((eid for eid, n, last in eds if n >= MIN_EN_CURSO or (n and last and last >= recent)), eds[0][0])
         if cur is None or pos.get(big, 99) < pos.get(cur, 99):
             con.execute("UPDATE ar_tournaments SET en_curso = ? WHERE slug = ?", (big, slug))
+
+
+def _anios(mmdd, ref, creada):
+    """«06-20» → sus fechas posibles, la mejor primero. ref: la última fecha que da la página; creada: cuándo se hizo la tabla. La
+    página va unos días por detrás de las partidas, y la tabla se hace cuando ya se ha jugado alguna."""
+    out = []
+    for y in (ref.year + 1, ref.year, ref.year - 1):
+        x = day(f"{y}-{mmdd}")
+        if x:
+            out.append(x)
+    cabe = [x for x in out if creada and creada - datetime.timedelta(days=60) <= x <= ref + datetime.timedelta(days=31)]
+    antes = [x for x in out if x <= ref + datetime.timedelta(days=1)]
+    orden = [x for x in cabe if x in antes] + cabe + antes
+    return [x.isoformat() for x in dict.fromkeys(orden)]
 
 
 def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
@@ -339,10 +353,9 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                 continue
             pagina = open(f, encoding="utf-8", errors="replace").read()
             _, games = gp.parse_page(pagina)
-            # hasta cuándo llega la página: su última fecha con año, también la de «2025-06-23,27 Updated.» (la final puede venir sin año
-            # y ser del año siguiente al de las semifinales)
-            fulls = [g["fecha"] for g in games if FULL.match(g["fecha"])] + ACTUALIZADA.findall(pagina)
-            ref = day(max(fulls)) if fulls else day(ficha.get("modificada") or ficha.get("leida", ""))
+            fulls = [g["fecha"] for g in games if FULL.match(g["fecha"])]
+            notas = [day(x) for x in ANOTADA.findall(pagina) if day(x)]          # «2025-10-01 Table was created.», «2025-12-04,05 Updated.»
+            ref = max([*map(day, fulls), *notas], default=None) or day(ficha.get("modificada") or ficha.get("leida", ""))
             ref = ref or (today or datetime.date.today())
             resolved = []
             for g in games:
@@ -350,14 +363,7 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                 if FULL.match(d):
                     pass
                 elif re.match(r"^\d{2}-\d{2}$", d):
-                    opts = []
-                    for y in (ref.year, ref.year - 1):
-                        try:
-                            x = datetime.date(y, int(d[:2]), int(d[3:]))
-                        except ValueError:
-                            continue
-                        if x <= ref + datetime.timedelta(days=1):
-                            opts.append(x.isoformat())
+                    opts = _anios(d, ref, min(notas) if notas else None)
                     d = opts[0] if opts else ""
                     # el año: el de una partida de la pareja ese día (±1) en la edición del archivo con el mismo número;
                     # si no, el primero en el que la jugaron (una liga se repite cada año con los mismos jugadores)
