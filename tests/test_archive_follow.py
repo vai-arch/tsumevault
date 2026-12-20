@@ -190,6 +190,9 @@ U = lambda d, b, w, gana: {"nivel": "principal", "tipo": None, "ronda": None, "d
 base = [U("1995-02-03", "A", "B", "B"), U("1995-02-24", "B", "C", "B"), U("1995-02-25", "C", "B", "B")]
 check("campeón por la última: no cuenta la de parejas ni la de años después", [af.champion(base + x, False)["name"] for x in
       ([], [U("1995-04-01", "A & C", "B & D", "A & C")], [U("2002-05-29", "E", "F", "E")], [U("1995-06-01", "C", "A", "C")])] == ["B", "B", "B", "C"])
+mismo = [U("2020-05-01", "A", "B", "A"), U("2020-05-02", "A", "C", "A"), U("2020-05-02", "B", "D", "D")]
+check("campeón por la última: el mismo día, la primera de la lista (la final va delante); sin fecha completa, también", af.champion(mismo, False)["name"] == "A"
+      and af.champion([dict(g, date="1956") for g in mismo], False)["name"] == "A")
 # catálogo viejo (sin columnas de seguimiento): no rompe
 old = os.path.join(TMP, "old"); os.makedirs(old)
 c2_ = sqlite3.connect(os.path.join(old, "archive.db"))

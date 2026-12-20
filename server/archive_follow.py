@@ -92,13 +92,12 @@ def is_open(con, t, eid, games, today=None):
 
 
 def _sin_sueltas(games):
-    """Partidas por fecha sin las del final que no son de esta edición: las que se jugaron más de FAR_DAYS días después de la
-    anterior (una de 2002 en la edición de 1995)."""
-    gs = sorted((g for g in games if _date(g)), key=lambda g: (_date(g), g["sord"]))
-    for i in range(len(gs) - 1, 0, -1):
-        if (_date(gs[i]) - _date(gs[i - 1])).days > FAR_DAYS:
-            gs = gs[:i]
-    return gs
+    """Las mismas partidas, en el mismo orden, sin las del final que no son de esta edición: las que se jugaron más de
+    FAR_DAYS días después de la anterior (una de 2002 en la edición de 1995)."""
+    dias = sorted({_date(g) for g in games} - {None})
+    while len(dias) > 1 and (dias[-1] - dias[-2]).days > FAR_DAYS:
+        dias.pop()
+    return [g for g in games if not _date(g) or _date(g) <= dias[-1]]
 
 
 def _date(g):
@@ -127,7 +126,7 @@ def champion(games, open_):
     # ni partidas por parejas (exhibiciones: «Choi Jung & Kim Eunji») ni las sueltas de otra edición
     main = _sin_sueltas([g for g in played if g["nivel"] == "principal" and g["tipo"] in (None, "cuadro", "eliminatoria") and " & " not in f"{g['black']}{g['white']}"])
     if len(main) >= 3 and not open_:                    # con una o dos partidas sueltas no se adivina nada
-        last = main[-1]
+        last = max(main, key=lambda g: (g["date"] or "", g["sord"]))   # el mismo día, la primera: kifumaster pone la final delante
         return {"source": "ultima", "score": "", "open": False, "players": 2, "id": last["winner_id"], "name": last["winner"], "leader": None,
                 "game": last["id"]}
     return {"source": None, "open": open_, "leader": None} if open_ else None
