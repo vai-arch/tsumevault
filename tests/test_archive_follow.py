@@ -152,6 +152,39 @@ ch = af.handle_champions({"tournament": ["meijin"]})
 check("campeones: por edición y títulos por jugador", [r["edition"] for r in ch["editions"]] == ["54th", "53rd", "52nd", "51st"]
       and ch["titles"] == [{"id": P["Ichiriki"], "name": "Ichiriki", "n": 1}], ch["titles"])
 
+# ── ficha de jugador (archive_players.py) ──
+con.commit()
+import archive_players as apl
+sys.path.insert(0, os.path.join(ROOT, "kifumaster"))
+import jugadores
+con.executescript(jugadores.SCHEMA)
+con.execute("INSERT INTO ar_player_info (player_id, wikidata, goratings, birth, bio, rank, elo, rating_date, native) VALUES (?,?,?,?,?,?,?,?,?)",
+            (P["Ichiriki"], "Q123", "1500", "1997-06-10", "Ichiriki Ryo is a Japanese professional Go player.", 8, 3550, "2026-12-21", "一力遼"))
+con.executemany("INSERT INTO ar_player_ratings VALUES (?,?,?,?)", [(P["Ichiriki"], "2026-12-14", 9, 3540), (P["Ichiriki"], "2026-12-21", 8, 3550)])
+con.commit()
+open(os.path.join(TMP, "fotos_jugadores.txt"), "w", encoding="utf-8").write("# mis fotos\nIchiriki\thttps://example.org/ichiriki.jpg\n")
+pc = aa.GET_ROUTES["/archive/player"]({"name": ["Ichiriki"]})
+check("ficha: título con el rival y el marcador", [(t["tournament"], t["edition"], t["score"], t["rival"]) for t in pc["titles"]] == [("Meijin", "51st", "4–1", "Iyama")], pc["titles"])
+pi = apl.handle_player({"id": [str(P["Iyama"])]})
+check("ficha: la final perdida, en el otro", [(t["tournament"], t["rival"]) for t in pi["finals"]] == [("Meijin", "Ichiriki")] and not pi["titles"], pi)
+check("ficha: datos, rating e historia", pc["info"]["wikidata_url"].endswith("/Q123") and pc["info"]["goratings_url"].endswith("/players/1500.html")
+      and pc["info"]["native"] == ["一力遼"] and pc["ratings"] == [["2026-12-14", 3540, 9], ["2026-12-21", 3550, 8]], pc["info"])
+check("ficha: foto solo de fotos_jugadores.txt", pc["photo"] == "https://example.org/ichiriki.jpg" and pi["photo"] is None)
+check("ficha: nuestras partidas y rivales", pc["stats"]["games"] == 8 and pc["opponents"][0]["name"] == "Iyama" and pc["opponents"][0]["games"] == 5
+      and pc["stats"]["wins"] + pc["stats"]["losses"] == 8, (pc["stats"], pc["opponents"]))
+check("ficha: sin info → info None", pi["info"] is None and pi["ratings"] == [])
+check("ficha: jugador que no existe → 404", apl.handle_player({"name": ["Nadie"]})[1] == 404)
+con.executemany("INSERT INTO ar_player_pending VALUES (?,?,?,?,?,?,?)", [("goratings", "Nuevo Chino", "77", "sin_jugador", None, 12, None),
+    ("goratings", "Lejano", "78", "sin_jugador", None, 400, None), ("wikidata", "Wang Lei", "Q3", "ambiguo", "Wang Lei|Wang Lei (2)", None, None),
+    ("ids", "No Existe", "Q9", "no_existe", None, None, None)])
+con.commit()
+_c = sqlite3.connect(os.path.join(TMP, "archive.db")); _c.row_factory = sqlite3.Row
+au = {c["id"]: c for c in af.run_audit(_c, skip_integrity=True)}
+_c.close()
+check("auditoría J1: solo el top 100 de goratings", au["J1"]["count"] == 1 and au["J1"]["examples"][0]["nombre"] == "Nuevo Chino", au["J1"])
+check("auditoría J2 y J3", au["J2"]["count"] == 1 and au["J3"]["count"] == 1 and au["J2"]["severity"] == "INFO")
+check("auditoría J4: la lista de goratings, vieja", au["J4"]["severity"] == ("WARNING" if (TODAY - datetime.date(2026, 12, 21)).days > 14 else "PASS"), au["J4"])
+
 # ── funciones ──
 g = lambda b, w, r, nivel="titulo", ronda="": dict(black_id=P[b], black=b, white_id=P[w], white=w, result=r, nivel=nivel, ronda=ronda, tipo=None, date="2020", sord=0,
                                                  winner_id=P[b] if r[0] == "B" else P[w], winner=b if r[0] == "B" else w, id="x")

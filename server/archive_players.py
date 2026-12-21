@@ -1,0 +1,158 @@
+"""archive_players.py — ficha de un jugador del archivo (docs/WORKPLAN_JUGADORES.md). Solo lectura de archive.db.
+
+    /archive/player?id=<n> | ?name=<nombre>
+        datos (Wikidata, biografía de la Wikipedia, rating de goratings y su historia), palmarés (títulos y finales
+        perdidas de las competiciones seguidas, con nuestro campeón), estadísticas con nuestras partidas y rivales.
+        La foto solo si Victor la pone en fotos_jugadores.txt (junto a archive.db): «Nombre<TAB>URL» por línea.
+
+Se registra solo en archive_api.GET_ROUTES al importarlo (archive_api lo importa).
+"""
+import collections
+import os
+import re
+import threading
+
+import archive_api as aa
+import archive_follow as af
+
+_PAL = {"clave": None, "datos": None}
+_PAL_LOCK = threading.Lock()
+
+
+def _fotos_path():
+    return os.path.join(os.path.dirname(aa.db_path()), "fotos_jugadores.txt")
+
+
+def foto(nombre):
+    """URL o ruta que Victor ha puesto para este jugador, o None. Líneas «Nombre<TAB>URL» (o «Nombre = URL»); # comenta."""
+    try:
+        with open(_fotos_path(), encoding="utf-8-sig") as f:
+            for linea in f:
+                linea = linea.split("#", 1)[0].rstrip() if not linea.lstrip().startswith("#") else ""
+                if not linea.strip():
+                    continue
+                n, _, u = linea.partition("\t") if "\t" in linea else linea.partition(" = ")
+                if n.strip() == nombre and u.strip():
+                    return u.strip()
+    except OSError:
+        pass
+    return None
+
+
+def _tiene(con, tabla):
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (tabla,)).fetchone() is not None
+
+
+def palmares(con):
+    """{player_id: {"titulos": [...], "finales": [...]}} de las competiciones seguidas, con nuestro campeón. Se calcula una vez
+    por archive.db (tarda unos segundos)."""
+    try:
+        clave = os.stat(aa.db_path()).st_mtime_ns
+    except OSError:
+        clave = None
+    with _PAL_LOCK:
+        if _PAL["clave"] == clave and _PAL["datos"] is not None:
+            return _PAL["datos"]
+        out = collections.defaultdict(lambda: {"titulos": [], "finales": []})
+        if af._ready(con):
+            for t in af._tournaments(con, True):
+                t["team"] = af.is_team(con, t)
+                if t["team"]:
+                    continue                                       # el campeón es un equipo o un país, no un jugador
+                for e in af._editions(con, t["slug"]):
+                    ch, op, games = af.edition_champion(con, t, e)
+                    if not ch or op or ch.get("id") is None:
+                        continue
+                    base = {"slug": t["slug"], "tournament": t["name"], "edition_id": e["id"], "edition": e["label"] or e["slug"],
+                            "year": (e["date_to"] or e["date_from"] or "")[:4] or None, "score": ch.get("score") or "", "source": ch["source"]}
+                    out[ch["id"]]["titulos"].append(dict(base, rival=None))
+                    rival = _rival(games, ch)
+                    if rival:
+                        out[ch["id"]]["titulos"][-1]["rival"] = rival[1]
+                        out[rival[0]]["finales"].append(dict(base, rival=ch["name"]))
+        _PAL.update(clave=clave, datos=dict(out))
+        return _PAL["datos"]
+
+
+def _rival(games, ch):
+    """(id, nombre) de quien perdió la serie por el título o la final, si eran dos."""
+    if ch["source"] == "titulo":
+        gs = [g for g in games if g["nivel"] == "titulo" and g["winner_id"] is not None]
+    elif ch["source"] == "final":
+        gs = [g for g in games if g["nivel"] == "principal" and g["winner_id"] is not None and g["ronda"]
+              and af.FINAL_RE.search(g["ronda"]) and not af.NOT_FINAL_RE.search(g["ronda"])]
+    else:
+        return None
+    quien = {p: n for g in gs for p, n in ((g["black_id"], g["black"]), (g["white_id"], g["white"])) if p is not None}
+    if len(quien) != 2 or ch["id"] not in quien:
+        return None
+    return next((p, n) for p, n in quien.items() if p != ch["id"])
+
+
+def estadisticas(con, pid):
+    rows = con.execute("""SELECT g.date, g.result, g.black_id, g.white_id, pb.name, pw.name FROM ar_games g
+                          LEFT JOIN ar_players pb ON pb.id = g.black_id LEFT JOIN ar_players pw ON pw.id = g.white_id
+                          WHERE g.visible = 1 AND (g.black_id = ? OR g.white_id = ?)""", (pid, pid)).fetchall()
+    tot = {"games": len(rows), "wins": 0, "losses": 0, "black": [0, 0], "white": [0, 0]}
+    anios = collections.defaultdict(lambda: [0, 0])
+    rivales = {}
+    fechas = []
+    for fecha, res, b, w, nb, nw in rows:
+        soy_b = b == pid
+        lado = af.winner_side(res)
+        rid, rnom = (w, nw) if soy_b else (b, nb)
+        r = rivales.setdefault(rid, {"id": rid, "name": rnom, "games": 0, "wins": 0, "losses": 0})
+        r["games"] += 1
+        if fecha:
+            fechas.append(fecha)
+        if lado is None:
+            continue
+        gana = (lado == "b") == soy_b
+        k = 0 if gana else 1
+        tot["wins" if gana else "losses"] += 1
+        tot["black" if soy_b else "white"][k] += 1
+        r["wins" if gana else "losses"] += 1
+        if fecha and fecha[:4].isdigit():
+            anios[fecha[:4]][k] += 1
+    tot["first"] = min(fechas) if fechas else None
+    tot["last"] = max(fechas) if fechas else None
+    tot["years"] = [[y, a[0], a[1]] for y, a in sorted(anios.items())]
+    top = sorted((r for r in rivales.values() if r["id"] is not None), key=lambda r: (-r["games"], r["name"] or ""))[:12]
+    return tot, top
+
+
+def handle_player(qs):
+    pid, nombre = aa._one(qs, "id"), aa._one(qs, "name")
+    con = aa._connect()
+    try:
+        if pid and str(pid).isdigit():
+            p = con.execute("SELECT id, name, nationality FROM ar_players WHERE id = ?", (int(pid),)).fetchone()
+        elif nombre:
+            p = con.execute("SELECT id, name, nationality FROM ar_players WHERE name = ?", (nombre,)).fetchone()
+        else:
+            raise ValueError("falta id o name")
+        if p is None:
+            return {"error": "not found"}, 404
+        pid = p["id"]
+        d = {"id": pid, "name": p["name"], "nationality": p["nationality"], "photo": foto(p["name"])}
+        d["aliases"] = sorted({a for (a,) in con.execute("SELECT alias FROM ar_player_aliases WHERE player_id = ?", (pid,)) if a != p["name"]})
+        d["info"], d["ratings"] = None, []
+        if _tiene(con, "ar_player_info"):
+            r = con.execute("SELECT * FROM ar_player_info WHERE player_id = ?", (pid,)).fetchone()
+            if r:
+                i = dict(r)
+                i["native"] = [x for x in (i.get("native") or "").split("|") if x]
+                i["wikidata_url"] = f"https://www.wikidata.org/wiki/{i['wikidata']}" if i.get("wikidata") else None
+                i["goratings_url"] = f"https://www.goratings.org/en/players/{i['goratings']}.html" if i.get("goratings") else None
+                d["info"] = i
+            d["ratings"] = [list(x) for x in con.execute("SELECT date, elo, rank FROM ar_player_ratings WHERE player_id = ? ORDER BY date", (pid,))]
+        d["stats"], d["opponents"] = estadisticas(con, pid)
+        pal = palmares(con).get(pid) or {"titulos": [], "finales": []}
+        d["titles"] = sorted(pal["titulos"], key=lambda x: (x["year"] or "", x["tournament"]), reverse=True)
+        d["finals"] = sorted(pal["finales"], key=lambda x: (x["year"] or "", x["tournament"]), reverse=True)
+        return d
+    finally:
+        con.close()
+
+
+aa.GET_ROUTES["/archive/player"] = aa.guarded(handle_player)

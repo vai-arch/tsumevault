@@ -655,13 +655,16 @@ function arPlayerInput(inputId, boxId, key) {
   const render = () => {
     const p = arState[key];
     input.style.display = p ? 'none' : '';
-    const old = box.querySelector('.chip');
-    if (old) old.remove();
+    box.querySelectorAll('.chip').forEach(c => c.remove());
     if (p) {
       const c = arEl('span', 'chip', p.name + ' ✕');
       c.title = 'Remove this player';
       c.onclick = () => { arState[key] = null; if (key === 'p1') { arState.p2 = null; arState.color = 'any'; } arSyncFilters(); arSaveState(); arReloadList(); };
       box.appendChild(c);
+      const card = arEl('span', 'chip pc-chip', '👤');
+      card.title = 'Player card';
+      card.onclick = () => arPlayerCard(p);
+      box.appendChild(card);
     }
   };
   input.addEventListener('input', () => {
@@ -1426,7 +1429,12 @@ function arRenderChampions(box, d) {
   if (!arState.res) box.appendChild(arEl('div', 'facts', 'Results hidden'));
   if (arState.res && d.titles.length) {
     const t = arEl('div', 'fv-titles');
-    for (const x of d.titles.slice(0, 12)) t.appendChild(arEl('span', 'chip', `${x.name} ×${x.n}`));
+    for (const x of d.titles.slice(0, 12)) {
+      const c = arEl('span', 'chip lnk', `${x.name} ×${x.n}`);
+      c.title = 'Player card';
+      c.onclick = () => arPlayerCard({ id: x.id, name: x.name });
+      t.appendChild(c);
+    }
     box.appendChild(t);
   }
   const tb = arEl('div', 'fv-list');
@@ -1524,6 +1532,165 @@ function arFixBox(title) {
   head.appendChild(x);
   box.appendChild(head);
   return box;
+}
+
+// ── ficha de jugador (/archive/player): datos de Wikidata y Wikipedia, rating de goratings, palmarés y nuestras partidas ──
+function arCardBox() {
+  let box = document.getElementById('ar-card');
+  if (!box) { box = arEl('div', ''); box.id = 'ar-card'; document.body.appendChild(box); }
+  box.innerHTML = '';
+  box.style.display = 'block';
+  return box;
+}
+
+// línea del Elo de goratings, semana a semana (SVG pequeño)
+function arEloSvg(ratings) {
+  const pts = ratings.filter(r => r[1] != null);
+  if (pts.length < 2) return null;
+  const W = 300, H = 50, els = pts.map(r => r[1]);
+  const lo = Math.min(...els), hi = Math.max(...els), span = Math.max(hi - lo, 1);
+  const xy = pts.map((r, i) => `${(i / (pts.length - 1) * (W - 4) + 2).toFixed(1)},${(H - 4 - (r[1] - lo) / span * (H - 8)).toFixed(1)}`);
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'pc-elo');
+  const pl = document.createElementNS(NS, 'polyline');
+  pl.setAttribute('points', xy.join(' ')); pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', 'currentColor'); pl.setAttribute('stroke-width', '1.5');
+  svg.appendChild(pl);
+  const t = document.createElementNS(NS, 'title');
+  t.textContent = `${pts[0][0]}: ${pts[0][1]} → ${pts[pts.length - 1][0]}: ${pts[pts.length - 1][1]} (min ${lo}, max ${hi})`;
+  svg.appendChild(t);
+  return svg;
+}
+
+function arCardLink(text, href) {
+  const a = arEl('a', '', text);
+  a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  return a;
+}
+
+// títulos agrupados por torneo: «Kisei ×3: 2023 (4–1 vs X) · …»
+function arCardTitles(list, rivalWord) {
+  const by = new Map();
+  for (const t of list) { if (!by.has(t.tournament)) by.set(t.tournament, []); by.get(t.tournament).push(t); }
+  const box = arEl('div', 'pc-tit');
+  for (const [name, eds] of [...by.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
+    const row = arEl('div', 'pc-trow');
+    row.appendChild(arEl('span', 'k', `${name} ×${eds.length}`));
+    const v = arEl('span', 'v');
+    eds.forEach((e, i) => {
+      if (i) v.appendChild(document.createTextNode(' · '));
+      const s = arEl('span', 'lnk', e.year || e.edition);
+      s.title = `${e.edition}${e.score ? ' · ' + e.score : ''}${e.rival ? ` · ${rivalWord} ${e.rival}` : ''}`;
+      s.onclick = () => { document.getElementById('ar-card').style.display = 'none'; arOpenView({ k: 'edition', id: e.edition_id }, false); };
+      v.appendChild(s);
+    });
+    row.appendChild(v);
+    box.appendChild(row);
+  }
+  return box;
+}
+
+// 👤 de la partida abierta: la ficha de negras o de blancas
+function arPlayerPick(g) {
+  const names = [g.black, g.white].filter(n => n && n !== '?');
+  if (names.length === 1) { arPlayerCard({ name: names[0] }); return; }
+  if (!names.length) return;
+  const box = arCardBox();
+  const head = arEl('div', 'fx-head');
+  head.appendChild(arEl('span', '', 'Player card'));
+  const x = arEl('button', 'ctrl-btn', '✕');
+  x.onclick = () => { box.style.display = 'none'; };
+  head.appendChild(x);
+  box.appendChild(head);
+  for (const [lab, n] of [['● ', g.black], ['○ ', g.white]]) {
+    const b = arEl('button', 'ctrl-btn pc-pick', lab + n);
+    b.onclick = () => arPlayerCard({ name: n });
+    box.appendChild(b);
+  }
+}
+
+async function arPlayerCard(q) {
+  const box = arCardBox();
+  const head = arEl('div', 'fx-head');
+  const title = arEl('span', '', q.name || 'Player');
+  head.appendChild(title);
+  const x = arEl('button', 'ctrl-btn', '✕');
+  x.onclick = () => { box.style.display = 'none'; };
+  head.appendChild(x);
+  box.appendChild(head);
+  const body = arEl('div', 'pc-body');
+  body.appendChild(arEl('div', 'fv-note', 'Loading…'));
+  box.appendChild(body);
+  let d;
+  try {
+    ({ data: d } = await arFetchJson('/archive/player?' + (q.id != null ? 'id=' + q.id : 'name=' + encodeURIComponent(q.name))));
+  } catch (e) { body.firstChild.textContent = 'Could not load the player' + (e.code === 401 ? ' (server token missing)' : ''); return; }
+  if (d.error) { body.firstChild.textContent = 'Player not found'; return; }
+  body.innerHTML = '';
+  title.textContent = d.name;
+  const i = d.info || {};
+  const top = arEl('div', 'pc-top');
+  if (d.photo) { const im = arEl('img', 'pc-photo'); im.src = d.photo; im.alt = ''; im.referrerPolicy = 'no-referrer'; im.onerror = () => im.remove(); top.appendChild(im); }
+  const facts = arEl('div', 'pc-facts');
+  const native = (i.native && i.native.length ? i.native : d.aliases.filter(a => /[^\u0000-\u024f]/.test(a))).slice(0, 3);
+  if (native.length) facts.appendChild(arEl('div', 'pc-native', native.join(' · ')));
+  const born = [i.birth && ('Born ' + i.birth), i.birthplace, i.death && ('died ' + i.death)].filter(Boolean).join(', ');
+  facts.appendChild(arEl('div', '', [d.nationality, i.citizenship, born].filter(Boolean).join(' · ') || ' '));
+  if (i.elo != null) {
+    const r = arEl('div', 'pc-rating');
+    r.appendChild(document.createTextNode(`goratings #${i.rank} · Elo ${i.elo} `));
+    r.appendChild(arEl('span', 'fv-note', `(${i.rating_date})`));
+    facts.appendChild(r);
+  } else if (d.ratings.length) {
+    const last = d.ratings[d.ratings.length - 1];
+    facts.appendChild(arEl('div', 'pc-rating', `goratings: last seen ${last[0]}, Elo ${last[1]}`));
+  }
+  top.appendChild(facts);
+  body.appendChild(top);
+  const svg = arEloSvg(d.ratings);
+  if (svg) body.appendChild(svg);
+  if (i.bio) {
+    body.appendChild(arEl('div', 'pc-bio', i.bio));
+  }
+  const links = arEl('div', 'pc-links');
+  if (i.wiki_url) links.appendChild(arCardLink('Wikipedia', i.wiki_url));
+  if (i.wikidata_url) links.appendChild(arCardLink('Wikidata', i.wikidata_url));
+  if (i.goratings_url) links.appendChild(arCardLink('goratings', i.goratings_url));
+  if (i.bio) links.appendChild(arEl('span', 'fv-note', 'Bio: Wikipedia, CC BY-SA'));
+  if (!d.info) links.appendChild(arEl('span', 'fv-note', 'No Wikidata or goratings link yet'));
+  body.appendChild(links);
+
+  const s = d.stats;
+  body.appendChild(arEl('h3', '', 'In our archive'));
+  if (arState.res) {
+    const pct = s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
+    body.appendChild(arEl('div', '', `${s.games} games · ${s.wins}–${s.losses}${pct != null ? ` (${pct}%)` : ''} · black ${s.black[0]}–${s.black[1]} · white ${s.white[0]}–${s.white[1]}`));
+    body.appendChild(arEl('div', 'fv-note', `${(s.first || '').slice(0, 4)}–${(s.last || '').slice(0, 4)} · ` +
+      s.years.slice(-8).reverse().map(y => `${y[0]} ${y[1]}–${y[2]}`).join(' · ')));
+  } else body.appendChild(arEl('div', '', `${s.games} games (results hidden)`));
+  if (arState.res && (d.titles.length || d.finals.length)) {
+    body.appendChild(arEl('h3', '', `Titles (${d.titles.length})`));
+    if (d.titles.length) body.appendChild(arCardTitles(d.titles, 'vs'));
+    if (d.finals.length) { body.appendChild(arEl('h3', '', `Runner-up (${d.finals.length})`)); body.appendChild(arCardTitles(d.finals, 'lost to')); }
+    body.appendChild(arEl('div', 'fv-note', 'Only the followed competitions, with our own champion'));
+  }
+  if (d.opponents.length) {
+    body.appendChild(arEl('h3', '', 'Most played'));
+    const ops = arEl('div', 'pc-ops');
+    for (const o of d.opponents) {
+      const row = arEl('div', 'pc-op lnk-row');
+      row.appendChild(arEl('span', 'k', o.name || '?'));
+      row.appendChild(arEl('span', 'v', arState.res ? `${o.wins}–${o.losses}` : `${o.games}`));
+      row.title = 'See these games';
+      row.onclick = () => {
+        arState.p1 = { id: d.id, name: d.name }; arState.p2 = { id: o.id, name: o.name }; arState.color = 'any';
+        arState.tab = 'archive'; box.style.display = 'none';
+        arSyncFilters(); arSaveState(); arApplyTab(); arReloadList();
+      };
+      ops.appendChild(row);
+    }
+    body.appendChild(ops);
+  }
 }
 
 // el formulario de una partida: qué arreglar, el valor, una nota; y los arreglos que ya tiene, para deshacerlos
@@ -1688,6 +1855,8 @@ function arApplyResults() {
 function arInit() {
   const fixBtn = document.getElementById('ar-btn-fix');
   if (fixBtn) fixBtn.onclick = () => { if (arLast && arLast.id) arFixOpen(arLast.id); };
+  const cardBtn = document.getElementById('ar-btn-card');
+  if (cardBtn) cardBtn.onclick = () => { if (arLast) arPlayerPick(arLast); };
   bsApply('archive');   // estilo del tablero del archivo (⚙ de la app, «Apply to: Archive»); js/board_style.js
   arLoadState();
   gmInitControls();

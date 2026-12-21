@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Baja lo de las fichas de jugadores (docs/WORKPLAN_JUGADORES.md). En el servidor, en la pasada diaria (diario.py):
+
+    python3 kifumaster/jugadores_bajar.py            lo que toque hoy (ver abajo)
+    python3 kifumaster/jugadores_bajar.py --forzar   goratings y Wikidata aunque no haya pasado una semana
+    python3 kifumaster/jugadores_bajar.py --simular  dice qué bajaría, sin pedir nada
+
+Qué baja y cada cuánto:
+  - goratings (www.goratings.org/en/, la lista de ratings): una vez por semana → goratings/lista_AAAA-MM-DD.html y una
+    línea en goratings/descargas.tsv. Una sola página; su robots.txt lo permite todo. Las listas viejas no se pueden
+    volver a bajar: se guardan todas (van al backup del servidor y al PC).
+  - Wikidata (query.wikidata.org, una consulta SPARQL de todos los jugadores de Go): una vez por semana →
+    wikidata/jugadores_AAAA-MM-DD.json. Se quedan las 4 últimas. Sin fotos (no se pide la imagen).
+  - Wikipedia en inglés (API REST, /page/summary/): el resumen del artículo de los jugadores enlazados con al menos 10
+    partidas, si no lo tenemos o tiene más de 180 días → wikipedia/Q<n>.json (solo texto y enlace; las imágenes se
+    quitan). Como mucho 300 al día, uno por segundo.
+Cortesía: User-Agent con contacto (lo pide Wikimedia), de una en una; ante 429 o 5xx se para y lo intenta mañana.
+"""
+import argparse, datetime, glob, gzip, hashlib, json, os, sqlite3, sys, time, urllib.error, urllib.parse, urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jugadores
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.environ.get("KIFU_DATA", os.path.join(HERE, "data"))
+DB = os.path.join(DATA, "archive.db")
+UA = "TsumeVault-archive/0.1 (estudio personal de Go; +https://github.com/vai-arch/tsumevault)"
+GORATINGS = os.environ.get("GORATINGS_URL", "https://www.goratings.org/en/")
+SPARQL = os.environ.get("WIKIDATA_SPARQL", "https://query.wikidata.org/sparql")
+WIKI_API = os.environ.get("WIKIPEDIA_API", "https://en.wikipedia.org/api/rest_v1/page/summary/")
+SEMANA = 7
+BIO_DIAS = 180
+BIO_MAX = 300
+WD_GUARDAR = 4
+PAUSA = float(os.environ.get("JUGADORES_PAUSA", "1"))
+
+# Jugadores de Go: profesión «Go player» / «Go professional», o deporte = el Go (el elemento del artículo «Go (game)»).
+# Se busca por etiqueta y no por número de elemento: así no depende de ningún Q escrito aquí.
+QUERY = """
+SELECT ?item (SAMPLE(?en_) AS ?en) (GROUP_CONCAT(DISTINCT ?alt_; separator="|") AS ?alts)
+       (GROUP_CONCAT(DISTINCT ?nat_; separator="|") AS ?natives)
+       (SAMPLE(?birth_) AS ?birth) (SAMPLE(?death_) AS ?death) (SAMPLE(?bplace_) AS ?bplace)
+       (GROUP_CONCAT(DISTINCT ?cit_; separator="|") AS ?cit) (SAMPLE(?sex_) AS ?sex) (SAMPLE(?wiki_) AS ?wiki)
+       (SAMPLE(?gr_) AS ?gr)
+WHERE {
+  { VALUES ?occlab { "Go player"@en "Go professional"@en "professional Go player"@en }
+    ?occ rdfs:label ?occlab . ?item wdt:P106 ?occ . }
+  UNION
+  { ?goart schema:about ?go ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name "Go (game)"@en .
+    ?item wdt:P641 ?go . }
+  ?item wdt:P31 wd:Q5 .
+  OPTIONAL { ?item rdfs:label ?en_ FILTER(LANG(?en_) = "en") }
+  OPTIONAL { ?item skos:altLabel ?alt_ FILTER(LANG(?alt_) = "en") }
+  OPTIONAL { ?item rdfs:label ?nat_ FILTER(LANG(?nat_) IN ("ja", "ko", "zh", "zh-hans", "zh-hant", "zh-tw", "zh-cn")) }
+  OPTIONAL { ?item wdt:P569 ?birth_ }
+  OPTIONAL { ?item wdt:P570 ?death_ }
+  OPTIONAL { ?item wdt:P19 ?bp . ?bp rdfs:label ?bplace_ FILTER(LANG(?bplace_) = "en") }
+  OPTIONAL { ?item wdt:P27 ?c . ?c rdfs:label ?cit_ FILTER(LANG(?cit_) = "en") }
+  OPTIONAL { ?item wdt:P21 ?s . ?s rdfs:label ?sex_ FILTER(LANG(?sex_) = "en") }
+  OPTIONAL { ?art schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?wiki_ . }
+  %GORATINGS%
+}
+GROUP BY ?item
+"""
+GR_PROP = """SELECT ?p WHERE { ?prop rdfs:label "GoRatings ID"@en ; wikibase:directClaim ?p . } LIMIT 1"""
+
+
+class Parar(Exception):
+    """El sitio pide que paremos (429, 5xx): se deja para mañana."""
+
+
+def get(url, accept="text/html", data=None, timeout=90):
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Accept": accept, "Accept-Encoding": "gzip"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            b = r.read()
+            if r.headers.get("Content-Encoding") == "gzip":
+                b = gzip.decompress(b)
+            return b
+    except urllib.error.HTTPError as e:
+        if e.code == 429 or e.code >= 500:
+            raise Parar(f"{url}: HTTP {e.code}")
+        raise
+
+
+def sparql(q):
+    b = get(SPARQL, "application/sparql-results+json", data=urllib.parse.urlencode({"query": q, "format": "json"}).encode(), timeout=120)
+    return json.loads(b.decode("utf-8"))["results"]["bindings"]
+
+
+def _hoy():
+    return datetime.date.today().isoformat()
+
+
+def _toca(ultima, dias, hoy):
+    return not ultima or (datetime.date.fromisoformat(hoy) - datetime.date.fromisoformat(ultima)).days >= dias
+
+
+def _escribir(ruta, datos):
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    tmp = ruta + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(datos)
+    os.replace(tmp, ruta)
+
+
+def bajar_goratings(data_dir, hoy, forzar=False, simular=False, log=print):
+    listas = jugadores.listas_goratings(data_dir)
+    ultima = listas[-1][0] if listas else None
+    if not forzar and not _toca(ultima, SEMANA, hoy):
+        log(f"goratings: la última lista es del {ultima}; toca a los {SEMANA} días")
+        return 0
+    if simular:
+        log(f"goratings: bajaría {GORATINGS}")
+        return 0
+    b = get(GORATINGS)
+    filas = jugadores.parse_goratings(b.decode("utf-8", "replace"))
+    if not filas:                       # no se guarda una página que no se entiende: mejor mirarlo que llenar el archivo de ruido
+        raise RuntimeError("goratings: la página no tiene la tabla de ratings (¿ha cambiado?); no se guarda")
+    d = os.path.join(data_dir, "goratings")
+    _escribir(os.path.join(d, f"lista_{hoy}.html"), b)
+    nuevo = not os.path.exists(os.path.join(d, "descargas.tsv"))
+    with open(os.path.join(d, "descargas.tsv"), "a", encoding="utf-8") as f:
+        if nuevo:
+            f.write("fecha\turl\tbytes\tsha1\tjugadores\n")
+        f.write(f"{hoy}\t{GORATINGS}\t{len(b)}\t{hashlib.sha1(b).hexdigest()}\t{len(filas)}\n")
+    log(f"goratings: lista del {hoy} guardada ({len(filas)} jugadores; 1.º {filas[0]['name']} {filas[0]['elo']})")
+    return 1
+
+
+def _v(b, k):
+    return (b.get(k) or {}).get("value") or None
+
+
+def _fecha(v):
+    return v[:10].lstrip("+") if v else None
+
+
+def bajar_wikidata(data_dir, hoy, forzar=False, simular=False, log=print):
+    ultima, _ = jugadores.ultimo_wikidata(data_dir)
+    if not forzar and not _toca(ultima, SEMANA, hoy):
+        log(f"Wikidata: la última consulta es del {ultima}; toca a los {SEMANA} días")
+        return 0
+    if simular:
+        log("Wikidata: haría la consulta de jugadores de Go")
+        return 0
+    gr = sparql(GR_PROP)
+    prop = _v(gr[0], "p").rsplit("/", 1)[-1] if gr else None
+    q = QUERY.replace("%GORATINGS%", f"OPTIONAL {{ ?item wdt:{prop} ?gr_ }}" if prop else "")
+    filas = sparql(q)
+    out = []
+    for b in filas:
+        alts = [x for x in (_v(b, "alts") or "").split("|") if x]
+        out.append({"q": _v(b, "item").rsplit("/", 1)[-1], "en": _v(b, "en"), "alts": alts,
+                    "natives": [x for x in (_v(b, "natives") or "").split("|") if x],
+                    "birth": _fecha(_v(b, "birth")), "death": _fecha(_v(b, "death")), "birthplace": _v(b, "bplace"),
+                    "citizenship": _v(b, "cit"), "sex": {"male": "M", "female": "F"}.get(_v(b, "sex") or "", _v(b, "sex")),
+                    "wiki": _v(b, "wiki"), "goratings": _v(b, "gr")})
+    if len(out) < 100:                  # un resultado tan corto es que algo ha ido mal: no se pisa el anterior
+        raise RuntimeError(f"Wikidata: solo {len(out)} jugadores; no se guarda")
+    d = os.path.join(data_dir, "wikidata")
+    _escribir(os.path.join(d, f"jugadores_{hoy}.json"),
+              json.dumps({"fecha": hoy, "propiedad_goratings": prop, "jugadores": out}, ensure_ascii=False, indent=0).encode("utf-8"))
+    viejas = sorted(glob.glob(os.path.join(d, "jugadores_*.json")))[:-WD_GUARDAR]
+    for p in viejas:
+        os.remove(p)
+    log(f"Wikidata: {len(out)} jugadores de Go ({sum(1 for j in out if j['wiki'])} con artículo en inglés, "
+        f"{sum(1 for j in out if j['goratings'])} con id de goratings){f'; {len(viejas)} consultas viejas borradas' if viejas else ''}")
+    return 1
+
+
+def bajar_wikipedia(data_dir, hoy, db=DB, simular=False, log=print, maximo=BIO_MAX):
+    if not os.path.exists(db):
+        log("Wikipedia: aún no hay archive.db; nada")
+        return 0
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        lista = jugadores.a_enlazar_wikipedia(con, data_dir)
+    finally:
+        con.close()
+    falta = []
+    for q, titulo in lista:
+        v = jugadores.leer_wikipedia(data_dir, q)
+        if not v or v.get("title_wikidata") != titulo or _toca(v.get("fetched"), BIO_DIAS, hoy):
+            falta.append((q, titulo))
+    log(f"Wikipedia: {len(lista)} jugadores con artículo y partidas; faltan o caducan {len(falta)}; hoy hasta {maximo}")
+    if simular:
+        return 0
+    n = 0
+    for q, titulo in falta[:maximo]:
+        try:
+            b = get(WIKI_API + urllib.parse.quote(titulo.replace(" ", "_"), safe=""), "application/json")
+        except urllib.error.HTTPError as e:
+            log(f"  {q} {titulo}: HTTP {e.code}")
+            continue
+        d = json.loads(b.decode("utf-8"))
+        url = ((d.get("content_urls") or {}).get("desktop") or {}).get("page")
+        _escribir(os.path.join(data_dir, "wikipedia", f"{q}.json"), json.dumps(
+            {"q": q, "title": d.get("title"), "title_wikidata": titulo, "description": d.get("description"),
+             "extract": d.get("extract"), "url": url, "timestamp": d.get("timestamp"), "fetched": hoy,
+             "licencia": "CC BY-SA 4.0 (Wikipedia)"}, ensure_ascii=False).encode("utf-8"))   # sin thumbnail ni originalimage
+        n += 1
+        time.sleep(PAUSA)
+    log(f"Wikipedia: {n} resúmenes guardados")
+    return n
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--forzar", action="store_true")
+    ap.add_argument("--simular", action="store_true")
+    ap.add_argument("--solo", choices=("goratings", "wikidata", "wikipedia"))
+    a = ap.parse_args(argv)
+    hoy = _hoy()
+    fallos = 0
+    for nombre, f in (("goratings", lambda: bajar_goratings(DATA, hoy, a.forzar, a.simular)),
+                      ("wikidata", lambda: bajar_wikidata(DATA, hoy, a.forzar, a.simular)),
+                      ("wikipedia", lambda: bajar_wikipedia(DATA, hoy, simular=a.simular))):
+        if a.solo and a.solo != nombre:
+            continue
+        try:
+            f()
+        except Parar as e:
+            print(f"{nombre}: el sitio pide parar ({e}); se intenta mañana")
+        except Exception as e:          # uno que falla no para a los otros
+            print(f"{nombre}: ERROR {type(e).__name__}: {e}")
+            fallos += 1
+    return 1 if fallos else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

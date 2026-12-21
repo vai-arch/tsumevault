@@ -789,6 +789,21 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
         "falta la página de GtE de esa temporada (gte_leer.py --solo <torneo> --historico) o GtE no da plantillas; las ligas femeninas no están en GtE", t0)
     add("C8", "CAMPEONES", "campeón con una sola victoria en la serie o la final", short, "INFO",
         "si el formato es a más partidas, faltan las otras: el campeón puede estar mal", t0)
+    if _cols(con, "ar_player_pending"):                       # fichas de jugadores (kifumaster/jugadores.py)
+        t0 = time.perf_counter()
+        pend = q("SELECT fuente, nombre, ref, motivo, candidatos, rank, games FROM ar_player_pending ORDER BY rank, nombre")
+        limpio = lambda r: {k: v for k, v in r.items() if v is not None}
+        add("J1", "JUGADORES", "jugador del top 100 de goratings sin ficha nuestra", [limpio(r) for r in pend if r["fuente"] == "goratings" and (r["rank"] or 999) <= 100],
+            "WARNING", "sin_jugador: no tenemos ese nombre (alias en gogod_alias.txt); ambiguo: varios nuestros se llaman así (jugadores_ids.txt)", t0)
+        add("J2", "JUGADORES", "jugador de Wikidata que no se enlaza (varios candidatos o dos fichas)", [limpio(r) for r in pend if r["fuente"] == "wikidata"],
+            "INFO", "si importa, decidirlo en kifumaster/jugadores_ids.txt («Nombre = Q123» o «Nombre = -»)", t0)
+        add("J3", "JUGADORES", "jugadores_ids.txt con un nombre que no existe", [limpio(r) for r in pend if r["fuente"] == "ids"], "WARNING",
+            "el nombre tiene que ser exactamente el nuestro", t0)
+        ult = con.execute("SELECT MAX(date) FROM ar_player_ratings").fetchone()[0]
+        hoy = today if isinstance(today, datetime.date) else datetime.date.fromisoformat(str(today)[:10])
+        viejo = ult and (hoy - datetime.date.fromisoformat(ult)).days > 14
+        add("J4", "JUGADORES", "la última lista de goratings tiene más de dos semanas", [{"detail": f"última lista: {ult}"}] if viejo else [], "WARNING",
+            "mirar el registro de jugadores_bajar en la pasada diaria del servidor", t0)
     if _cols(con, "ar_warnings"):
         for tipo, (cid, sev, title, note) in AVISOS.items():
             t0 = time.perf_counter()
@@ -817,7 +832,7 @@ AVISOS = collections.OrderedDict([
 _AUDIT_CACHE = {"key": None, "checks": None}
 
 
-SIN_CORTE = ("A", "S", "T")                                   # integridad y estado actual: no tienen año
+SIN_CORTE = ("A", "S", "T", "J")                                   # integridad y estado actual: no tienen año
 
 
 def _corte_path():

@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Tests de las fichas de jugadores: kifumaster/jugadores.py (leer goratings, enlazar con Wikidata, tablas) y
+jugadores_bajar.py (qué toca bajar, sin red: se sustituye get).   python tests/test_jugadores.py"""
+import json, os, sqlite3, sys, tempfile
+
+N = F = 0
+def check(name, cond, extra=""):
+    global N, F
+    N += 1
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond or not extra else "  " + str(extra)[:900]))
+    F += 0 if cond else 1
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = tempfile.mkdtemp()
+DATA = os.path.join(TMP, "data")
+os.makedirs(os.path.join(DATA, "goratings")); os.makedirs(os.path.join(DATA, "wikidata")); os.makedirs(os.path.join(DATA, "wikipedia"))
+IDS = os.path.join(TMP, "ids.txt")
+os.environ.update(KIFU_DATA=DATA, KIFU_JUGADORES_IDS=IDS, JUGADORES_PAUSA="0")
+sys.path.insert(0, os.path.join(ROOT, "kifumaster"))
+import jugadores, jugadores_bajar as jb
+
+# ── goratings: la tabla, como la da la página (orden Rank | Name | ♂♀ | Flag | Elo) ──
+def fila(rank, gid, name, sex, cc, elo):
+    return (f'<tr><td>{rank}</td><td><a href="players/{gid}.html">{name}</a></td><td>{sex}</td>'
+            f'<td><img src="../flags/{cc}.svg" alt="{cc}" width="24"></td><td>{elo}</td></tr>\n')
+
+LISTA1 = ("<html><body><h1>Go Ratings</h1><table><tr><th>Rank</th><th>Name</th><th>♂♀</th><th>Flag</th><th>Elo</th></tr>\n"
+          + fila(1, "1313", "Shin Jinseo", "♂", "kr", 3912) + fila(2, "1195", "Iyama Yuta", "♂", "jp", 3600)
+          + fila(3, "2001", "Wang Lei", "♂", "cn", 3300) + fila(4, "cwa_CWA000704", "Choi Jeong", "♀", "kr", 3400)
+          + fila(5, "9999", "Nadie Conocido", "♂", "cn", 3000)
+          + "</table><table><tr><td>Statistics</td><td>2026</td></tr></table></body></html>")
+filas = jugadores.parse_goratings(LISTA1)
+check("goratings: lee las filas con id, nombre, bandera, sexo y Elo", len(filas) == 5 and filas[0] == {
+    "rank": 1, "id": "1313", "name": "Shin Jinseo", "sex": "M", "cc": "kr", "elo": 3912}, filas[:2])
+check("goratings: ids raros (cwa_…) y mujeres", filas[3]["id"] == "cwa_CWA000704" and filas[3]["sex"] == "F")
+check("goratings: una página sin la tabla no da filas", jugadores.parse_goratings("<html><p>Error</p></html>") == [])
+
+# ── claves de nombre ──
+check("clave latina: orden y guiones dan igual", jugadores.clave_latina("Shin Jin-seo") == jugadores.clave_latina("Jinseo Shin")
+      == jugadores.clave_latina("Shin Jinseo"))
+check("clave latina: acentos y paréntesis fuera", jugadores.clave_latina("Iyama Yūta (Kisei)") == jugadores.clave_latina("Yuta Iyama"))
+check("clave nativa: sin espacios", jugadores.clave_nativa("井山 裕太") == "井山裕太")
+
+# ── un archivo pequeño ──
+DB = os.path.join(DATA, "archive.db")
+con = sqlite3.connect(DB)
+con.executescript("""
+CREATE TABLE ar_players (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, nationality TEXT);
+CREATE TABLE ar_player_aliases (alias TEXT NOT NULL, player_id INTEGER NOT NULL, script TEXT, PRIMARY KEY (alias, player_id));
+CREATE TABLE ar_games (id TEXT PRIMARY KEY, black_id INTEGER, white_id INTEGER, visible INTEGER NOT NULL DEFAULT 1);
+INSERT INTO ar_players VALUES (1, 'Shin Jinseo', 'KR'), (2, 'Iyama Yuta', 'JP'), (3, 'Wang Lei', 'CN'), (4, 'Wang Lei (2)', 'CN'),
+  (5, 'Choi Jeong', 'KR'), (6, 'Ke Jie', 'CN'), (7, 'Sin Partidas', 'JP');
+INSERT INTO ar_player_aliases VALUES ('Shin Jinseo','1','canonical'),('신진서',1,'korean'),('申眞諝',1,''),
+  ('Iyama Yuta',2,'canonical'),('井山 裕太',2,'japanese'),('Wang Lei',3,'canonical'),('Wang Lei',4,'latin'),('王磊',3,'chinese'),
+  ('Choi Jeong',5,'canonical'),('최정',5,'korean'),('Ke Jie',6,'canonical'),('柯洁',6,'chinese'),('Sin Partidas',7,'canonical');
+""")
+gid = 0
+for a, b, n in ((1, 2, 12), (3, 6, 12), (4, 5, 3), (6, 1, 3)):
+    for _ in range(n):
+        gid += 1
+        con.execute("INSERT INTO ar_games VALUES (?,?,?,1)", (f"g{gid}", a, b))
+con.commit()
+
+WD = [{"q": "Q1", "en": "Shin Jin-seo", "alts": ["Jinseo Shin"], "natives": ["신진서", "申真諝"], "birth": "2000-03-17", "death": None,
+       "birthplace": "Busan", "citizenship": "South Korea", "sex": "M", "wiki": "Shin Jin-seo", "goratings": "1313"},
+      {"q": "Q2", "en": "Yuta Iyama", "alts": [], "natives": ["井山裕太"], "birth": "1989-05-24", "death": None, "birthplace": "Higashiōsaka",
+       "citizenship": "Japan", "sex": "M", "wiki": "Iyama Yuta", "goratings": None},
+      {"q": "Q3", "en": "Wang Lei", "alts": [], "natives": [], "birth": "1977-01-01", "death": None, "birthplace": None,
+       "citizenship": "People's Republic of China", "sex": "M", "wiki": None, "goratings": None},
+      {"q": "Q6", "en": "Ke Jie", "alts": [], "natives": ["柯洁"], "birth": "1997-08-02", "death": None, "birthplace": "Lishui",
+       "citizenship": "People's Republic of China", "sex": "M", "wiki": "Ke Jie", "goratings": None},
+      {"q": "Q66", "en": "Ke Jie", "alts": [], "natives": [], "birth": None, "death": None, "birthplace": None,
+       "citizenship": None, "sex": None, "wiki": None, "goratings": None}]
+json.dump({"fecha": "2026-12-14", "jugadores": WD}, open(os.path.join(DATA, "wikidata", "jugadores_2026-12-14.json"), "w"))
+open(os.path.join(DATA, "goratings", "lista_2026-12-14.html"), "w").write(LISTA1.replace(">3912<", ">3890<"))
+open(os.path.join(DATA, "goratings", "lista_2026-12-21.html"), "w").write(LISTA1)
+json.dump({"q": "Q1", "title": "Shin Jin-seo", "title_wikidata": "Shin Jin-seo", "extract": "Shin Jin-seo is a South Korean professional Go player.",
+           "url": "https://en.wikipedia.org/wiki/Shin_Jin-seo", "fetched": "2026-12-15"}, open(os.path.join(DATA, "wikipedia", "Q1.json"), "w"))
+open(IDS, "w").write("Iyama Yuta = goratings:1195\nNo Existe = Q9\n")
+
+avisos = []
+res = jugadores.aplicar(con, DATA, avisos.append)
+info = {r[0]: r for r in con.execute("SELECT player_id, wikidata, goratings, rank, elo, rating_date, bio, birth, manual FROM ar_player_info")}
+check("Shin Jinseo: Wikidata por el nombre nativo, goratings y biografía", info.get(1) and info[1][1:7] == (
+    "Q1", "1313", 1, 3912, "2026-12-21", "Shin Jin-seo is a South Korean professional Go player.") and info[1][7] == "2000-03-17", info.get(1))
+check("Iyama Yuta: «Yuta Iyama» en Wikidata (orden occidental) y goratings a mano", info.get(2) and info[2][1:3] == ("Q2", "1195") and info[2][8] == 1, info.get(2))
+check("Wang Lei: dos jugadores nuestros con ese nombre → Wikidata no se enlaza por el latino solo, pero sí por 王磊? (no lo tiene) → pendiente",
+      3 not in info or info[3][1] is None, info.get(3))
+pend = {(r[0], r[1], r[3]) for r in con.execute("SELECT fuente, nombre, ref, motivo FROM ar_player_pending")}
+check("Wang Lei (goratings): ambiguo, pero la bandera no desempata (los dos son CN) → pendiente", ("goratings", "Wang Lei", "ambiguo") in pend, pend)
+check("Ke Jie: dos fichas de Wikidata para él → no se enlaza, queda como repetido", 6 not in info and ("wikidata", "Ke Jie", "repetido") in pend, pend)
+check("Choi Jeong: solo goratings (no está en Wikidata)", info.get(5) and info[5][1] is None and info[5][2] == "cwa_CWA000704")
+check("goratings sin jugador nuestro: pendiente", ("goratings", "Nadie Conocido", "sin_jugador") in pend)
+check("ids: un nombre que no existe se avisa", ("ids", "No Existe", "no_existe") in pend)
+hist = con.execute("SELECT date, elo FROM ar_player_ratings WHERE player_id = 1 ORDER BY date").fetchall()
+check("historia: un Elo por lista guardada", hist == [("2026-12-14", 3890), ("2026-12-21", 3912)], hist)
+check("resumen", res["con_wikidata"] == 2 and res["con_goratings"] == 3 and res["ultima_lista"] == "2026-12-21", res)
+res2 = jugadores.aplicar(con, DATA, avisos.append)
+check("se puede rehacer (borra y vuelve a llenar)", con.execute("SELECT COUNT(*) FROM ar_player_info").fetchone()[0] == len(info))
+
+# ── jugadores_bajar, sin red ──
+pedidas = []
+def falso_get(url, accept="text/html", data=None, timeout=90):
+    pedidas.append(url)
+    if url == jb.GORATINGS:
+        return LISTA1.encode()
+    if url.startswith(jb.WIKI_API):
+        return json.dumps({"title": "Ke Jie", "extract": "Ke Jie is a Chinese professional Go player.", "description": "Go player",
+                           "thumbnail": {"source": "x.jpg"}, "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/Ke_Jie"}}}).encode()
+    raise AssertionError(url)
+jb.get = falso_get
+log = []
+check("goratings: con una lista de hace 0 días no toca", jb.bajar_goratings(DATA, "2026-12-21", log=log.append) == 0 and not pedidas)
+check("goratings: a los 7 días sí, y deja registro", jb.bajar_goratings(DATA, "2026-12-28", log=log.append) == 1
+      and os.path.exists(os.path.join(DATA, "goratings", "lista_2026-12-28.html"))
+      and open(os.path.join(DATA, "goratings", "descargas.tsv")).read().splitlines()[1].startswith("2026-12-28\t"))
+jb.get = lambda *a, **k: b"<html>mantenimiento</html>"
+try:
+    jb.bajar_goratings(DATA, "2027-01-10", log=log.append); ok = False
+except RuntimeError:
+    ok = not os.path.exists(os.path.join(DATA, "goratings", "lista_2027-01-10.html"))
+check("goratings: una página sin tabla no se guarda", ok)
+
+jb.get = falso_get
+os.remove(os.path.join(DATA, "wikipedia", "Q1.json"))
+json.dump({"fecha": "2026-12-14", "jugadores": [dict(WD[0]), dict(WD[3])]}, open(os.path.join(DATA, "wikidata", "jugadores_2026-12-14.json"), "w"))
+pedidas.clear()
+n = jb.bajar_wikipedia(DATA, "2026-12-21", db=DB, log=log.append)
+check("Wikipedia: pide los enlazados con artículo y al menos 10 partidas (Shin, Ke Jie)", n == 2 and len(pedidas) == 2, pedidas)
+kj = json.load(open(os.path.join(DATA, "wikipedia", "Q6.json")))
+check("Wikipedia: guarda el texto y el enlace, sin imágenes", kj["extract"].startswith("Ke Jie") and "thumbnail" not in kj and kj["fetched"] == "2026-12-21")
+pedidas.clear()
+check("Wikipedia: lo reciente no se vuelve a pedir", jb.bajar_wikipedia(DATA, "2027-01-01", db=DB, log=log.append) == 0 and not pedidas)
+check("Wikipedia: a los 180 días sí", jb.bajar_wikipedia(DATA, "2027-07-01", db=DB, log=log.append) == 2)
+
+# Wikidata: la consulta (se sustituye sparql)
+def falso_sparql(q):
+    if "GoRatings ID" in q:
+        return [{"p": {"value": "http://www.wikidata.org/prop/direct/P9999"}}]
+    assert "wdt:P9999" in q
+    return [{"item": {"value": f"http://www.wikidata.org/entity/Q{i}"}, "en": {"value": f"Player {i}"}, "natives": {"value": "井山裕太|이야마 유타"},
+             "birth": {"value": "1989-05-24T00:00:00Z"}, "sex": {"value": "female"}, "gr": {"value": str(i)}} for i in range(150)]
+jb.sparql = falso_sparql
+for k in range(4):
+    open(os.path.join(DATA, "wikidata", f"jugadores_2026-11-0{k + 1}.json"), "w").write("{}")
+check("Wikidata: hace la consulta, con el id de goratings", jb.bajar_wikidata(DATA, "2026-12-28", log=log.append) == 1)
+d = json.load(open(os.path.join(DATA, "wikidata", "jugadores_2026-12-28.json")))
+j = d["jugadores"][5]
+check("Wikidata: guarda los datos limpios", j["q"] == "Q5" and j["birth"] == "1989-05-24" and j["sex"] == "F" and j["natives"] == ["井山裕太", "이야마 유타"]
+      and j["goratings"] == "5", j)
+check("Wikidata: se quedan las 4 últimas", len(os.listdir(os.path.join(DATA, "wikidata"))) == 4, os.listdir(os.path.join(DATA, "wikidata")))
+jb.sparql = lambda q: [] if "GoRatings" in q else [{"item": {"value": "http://www.wikidata.org/entity/Q1"}}]
+try:
+    jb.bajar_wikidata(DATA, "2027-01-10", log=log.append); ok = False
+except RuntimeError:
+    ok = True
+check("Wikidata: un resultado demasiado corto no pisa el anterior", ok)
+
+print(f"\nRESULTADO JUGADORES: {'TODO OK' if not F else f'{F} FALLOS'} ({N - F}/{N})")
+sys.exit(1 if F else 0)

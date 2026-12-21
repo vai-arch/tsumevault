@@ -318,3 +318,9 @@ try:
     import archive_follow                            # se registra él mismo al final (también si se importa primero)
 except ImportError:                                  # servidor sin el fichero: el resto del archivo funciona igual
     pass
+
+# ficha de jugador (archive_players.py): /archive/player
+try:
+    import archive_players                           # se registra él mismo
+except ImportError:
+    pass

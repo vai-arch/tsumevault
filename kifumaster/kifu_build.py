@@ -679,6 +679,13 @@ def main():
         c = overrides.get(slug) or (LANG_COUNTRY.get(lang) if kind == "kifumaster" else None) or "other"
         con.execute("UPDATE ar_tournaments SET country=? WHERE slug=?", (c, slug))
 
+    # fichas de jugadores: goratings, Wikidata y Wikipedia, si ya se han bajado (jugadores.py); un fallo aquí no para el catálogo
+    try:
+        import jugadores
+        jugadores.aplicar(con, DATA, warn)
+    except Exception as e:
+        warn(f"fichas de jugadores: {type(e).__name__}: {e} (el catálogo sigue sin ellas)")
+
     # recuentos reales por torneo/edición (los de kifumaster se guardan aparte en game_count de seo/t)
     con.commit()
     stats = dict(

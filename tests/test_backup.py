@@ -45,7 +45,7 @@ with open(PSTATE, "w", encoding="utf-8") as _fh:
     _fh.write(PSTATE_TXT)
 ARCH = os.path.join(tmp, "archive")                      # lo hecho a mano en el archivo de partidas
 os.makedirs(ARCH)
-for _n, _t in (("arreglos.json", '{"arreglos": []}'), ("audit_ack.json", "{}")):
+for _n, _t in (("arreglos.json", '{"arreglos": []}'), ("audit_ack.json", "{}"), ("fotos_jugadores.txt", "Iyama Yuta\thttps://x/y.jpg\n")):
     open(os.path.join(ARCH, _n), "w").write(_t)
 try:
     db = os.path.join(tmp, "tsumeVault.db")
@@ -73,8 +73,8 @@ try:
     check("no quedan temporales", [n for n in os.listdir(bdir) if n.startswith(".tmp")] == [])
     import tarfile
     af = os.path.join(bdir, "daily", "archivo_manual_2026-12-02.tar.gz")
-    check("archivo: arreglos y avisos marcados copiados (el año de corte no existe: no pasa nada)",
-          os.path.exists(af) and sorted(tarfile.open(af).getnames()) == ["arreglos.json", "audit_ack.json"] and "archivo_manual_2026-12-02.tar.gz" in r.stdout, r.stdout)
+    check("archivo: arreglos, avisos marcados y fotos de las fichas copiados (el año de corte no existe: no pasa nada)",
+          os.path.exists(af) and sorted(tarfile.open(af).getnames()) == ["arreglos.json", "audit_ack.json", "fotos_jugadores.txt"] and "archivo_manual_2026-12-02.tar.gz" in r.stdout, r.stdout)
     pf = os.path.join(bdir, "daily", "player_state_2026-12-02.json.gz")
     check("SR1: se copia player_state.json y se descomprime idéntico",
           os.path.exists(pf) and gzip.open(pf).read().decode("utf-8") == PSTATE_TXT
