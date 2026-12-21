@@ -515,39 +515,57 @@ def parse_participantes(text):
 def parse_equipos(text):
     """Ligas por equipos: {"equipos": {equipo: [jugadores]}, "orden": [equipos por clasificación], "campeon": equipo o ""}.
     Los equipos y sus jugadores, de «Team & Member»; la clasificación, de «Final rank» (puesto, equipo) o de la columna
-    «Rank» de la tabla de la liga; el campeón, quien gana la final de «Post season» o, sin ella, el primero."""
+    «Rank» de la tabla de la liga; el campeón, quien gana la final de «Post season» o, sin ella, el primero.
+    Dos maquetas: la nueva (listas con clases teamname/player, títulos h3) y la antigua (hasta ~2018: tablas, títulos en <b>)."""
     root = parse_html(text)
     art = next((n for n in root.iter() if n.tag == "article"), root)
+    limpio = lambda n: re.sub(r"\s+", " ", n.text()).strip()
     equipos, equipo, fase = {}, None, ""
     rank_final, rank_liga, campeon = [], [], ""
     for n in art.iter():
         c = n.cls().split()
-        if n.tag == "h3":
-            fase = n.text().strip()
+        if n.tag in ("h3", "b", "strong"):
+            fase = limpio(n)
         elif "teamname" in c:
-            equipo = re.sub(r"\s+", " ", n.text()).strip()
+            equipo = limpio(n)
             equipos.setdefault(equipo, [])
         elif "player" in c and n.tag == "span" and equipo:
             x = clean_name(n.text())
             if x and x not in equipos[equipo]:
                 equipos[equipo].append(x)
+        elif n.tag == "table" and fase.lower().startswith("team & member"):           # maqueta antigua: una columna por equipo
+            cab = {}
+            for r in grid(n):                                 # una fila de cabecera por cada tanda de cuatro equipos
+                nueva = {k: limpio(x) for k, (x, ini) in enumerate(r) if x is not None and ini and x.tag == "th" and limpio(x).lower().startswith("team")}
+                if nueva:
+                    cab = nueva
+                    for t in cab.values():
+                        equipos.setdefault(t, [])
+                    continue
+                for k, t in cab.items():
+                    if k < len(r) and r[k][0] is not None and r[k][1] and r[k][0].tag == "td":
+                        x = clean_name(r[k][0].text())
+                        if x and x not in equipos[t]:
+                            equipos[t].append(x)
         elif n.tag == "table" and fase.lower().startswith("final rank"):
             for r in grid(n):
-                t = [re.sub(r"\s+", " ", x.text()).strip() for x, ini in r if x is not None and ini]
+                t = [limpio(x) for x, ini in r if x is not None and ini]
                 if len(t) >= 2 and t[0].isdigit() and t[1].lower().startswith("team"):
                     rank_final.append((int(t[0]), t[1]))
         elif n.tag == "table" and "league" in fase.lower() and not rank_final:
-            filas = [[re.sub(r"\s+", " ", x.text()).strip() for x, ini in r if x is not None and ini] for r in grid(n)]
+            filas = [[limpio(x) for x, ini in r if x is not None and ini] for r in grid(n)]
             if filas and filas[0] and filas[0][-1].lower() == "rank":
                 rank_liga = [(int(f[-1]), f[0]) for f in filas[1:] if f and f[-1].isdigit() and f[0].lower().startswith("team")]
         elif n.tag == "table" and fase.lower().startswith("post season"):
             finales = [(int(x.attrs.get("rowspan", "1") or 1), x) for r in grid(n) for x, ini in r if x is not None and ini and "won by" in x.text()]
             if finales:
                 x = max(finales, key=lambda f: f[0])[1]
-                items = [re.sub(r"\s+", " ", i.text()).strip() for i in x.iter() if "tournament-result-item" in i.cls().split()]
+                items = [limpio(i) for i in x.iter() if "tournament-result-item" in i.cls().split()] or [t for t, _ in _segments(x)]
                 k = max((j for j, t in enumerate(items) if t.lower().startswith("won by")), default=None)
                 campeon = items[k - 1].lstrip("(") if k else campeon
     orden = [t for _, t in sorted(rank_final or rank_liga, key=lambda x: x[0])]
+    if campeon:                                               # la antigua parte el nombre: «Team» / «Yeongnam Ilbo»
+        campeon = next((t for t in [*orden, *equipos] if t == campeon or t.endswith(" " + campeon)), campeon)
     return {"equipos": {k: v for k, v in equipos.items() if v}, "orden": orden, "campeon": campeon or (orden[0] if orden else "")}
 
 

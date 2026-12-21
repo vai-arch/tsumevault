@@ -169,6 +169,14 @@ check("equipos: jugadores, clasificación y campeón (la final de los playoffs, 
       eq == {"equipos": {"Team A": ["Shin Jinseo", "Park Junghwan"], "Team B": ["Byun Sangil"]}, "orden": ["Team A", "Team B"], "campeon": "Team B"}, eq)
 eq2 = gp.parse_equipos(EQ.split("<h3>Final rank")[0].replace("Post season", "League") + "</article>")
 check("equipos: sin playoffs ni clasificación, sin campeón", eq2["campeon"] == "" , eq2)
+VIEJA = """<article><h2>2007 Korean Baduk League</h2><B>Post season</B><table><tr><th>Players</th><th>Final</th></tr>
+<tr><td>Team A(9-5)</td><td rowspan="2">1st round<br/>Team<br/>B<br/>3-2<br/>&nbsp;<br/>Team<br/>B<br/>won by 2-0</td></tr><tr><td>Team B</td></tr></table>
+<B>Final rank</B><br/><table><tr><th>Rank</th><th>Players</th></tr><tr><td>01</td><td>Team A</td></tr><tr><td>02</td><td>Team B</td></tr></table>
+<h3>Team &amp; Member</h3><table><tr><th>&nbsp;</th><th class="back1">Team<br/>A</th><th>Result</th></tr><tr><th>Captain</th><td><span class="blue">Lee Sedol(GS)</span></td><td>9-5</td></tr>
+<tr><th>&nbsp;</th><th class="back2">Team B</th><th>Result</th></tr><tr><th>Captain</th><td>Lee Changho(W)</td><td>9-4</td></tr><tr><th>2nd</th><td>&nbsp;</td><td></td></tr></table></article>"""
+ev = gp.parse_equipos(VIEJA)
+check("equipos, maqueta antigua (tablas, títulos en negrita, el nombre partido por <br>)",
+      ev == {"equipos": {"Team A": ["Lee Sedol"], "Team B": ["Lee Changho"]}, "orden": ["Team A", "Team B"], "campeon": "Team B"}, ev)
 if real:
     bad = []
     for f in real:
