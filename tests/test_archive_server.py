@@ -69,7 +69,8 @@ def touch_stamp():
     with open(os.path.join(SRV, "archive", "sgf", ".stamp"), "w") as f:
         f.write(str(time.time()))
 ENV = dict(os.environ, KIFU_DATA=os.path.join(TMP, "data"), KIFU_REPO=REPO, PYTHONIOENCODING="utf-8",
-           KIFU_PROMO=os.path.join(TMP, "no-hay-promocionados.txt"), KIFU_DUPS=os.path.join(TMP, "no-hay-duplicados.txt"))
+           KIFU_PROMO=os.path.join(TMP, "no-hay-promocionados.txt"), KIFU_DUPS=os.path.join(TMP, "no-hay-duplicados.txt"),
+           KIFU_COMPETICIONES=os.path.join(TMP, "no-hay-competiciones"))   # el fixture es el Meijin, sin su configuración
 b = subprocess.run([sys.executable, os.path.join(ROOT, "kifumaster", "kifu_build.py")], env=ENV, capture_output=True, text=True, encoding="utf-8")
 check("kifu_build del fixture", b.returncode == 0, b.stdout + b.stderr)
 

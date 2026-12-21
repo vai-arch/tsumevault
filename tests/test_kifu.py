@@ -99,7 +99,7 @@ DATA = os.path.join(TMP, "data")
 REPO = os.path.join(TMP, "repo")
 ENV = dict(os.environ, KIFU_BASE=BASE, KIFU_DATA=DATA, KIFU_REPO=REPO, KIFU_DELAY="0", KIFU_BACKOFF="0.01,0.01,0.01", PYTHONIOENCODING="utf-8",
            KIFU_DUPS=os.path.join(TMP, "no-hay-duplicados.txt"), KIFU_PROMO=os.path.join(TMP, "no-hay-promocionados.txt"),
-           KIFU_CORR=os.path.join(TMP, "no-hay-correcciones.txt"))
+           KIFU_CORR=os.path.join(TMP, "no-hay-correcciones.txt"), KIFU_COMPETICIONES=os.path.join(TMP, "no-hay-competiciones"))
 
 
 def crawl(*args):

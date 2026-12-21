@@ -1,0 +1,27 @@
+{
+  "torneo": "kisei",
+  "nombre": "Kisei",
+  "nombre_local": "棋聖戦",
+  "playgo": ["Japan Kisei"],
+  "buscar": "\\bjapan kisei\\b",
+  "ficha": [
+    {"campo": "Sponsor", "valor": "Suntory (special sponsor)", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Host", "valor": "Yomiuri Shimbun", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Nihon Ki-in and Kansai Ki-in", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "Since the 41st: leagues S, A, B and C, then a stepladder knockout of the league winners; the S-league winner starts the best-of-3 with one win. Best-of-7 title match", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "8 h each, two-day games in the title match", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥43M winner", "fuente": "kifumaster", "fecha": "2026-12-20"}
+  ],
+  "fases": [
+    {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": 7},
+    {"id": "final", "nombre": "Challenger decision", "nivel": "principal", "al_mejor_de": [1, 3], "patron": "strongest players,? final|challengers?['’:]?\\s+(?:playoff\\s+)?final,?\\s+(?:final|irregular|game)|challengers?['’]?\\s+playoff$|^\\s*league (?:winners )?playoff"},
+    {"id": "playoff", "nombre": "Challenger playoff", "nivel": "principal", "patron": "challengers?['’:]?\\s+(?:final|playoff),\\s*(?:round \\d|semi)"},
+    {"id": "liga", "nombre": "Leagues", "nivel": "principal", "tipo": "liga", "formato": true, "patron": "\\b(?:[SABC]|B-?[12])\\s+leagues?\\b|\\bleagues?\\s+playoff"},
+    {"id": "maximo", "nombre": "Top players tournament", "nivel": "principal", "formato": true, "patron": "strongest players"},
+    {"id": "dan", "nombre": "Dan sections", "nivel": "preliminar final", "formato": true, "patron": "\\b\\d-dan\\b|\\bdan ladder|all[- ]dans?\\b|dan champions"},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}
+  ],
+  "traducciones": [
+    {"fuente": "kifubara", "ronda": "Final Tournament", "fase": "pre"}
+  ]
+}

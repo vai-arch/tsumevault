@@ -438,6 +438,26 @@ def dobles(dia, **k):
 check("nadie juega dos veces una ronda: la de tres meses después se queda sin fase; la del día siguiente, o al mejor de tres, no se toca",
       (dobles("2001-09-08"), dobles("2001-06-13"), dobles("2001-09-08", al_mejor_de=3)) == ((None, "r8"), ("r8", "r8"), ("r8", "r8")))
 
+# ── liga + título (Kisei, Meijin) ──
+def tg(i, d, b, w, res, fase="titulo", eid=1): return dict(id=i, date=d, b=b, w=w, result=res, fase=fase, visible=1, eid=eid)
+FT = {"titulo": {"id": "titulo", "al_mejor_de": 7}, "liga": {"id": "liga"}}
+rep = comp._repetidas([tg("a", "2025-09-23", 1, 2, "W+R"), tg("kb", "2025-09-22", 1, 2, "W+R"), tg("kb2", "2025-10-01", 1, 2, "W+R"), tg("kb3", "2025-09-24", 2, 1, "W+R")], FT, {"kb", "kb2", "kb3"})
+check("serie: la de kifubara igual que una nuestra (colores y resultado) a una semana es la misma", [g["id"] for g in rep] == ["kb"], rep)
+class _Con:
+    def __init__(s): s.q = []
+    def execute(s, *a): s.q.append(a)
+ser = {1: [tg("v1", "2014-01-11", 1, 2, "B+R", eid=1), tg("v2", "2014-02-26", 2, 1, "B+R", eid=1)],
+       2: [tg("s", "2014-03-12", 2, 1, "B+R", eid=2), tg("n1", "2015-01-15", 2, 1, "B+R", eid=2), tg("n2", "2015-02-20", 1, 2, "B+R", eid=2)]}
+comp._series_sueltas(_Con(), {"fases": [{"id": "titulo", "al_mejor_de": 7}]}, ser)
+check("serie: la partida suelta a dos semanas de la serie de la edición anterior es de esa", [g["id"] for g in ser[1]] == ["v1", "v2", "s"] and ser[2][0]["id"] == "n1", ser)
+FL = {f["id"]: f for f in [{"id": "titulo"}, {"id": "liga", "formato": True}, {"id": "dan", "formato": True}, {"id": "pre"}]}
+gs = [g0("d1", 1, 2, "dan"), g0("d2", 2, 3, "dan"), g0("u", 1, 3)]
+comp._deducir(gs, ["titulo"], FL, False, {"liga", "dan"})
+check("otro formato sin liga (Kisei antiguo): lo que nadie aclara es de la previa", gs[2]["fase"] == "pre", gs)
+lg = [g0(f"l{a}{b}", a, b, "liga", de="kifubara") for a in range(1, 6) for b in range(a + 1, 6)] + [g0("x", 1, 9, "liga", de="archivo"), g0("y", 1, 2, "liga", de="archivo")]
+comp._deducir(lg, ["titulo"], FL, False, {"liga"})
+check("liga: la que solo pone kifumaster entre uno de la liga y otro que no juega más es de la previa", [g["fase"] for g in lg[-2:]] == ["pre", "liga"], lg[-2:])
+
 # ── la página lo recibe ──
 os.environ["TSUMEVAULT_ARCHIVE_DIR"] = DAT
 sys.path.insert(0, os.path.join(ROOT, "server"))

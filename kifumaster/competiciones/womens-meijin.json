@@ -1,0 +1,22 @@
+{
+  "torneo": "womens-meijin",
+  "nombre": "Women's Meijin",
+  "nombre_local": "女流名人戦",
+  "playgo": ["Japan Women’s Meijin"],
+  "buscar": "women.?s meijin",
+  "ficha": [
+    {"campo": "Organizer", "valor": "Nihon Ki-in, with the Kansai Ki-in", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "A league for the challenger (a double-elimination tournament in the early editions, a 16-player knockout from the 38th), then a best-of-3 title match", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "3 h each", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥6M winner", "fuente": "kifumaster", "fecha": "2026-12-20"}
+  ],
+  "fases": [
+    {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": 3},
+    {"id": "final", "nombre": "Challenger decision", "nivel": "principal", "al_mejor_de": [1, 3]},
+    {"id": "liga", "nombre": "League", "nivel": "principal", "tipo": "liga", "formato": true, "patron": "\\bleague\\b(?! (?:demotion|qualif|entry))|\\b1st place playoff"},
+    {"id": "ganadores", "nombre": "Winners' section", "nivel": "principal", "formato": true, "patron": "winners\\W*s?\\W*section"},
+    {"id": "perdedores", "nombre": "Losers' section", "nivel": "principal", "formato": true, "patron": "losers\\W*s?\\W*section"},
+    {"id": "suizo", "nombre": "Swiss system", "nivel": "principal", "formato": true, "patron": "\\bswiss\\b"},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "torneo": "meijin",
+  "nombre": "Meijin",
+  "nombre_local": "名人戦",
+  "playgo": ["Japan Meijin"],
+  "buscar": "\\bjapan meijin\\b",
+  "ficha": [
+    {"campo": "Host", "valor": "Asahi Shimbun", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Nihon Ki-in and Kansai Ki-in", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "Nine-player league for the challenger, then a best-of-7 title match", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "8 h each, two-day games in the title match", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "¥30M winner", "fuente": "kifumaster", "fecha": "2026-12-20"}
+  ],
+  "fases": [
+    {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": 7},
+    {"id": "liga", "nombre": "League", "nivel": "principal", "tipo": "liga", "formato": true, "patron": "\\bleague\\b(?! (?:demotion|qualif|entry))|\\b1st place playoff|^\\s*(?:playoff|demotion playoff|relegation playoff)$"},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}
+  ],
+  "traducciones": [
+    {"fuente": "archivo", "ronda": "", "seccion": "^\\d+\\w* meijin$", "fase": "liga"}
+  ]
+}

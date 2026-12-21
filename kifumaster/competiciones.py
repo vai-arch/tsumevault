@@ -544,7 +544,7 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
     por_ed = collections.defaultdict(list)
     for g in games:
         g["gana"] = g["b"] if (g["result"] or "").upper().startswith("B+") else g["w"] if (g["result"] or "").upper().startswith("W+") else None
-        g["fase"], g["pais"], g["rd"], g["dicen"], g["por_gte"] = None, "", "", None, None
+        g["fase"], g["pais"], g["rd"], g["dicen"], g["por_gte"], g["de"] = None, "", "", None, None, None
         g["formato"] = g["eid"] in otro_formato
         for fu, sec, rd in etiquetas[g["id"]]:
             fase, ps, r = clasificar(dict(conf, cuadro=tamanos.get(g["eid"], conf.get("cuadro"))), fu, sec, rd)
@@ -553,11 +553,12 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
             if fase in cuadro and fu != "gte" and g["eid"] not in abiertas and not g["formato"]:
                 g["dicen"] = g["dicen"] or fase               # edición terminada: primero el cuadro, y esto para los huecos
             elif fase:
-                g.update(fase=fase, pais=ps, rd=r, por_gte=fase if fu == "gte" else None)
+                g.update(fase=fase, pais=ps, rd=r, por_gte=fase if fu == "gte" else None, de=fu)
                 break
         if g["fase"] is None and g["nivel"] == "titulo" and "titulo" in fases:      # kifumaster separa las partidas del título
             g["fase"] = "titulo"
         por_ed[g["eid"]].append(g)
+    _series_sueltas(con, conf, por_ed)
     nuevas = {r[0] for r in con.execute("SELECT id FROM ar_editions WHERE tournament_slug = ? ORDER BY COALESCE(date_to, '') DESC LIMIT 3", (slug,))}
     for eid, gs in por_ed.items():
         topes = collections.Counter(f for f, _ in {(g["por_gte"], frozenset((g["b"], g["w"]))) for g in gs if g["por_gte"]})
@@ -580,6 +581,7 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
         cruces_de = {f: len({frozenset((g["b"], g["w"])) for g in gs if g["fase"] == f and g["visible"]}) for f in cuadro}
         llenas = {f for f in cuadro if cruces_de[f] > cruces(f) or not fases[f].get("al_mejor_de") and cruces_de[f] > (esperadas(fases[f]) or (0, 999))[1]}
         sobran = {g["id"] for g in gs if g["id"] in de_kb and (g["fase"] not in {*cuadro, *formato} or g["fase"] in llenas)}      # no encajan: quizá ya estaban
+        sobran |= {g["id"] for g in _repetidas(gs, fases, de_kb)}
         con.executemany("DELETE FROM ar_games WHERE id = ?", [(x,) for x in sobran & nuevas_kb])
         con.executemany("UPDATE ar_games SET edition_id = ?, section_id = ?, visible = ?, nivel = ?, sgf_path = ?, has_sgf = ?, kifubara = NULL, ronda = NULL WHERE id = ?",
                         [(*traidas[x], x) for x in sobran & set(traidas)])
@@ -664,6 +666,38 @@ def _etiquetar(con, conf, games, info, ids, kb, pg, kb_torneos, aviso, pareja):
     for n in conf.get("otros_nombres", []):
         nombre("otros", n)
     return out
+
+
+def _series_sueltas(con, conf, por_ed):
+    """Una partida de una serie (título, decisión del aspirante) que kifumaster pone en la edición de al lado: si en la suya no
+    hay otra a menos de cuatro meses y la serie de esos dos en otra edición está a un mes, es de esa (Kisei 38: su 6.ª partida
+    estaba en la 39.ª)."""
+    for f in [f["id"] for f in conf["fases"] if f.get("al_mejor_de") and f["id"] in ("titulo", "final")]:
+        por = {e: [g for g in gs if g["fase"] == f and g["visible"] and _dia(g["date"])] for e, gs in por_ed.items()}
+        for e, xs in list(por.items()):
+            for g in list(xs):
+                d = _dia(g["date"])
+                if any(h is not g and abs((_dia(h["date"]) - d).days) <= 120 for h in xs):
+                    continue
+                cand = [(min(abs((_dia(h["date"]) - d).days) for h in ys if {h["b"], h["w"]} == {g["b"], g["w"]}), e2) for e2, ys in por.items()
+                        if e2 != e and any({h["b"], h["w"]} == {g["b"], g["w"]} for h in ys)]
+                cand = [c for c in cand if c[0] <= 30]
+                if not cand:
+                    continue
+                e2 = min(cand)[1]
+                xs.remove(g); por[e2].append(g); por_ed[e].remove(g); por_ed[e2].append(g)
+                g["eid"] = e2
+                con.execute("UPDATE ar_games SET edition_id = ? WHERE id = ?", (e2, g["id"]))
+
+
+def _repetidas(gs, fases, de_kb):
+    """Las que trae kifubara a una serie y ya teníamos con otra fecha: los mismos dos con los mismos colores y el mismo
+    resultado, a una semana o menos (Meijin 50: la 4.ª partida un día antes; Kisei 50: dos partidas, cinco y seis días después)."""
+    serie = {f for f, x in fases.items() if x.get("al_mejor_de")}
+    nuestras = [g for g in gs if g["id"] not in de_kb and g["visible"] and g["fase"] in serie and _dia(g["date"])]
+    return [g for g in gs if g["id"] in de_kb and g["fase"] in serie and _dia(g["date"]) and g["result"] and any(
+        (h["b"], h["w"], h["fase"], (h["result"] or "").upper()) == (g["b"], g["w"], g["fase"], g["result"].upper())
+        and abs((_dia(h["date"]) - _dia(g["date"])).days) <= 7 for h in nuestras)]
 
 
 def _ficha(con, conf):
@@ -842,11 +876,18 @@ def _deducir(gs, cuadro, fases, abierta, formato=()):
     vis = [g for g in gs if g["visible"]]
     if formato:
         dentro = {p for g in vis if g["fase"] in formato for p in (g["b"], g["w"])}
+        liga = any(g["fase"] == "liga" for g in vis)           # el Kisei antiguo no tenía liga: sus secciones por dan son la previa
         for g in gs:
-            if g["fase"] is None and not {g["b"], g["w"]} <= dentro:
+            if g["fase"] is None and (not {g["b"], g["w"]} <= dentro or not liga):
                 g["fase"] = "pre" if "pre" in fases else None
-            elif g["fase"] is None and "liga" in formato:
+            elif g["fase"] is None and liga:
                 g["fase"] = "liga"
+        # lo que solo pone kifumaster («45th Meijin») trae también partidas de la previa: quien no es de la liga juega una o dos
+        n = collections.Counter(x for g in vis if g["fase"] == "liga" for x in (g["b"], g["w"]))
+        tope = max(n.values(), default=0)
+        for g in gs if tope >= 4 else ():
+            if g["fase"] == "liga" and g.get("de") in (None, "archivo") and min(n[g["b"]], n[g["w"]]) * 3 < tope:
+                g["fase"] = "pre" if "pre" in fases else None
         return
     sin_final = not abierta and cuadro and not any(g["fase"] in cuadro[-2:] and g["fase"] != "r4" for g in vis)
     antes, mejor, formas = [g["fase"] for g in vis], None, [("fecha", False)]
