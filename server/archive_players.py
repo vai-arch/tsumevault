@@ -5,7 +5,8 @@
         perdidas de las competiciones seguidas, con nuestro campeón), estadísticas con nuestras partidas y rivales.
     /archive/ratings[?date=AAAA-MM-DD]
         la lista de goratings de esa semana entera, con el cambio de Elo y el enlace a nuestro jugador.
-        La foto solo si Victor la pone en archive/fotos/ (junto a archive.db): <Q de Wikidata>.jpg o <Nombre>.jpg
+        La foto solo si Victor la pone en archive/fotos/ (junto a archive.db): <Q de Wikidata>.jpg o <nombre>.jpg, escrito
+        como sea (mayúsculas, acentos y espacios dan igual: «fujisawa-shuko.jpg» vale para Fujisawa Shūko)
         (o .png, .webp). Se sirve con el token, como todo el archivo: /archive/foto?id=<n> (base64 en JSON).
 
 Se registra solo en archive_api.GET_ROUTES al importarlo (archive_api lo importa).
@@ -14,6 +15,7 @@ import base64
 import collections
 import os
 import re
+import unicodedata
 import threading
 
 import archive_api as aa
@@ -31,22 +33,41 @@ def _fotos_dir():
     return os.path.join(os.path.dirname(aa.db_path()), "fotos")
 
 
+def foto_clave(texto):
+    """«Fujisawa Shūko», «fujisawa-shuko», «FUJISAWA_SHUKO» → «fujisawashuko»: sin acentos, mayúsculas, espacios ni signos.
+    Así el nombre del fichero no da problemas entre Windows y Linux (acentos, mayúsculas, espacios en scp)."""
+    s = unicodedata.normalize("NFKD", texto or "")
+    return re.sub(r"[^a-z0-9]", "", "".join(c for c in s if not unicodedata.combining(c)).lower())
+
+
 def foto_nombres(nombre, q):
-    """Nombres de fichero que busca la ficha, en orden: el Q de Wikidata (no cambia nunca) y el nombre del jugador."""
+    """Nombres de fichero sencillos (solo a-z, 0-9 y guiones) que la ficha propone, en orden: el Q de Wikidata (no cambia
+    nunca) y el nombre del jugador: «Q1234567», «fujisawa-shuko»."""
     out = [q] if q and re.fullmatch(r"Q\d+", q) else []
-    if nombre and not re.search(r"[\\/\x00]", nombre) and nombre.strip(". ") == nombre and ".." not in nombre:
-        out.append(nombre)
+    s = unicodedata.normalize("NFKD", nombre or "")
+    s = re.sub(r"[^a-z0-9]+", "-", "".join(c for c in s if not unicodedata.combining(c)).lower()).strip("-")
+    if s:
+        out.append(s)
     return out
 
 
 def foto_fichero(nombre, q):
-    """Ruta de la foto que Victor ha puesto en archive/fotos/ (<Q>.jpg o <Nombre>.jpg, también .png/.webp), o None."""
+    """Ruta de la foto que Victor ha puesto en archive/fotos/, o None. Vale cualquier forma de escribir el Q o el nombre
+    (mayúsculas, acentos, espacios o guiones dan igual) con .jpg, .jpeg, .png o .webp."""
     d = _fotos_dir()
-    for base in foto_nombres(nombre, q):
-        for ext in FOTO_EXT:
-            p = os.path.join(d, base + ext)
-            if os.path.isfile(p) and os.path.dirname(os.path.realpath(p)) == os.path.realpath(d):
-                return p
+    try:
+        ficheros = sorted(os.listdir(d))
+    except OSError:
+        return None
+    por_clave = {}
+    for f in ficheros:
+        base, ext = os.path.splitext(f)
+        p = os.path.join(d, f)
+        if ext.lower() in FOTO_EXT and os.path.isfile(p) and not os.path.islink(p):
+            por_clave.setdefault(foto_clave(base), p)
+    for k in ([foto_clave(q)] if q and re.fullmatch(r"Q\d+", q) else []) + [foto_clave(nombre)]:
+        if k and k in por_clave:
+            return por_clave[k]
     return None
 
 

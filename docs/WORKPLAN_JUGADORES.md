@@ -25,7 +25,8 @@ biografía y palmarés. Fotos no: hay un hueco para que Victor ponga las suyas a
 - **Ratings**: botón «Ratings» en Following → la lista de goratings de la semana entera (`ar_ratings`, `/archive/ratings`),
   con cambio de Elo, partidas nuestras, filtros de país, sexo y nombre, y semanas anteriores.
 - **Fotos** (decisión de Victor, 21-dic): las pone él en `/opt/tsumevault/archive/fotos/`, con el nombre `<Q de Wikidata>.jpg`
-  (no cambia nunca) o `<Nombre exacto>.jpg` (también .png, .webp; máx. 3 MB). No `<id>`: el número del jugador cambia en cada
+  (no cambia nunca) o `<nombre>.jpg`, escrito como sea: mayúsculas, acentos, espacios y guiones dan igual
+  (`fujisawa-shuko.jpg` vale para Fujisawa Shūko; la ficha propone esa forma sencilla). También .png, .webp; máx. 3 MB. No `<id>`: el número del jugador cambia en cada
   reconstrucción. Se sirven solo con el token (`/archive/foto?id=`, base64 en JSON). Sin foto, la ficha enseña un recuadro
   que dice (y copia) el nombre de fichero que espera. Van en el backup (`archivo_manual_*.tar.gz`).
 - **Auditoría**: J1 (top 100 de goratings sin ficha), J2 (Wikidata sin enlazar), J3 (jugadores_ids.txt), J4 (lista vieja).

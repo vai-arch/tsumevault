@@ -174,12 +174,16 @@ check("ficha: datos, rating e historia", pc["info"]["wikidata_url"].endswith("/Q
       and pc["info"]["native"] == ["一力遼"] and pc["ratings"] == [["2026-12-14", 3540, 9], ["2026-12-21", 3550, 8]], pc["info"])
 import base64
 check("ficha: foto por el Q de Wikidata (Ichiriki) o por el nombre (Iyama)", pc["photo"] is True and pi["photo"] is True
-      and pc["photo_names"] == ["Q123.jpg", "Ichiriki.jpg"] and pi["photo_names"] == ["Iyama.jpg"], (pc["photo_names"], pi["photo_names"]))
+      and pc["photo_names"] == ["Q123.jpg", "ichiriki.jpg"] and pi["photo_names"] == ["iyama.jpg"], (pc["photo_names"], pi["photo_names"]))
 fi = apl.handle_foto({"id": [str(P["Ichiriki"])]})
 check("foto: servida en base64 con su tipo", fi["mime"] == "image/png" and base64.b64decode(fi["data"]) == b"\x89PNG-ichiriki", fi)
 check("foto: sin foto (o con una extensión que no vale) → 404", apl.handle_foto({"id": [str(P["Otake"])]})[1] == 404
       and apl.handle_player({"name": ["Otake"]})["photo"] is False)
-check("foto: un nombre con barras no sale de la carpeta", apl.foto_nombres("../x", None) == [] and apl.foto_nombres("a/b", "Q1") == ["Q1"])
+check("foto: nombres propuestos sencillos (sin acentos ni espacios)", apl.foto_nombres("Fujisawa Shūko", "Q7") == ["Q7", "fujisawa-shuko"]
+      and apl.foto_nombres("../x", None) == ["x"])
+open(os.path.join(TMP, "fotos", "kono.JPEG"), "wb").write(b"JPG-kono")
+check("foto: mayúsculas, acentos y guiones dan igual (kono.JPEG vale para Kono; Q123.png en minúsculas también)",
+      apl.foto_fichero("Kōno", None).endswith("kono.JPEG") and apl.foto_fichero("X", "Q123").endswith("Q123.png"))
 check("ficha: nuestras partidas y rivales", pc["stats"]["games"] == 8 and pc["opponents"][0]["name"] == "Iyama" and pc["opponents"][0]["games"] == 5
       and pc["stats"]["wins"] + pc["stats"]["losses"] == 8, (pc["stats"], pc["opponents"]))
 check("ficha: sin info → info None", pi["info"] is None and pi["ratings"] == [])
