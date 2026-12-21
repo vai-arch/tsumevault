@@ -1449,8 +1449,9 @@ function arRenderChampions(box, d) {
 
 // auditoría: misma presentación que la de la base de la app (tsumevault.html, F11)
 const AR_SEV_COLOR = { ERROR: '#e5484d', WARNING: '#c9a86a', INFO: '#6a9fc9', PASS: '#4a915f', SKIP: '#777' };
-async function arRenderAudit(box, seq) {
-  const r = await syncFetch('/archive/audit?summary=1');
+async function arRenderAudit(box, seq, corte) {
+  // corte: año a partir del cual se mira (lo guarda el servidor); undefined = el guardado
+  const r = await syncFetch('/archive/audit?summary=1' + (corte === undefined ? '' : '&corte=' + encodeURIComponent(corte)));
   if (r.status === 401) throw Object.assign(new Error('token'), { code: 401 });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const rep = await r.json();
@@ -1460,6 +1461,14 @@ async function arRenderAudit(box, seq) {
   box.appendChild(arEl('h2', '', 'Archive audit'));
   const s = rep.summary || {};
   box.appendChild(arEl('div', 'facts', `${rep.ok ? 'OK · ' : ''}${s.errors | 0} err · ${s.warnings | 0} warn · ${s.info | 0} info · ${s.pass | 0} pass · ${Math.round(rep.elapsed_ms || 0)} ms`));
+  const cut = arEl('label', 'facts', 'Ignore before year ');
+  const inp = arEl('input', '');
+  inp.type = 'number'; inp.min = '1900'; inp.max = '2100'; inp.style.width = '6em';
+  inp.value = rep.corte || '';
+  inp.title = 'Saved on the server: problems from older editions (or games) are hidden. Empty = no cut.';
+  inp.onchange = () => { const v = inp.value.trim(); if (v === '' || /^\d{4}$/.test(v)) arRenderAudit(box, seq, v).catch(e => { box.textContent = 'KO: ' + e.message; }); };
+  cut.appendChild(inp);
+  box.appendChild(cut);
   const checks = rep.checks || [];
   const bad = checks.filter(c => c.severity !== 'PASS');
   for (const c of bad) {
@@ -1468,7 +1477,7 @@ async function arRenderAudit(box, seq) {
     sev.style.color = AR_SEV_COLOR[c.severity] || 'var(--dim)';
     row.appendChild(sev);
     row.appendChild(arEl('span', 'id', String(c.id)));
-    row.appendChild(arEl('span', 'tt', `${c.title} (${c.count})`));
+    row.appendChild(arEl('span', 'tt', `${c.title} (${c.count}${c.hidden ? ` +${c.hidden} before ${rep.corte}` : ''})`));
     const det = arEl('div', 'det');
     det.style.display = 'none';
     det.onclick = (ev) => ev.stopPropagation();
@@ -1476,7 +1485,9 @@ async function arRenderAudit(box, seq) {
     row.onclick = () => arAuditDetail(c, det);
     box.appendChild(row);
   }
-  box.appendChild(arEl('div', 'fv-note', bad.length ? `+ ${checks.length - bad.length} checks in PASS` : `✔ All ${checks.length} checks PASS`));
+  const ocultos = checks.reduce((a, c) => a + (c.hidden || 0), 0);
+  box.appendChild(arEl('div', 'fv-note', (bad.length ? `+ ${checks.length - bad.length} checks in PASS` : `✔ All ${checks.length} checks PASS`)
+    + (ocultos ? ` · ${ocultos} hidden before ${rep.corte}` : '')));
 }
 
 async function arAuditDetail(c, det) {

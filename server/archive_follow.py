@@ -5,7 +5,7 @@ Solo lectura de archive.db, como archive_api.py (que registra estas rutas):
     /archive/edition?id=<n>           una edición por fases: serie por el título, ligas, rondas; con su campeón
     /archive/champions?tournament=s   campeón de cada edición y títulos por jugador
     /archive/agenda[?from=…&to=…]     calendario de GtE de los seguidos (por defecto, de hace 7 días a dentro de 60)
-    /archive/audit[?summary=1][&check=ID,…][&verbose=1][&skip_integrity=1]
+    /archive/audit[?summary=1][&check=ID,…][&verbose=1][&skip_integrity=1][&corte=AAAA]   corte: guarda el año de corte («» lo quita)
                                       comprobaciones de coherencia, con la misma forma que /db/audit de la app
 
 El campeón es SIEMPRE el nuestro, calculado con nuestras partidas (decisión de Victor, 14-dic-2026):
@@ -17,6 +17,7 @@ auditoría, para detectar diferencias.
 """
 import collections
 import datetime
+import json
 import os
 import re
 import time
@@ -812,6 +813,73 @@ AVISOS = collections.OrderedDict([
 _AUDIT_CACHE = {"key": None, "checks": None}
 
 
+SIN_CORTE = ("A", "S", "T")                                   # integridad y estado actual: no tienen año
+
+
+def _corte_path():
+    return os.path.join(os.path.dirname(aa.db_path()), "audit_corte.json")
+
+
+def audit_corte(nuevo=None):
+    """Año de corte del Audit, guardado junto a archive.db (la pasada diaria solo sustituye archive.db). nuevo: "" o "0"
+    lo quita; un año lo pone. Devuelve el que queda (int o None)."""
+    p = _corte_path()
+    if nuevo is not None:
+        anio = int(nuevo) if str(nuevo).strip().isdigit() and int(nuevo) > 0 else None
+        tmp = p + ".new"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"corte": anio}, f)
+        os.replace(tmp, p)
+        return anio
+    try:
+        with open(p, encoding="utf-8") as f:
+            v = json.load(f).get("corte")
+        return int(v) if v else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _anio_ejemplo(e, ediciones, fechas):
+    """Año de un ejemplo del Audit: el de fin de su edición si la nombra; si no, el de su partida o su fecha. None: sin año."""
+    if e.get("torneo") and e.get("edicion") is not None:
+        y = ediciones.get((e["torneo"], str(e["edicion"])))
+        if y:
+            return y
+    if isinstance(e.get("date"), str) and e["date"][:4].isdigit():
+        return int(e["date"][:4])
+    gid = e.get("id") or (e.get("ids") or "").split(",")[0]
+    return fechas.get(gid) if isinstance(gid, str) else None
+
+
+def aplicar_corte(con, checks, corte):
+    """Quita de cada check los ejemplos de antes del año de corte; hidden: cuántos. Sin corte, igual."""
+    if not corte:
+        return checks
+    ediciones = {}
+    for slug, sl, lab, a, b in con.execute("SELECT tournament_slug, slug, label, date_from, date_to FROM ar_editions"):
+        y = (b or a or "")[:4]
+        if y.isdigit():
+            ediciones[(slug, str(sl))] = ediciones[(slug, str(lab or sl))] = int(y)
+    ids = {x for c in checks for e in c.get("examples", []) for x in [e.get("id") or (e.get("ids") or "").split(",")[0]] if isinstance(x, str) and x}
+    fechas = {}
+    for i in range(0, len(ids), 500):
+        lote = list(ids)[i:i + 500]
+        for gid, d in con.execute(f"SELECT id, date FROM ar_games WHERE id IN ({','.join('?' * len(lote))})", lote):
+            if (d or "")[:4].isdigit():
+                fechas[gid] = int(d[:4])
+    out = []
+    for c in checks:
+        if str(c["id"]).startswith(SIN_CORTE) or not c.get("examples"):
+            out.append(c); continue
+        quedan = [e for e in c["examples"] if (_anio_ejemplo(e, ediciones, fechas) or corte) >= corte]
+        oculto = c["count"] - len(quedan) if len(c["examples"]) == c["count"] else len(c["examples"]) - len(quedan)
+        c = dict(c, examples=quedan, count=c["count"] - oculto, hidden=oculto)
+        if not c["count"] and c["severity"] not in ("SKIP",):
+            c["severity"] = "PASS"
+        out.append(c)
+    return out
+
+
 def handle_audit(qs):
     """La auditoría entera tarda unos segundos con el archivo completo: se guarda mientras no cambien archive.db
     ni los SGF del servidor (ver el detalle de un check no la repite)."""
@@ -827,10 +895,16 @@ def handle_audit(qs):
             _AUDIT_CACHE.update(key=key, checks=checks)
     finally:
         con.close()
+    corte = audit_corte(qs["corte"][0]) if "corte" in qs else audit_corte()
+    con = aa._connect()
+    try:
+        checks = aplicar_corte(con, checks, corte)
+    finally:
+        con.close()
     checks = [dict(c, examples=c["examples"] if verbose else c["examples"][:20]) if "examples" in c else dict(c) for c in checks]
     total = checks.pop()["elapsed_ms"] if checks and checks[-1]["id"] == "T" else 0
     n = collections.Counter(c["severity"] for c in checks)
-    rep = {"checks": checks, "elapsed_ms": total, "ok": n["ERROR"] == 0,
+    rep = {"checks": checks, "elapsed_ms": total, "ok": n["ERROR"] == 0, "corte": corte,
            "summary": {"errors": n["ERROR"], "warnings": n["WARNING"], "info": n["INFO"], "pass": n["PASS"], "checks_total": len(checks)}}
     wanted = {c.strip() for c in (aa._one(qs, "check") or "").split(",") if c.strip()}
     if wanted:

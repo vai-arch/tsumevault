@@ -351,3 +351,10 @@ competición configurada lo decide su fase).
 - Audit C9: liga por equipos o relevo terminado sin campeón. Las dos ligas femeninas no están en GtE: se quedan sin
   equipos ni campeón mientras no haya otra fuente.
 
+
+### Audit: año de corte (21-dic, rama `audit-corte`)
+
+- En el Audit, «Ignore before year»: oculta lo de ediciones que terminaron antes de ese año (o partidas de antes, si el aviso no
+  nombra edición). Se guarda en el servidor (archive/audit_corte.json, junto a archive.db; la pasada diaria no lo toca) y vale
+  para todos los dispositivos. Cada check dice cuántos ha ocultado («+N before AAAA»). Los de integridad (A) y estado actual (S)
+  no se cortan. Vacío = sin corte (por defecto).

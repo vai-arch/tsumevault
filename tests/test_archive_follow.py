@@ -188,6 +188,12 @@ check("S4: edición más nueva que la en curso (la 54th con 1 partida)", by["S4"
 check("S3: lo que falta por bajar en la en curso", any(x["torneo"] == "meijin" for x in by["S3"]["examples"]))
 con.execute("UPDATE ar_tournaments SET gte_campeon = 'Shibano', gte_campeon_id = ? WHERE slug = 'meijin'", (P["Shibano"],)); con.commit()
 check("C1: campeón distinto del de GtE → ERROR", [c for c in af.handle_audit({"skip_integrity": ["1"], "check": ["C1"]})["checks"]][0]["count"] == 1)
+cor = af.handle_audit({"skip_integrity": ["1"], "corte": ["2100"]})
+cby = {c["id"]: c for c in cor["checks"]}
+check("corte: guarda el año, oculta lo de antes (y lo cuenta) y deja los de estado actual", cor["corte"] == 2100 and af.audit_corte() == 2100
+      and cby["P2"]["count"] == 0 and cby["P2"]["hidden"] == 1 and cby["P2"]["severity"] == "PASS" and cby["S3"]["count"] == by["S3"]["count"], cby["P2"])
+check("corte: se queda entre llamadas y «» lo quita", af.handle_audit({"skip_integrity": ["1"]})["corte"] == 2100
+      and af.handle_audit({"skip_integrity": ["1"], "corte": [""]})["corte"] is None and af.audit_corte() is None)
 check("?summary=1 vacía los ejemplos", all(not c["examples"] for c in af.handle_audit({"skip_integrity": ["1"], "summary": ["1"]})["checks"]))
 check("rutas registradas en archive_api", {"/archive/follow", "/archive/edition", "/archive/champions", "/archive/audit", "/archive/agenda"} <= set(aa.GET_ROUTES))
 # ── «New»: partidas que han conseguido su SGF en los últimos días ──
