@@ -447,14 +447,14 @@ def ampliar(con, data_dir, lists_dir, warn, today=None, info=None):
                     if row:
                         votes[row[0]] += 1
             e = None
-            if votes:
+            tmp = TEMPORADA.search(pagina)                     # una liga por temporadas: su nombre manda (2011 tenía partidas de 2012)
+            if tmp and any(x["label"] == tmp.group(1) for x in eds_by_t[slug]):
+                e = next(x for x in eds_by_t[slug] if x["label"] == tmp.group(1))
+            elif votes:
                 eid = votes.most_common(1)[0][0]
                 e = next(x for x in eds_by_t[slug] if x["id"] == eid)
             else:
                 e = next((x for x in eds_by_t[slug] if ed_number(x["label"]) == int(ed) or ed_number(x["slug"]) == int(ed)), None)
-                tmp = TEMPORADA.search(pagina)                 # las ligas con nombre de temporada: «2007», «2025-2026», como en el archivo
-                if tmp and any(x["label"] == tmp.group(1) for x in eds_by_t[slug]):
-                    e = next(x for x in eds_by_t[slug] if x["label"] == tmp.group(1))
                 dates = sorted(d for _, d, _, _ in resolved if d)
                 seasons = eds_by_t[slug] and re.match(r"^\d{4}-\d{4}$", eds_by_t[slug][0]["label"] or "")
                 if e is None and seasons and dates:            # ligas por temporada (KBL): «2026-2027»
