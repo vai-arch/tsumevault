@@ -134,22 +134,32 @@ check("Wikipedia: lo reciente no se vuelve a pedir", jb.bajar_wikipedia(DATA, "2
 check("Wikipedia: a los 180 días sí", jb.bajar_wikipedia(DATA, "2027-07-01", db=DB, log=log.append) == 2)
 
 # Wikidata: la consulta (se sustituye sparql)
+consultas = []
 def falso_sparql(q):
+    consultas.append(q)
     if "GoRatings ID" in q:
-        return [{"p": {"value": "http://www.wikidata.org/prop/direct/P9999"}}]
-    assert "wdt:P9999" in q
-    return [{"item": {"value": f"http://www.wikidata.org/entity/Q{i}"}, "en": {"value": f"Player {i}"}, "natives": {"value": "井山裕太|이야마 유타"},
-             "birth": {"value": "1989-05-24T00:00:00Z"}, "sex": {"value": "female"}, "gr": {"value": str(i)}} for i in range(150)]
+        return [{"k": {"value": "occ"}, "x": {"value": "http://www.wikidata.org/entity/Q100"}},
+                {"k": {"value": "go"}, "x": {"value": "http://www.wikidata.org/entity/Q200"}},
+                {"k": {"value": "gr"}, "x": {"value": "http://www.wikidata.org/prop/direct/P9999"}}]
+    if "SELECT DISTINCT ?item" in q:
+        assert "wd:Q100" in q and "wdt:P641 wd:Q200" in q, q
+        return [{"item": {"value": f"http://www.wikidata.org/entity/Q{i}"}} for i in range(320)]
+    assert "wdt:P9999" in q and "VALUES ?item" in q
+    import re as _re
+    return [{"item": {"value": f"http://www.wikidata.org/entity/{x}"}, "en": {"value": f"Player {x}"}, "natives": {"value": "井山裕太|이야마 유타"},
+             "birth": {"value": "1989-05-24T00:00:00Z"}, "sex": {"value": "female"}, "gr": {"value": x[1:]}} for x in _re.findall(r"wd:(Q\d+)", q)]
 jb.sparql = falso_sparql
 for k in range(4):
     open(os.path.join(DATA, "wikidata", f"jugadores_2026-11-0{k + 1}.json"), "w").write("{}")
 check("Wikidata: hace la consulta, con el id de goratings", jb.bajar_wikidata(DATA, "2026-12-28", log=log.append) == 1)
 d = json.load(open(os.path.join(DATA, "wikidata", "jugadores_2026-12-28.json")))
-j = d["jugadores"][5]
+j = next(x for x in d["jugadores"] if x["q"] == "Q5")
+check("Wikidata: en lotes pequeños (320 jugadores → 3 consultas de datos)", len(d["jugadores"]) == 320 and len(consultas) == 5, len(consultas))
 check("Wikidata: guarda los datos limpios", j["q"] == "Q5" and j["birth"] == "1989-05-24" and j["sex"] == "F" and j["natives"] == ["井山裕太", "이야마 유타"]
       and j["goratings"] == "5", j)
 check("Wikidata: se quedan las 4 últimas", len(os.listdir(os.path.join(DATA, "wikidata"))) == 4, os.listdir(os.path.join(DATA, "wikidata")))
-jb.sparql = lambda q: [] if "GoRatings" in q else [{"item": {"value": "http://www.wikidata.org/entity/Q1"}}]
+jb.sparql = lambda q: ([{"k": {"value": "occ"}, "x": {"value": "http://www.wikidata.org/entity/Q100"}}] if "GoRatings" in q
+                       else [{"item": {"value": "http://www.wikidata.org/entity/Q1"}}])
 try:
     jb.bajar_wikidata(DATA, "2027-01-10", log=log.append); ok = False
 except RuntimeError:

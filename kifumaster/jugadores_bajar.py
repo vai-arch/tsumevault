@@ -9,7 +9,7 @@ Qué baja y cada cuánto:
   - goratings (www.goratings.org/en/, la lista de ratings): una vez por semana → goratings/lista_AAAA-MM-DD.html y una
     línea en goratings/descargas.tsv. Una sola página; su robots.txt lo permite todo. Las listas viejas no se pueden
     volver a bajar: se guardan todas (van al backup del servidor y al PC).
-  - Wikidata (query.wikidata.org, una consulta SPARQL de todos los jugadores de Go): una vez por semana →
+  - Wikidata (query.wikidata.org: la lista de jugadores de Go y sus datos en lotes de 150): una vez por semana →
     wikidata/jugadores_AAAA-MM-DD.json. Se quedan las 4 últimas. Sin fotos (no se pide la imagen).
   - Wikipedia en inglés (API REST, /page/summary/): el resumen del artículo de los jugadores enlazados con al menos 10
     partidas, si no lo tenemos o tiene más de 180 días → wikipedia/Q<n>.json (solo texto y enlace; las imágenes se
@@ -35,20 +35,23 @@ WD_GUARDAR = 4
 PAUSA = float(os.environ.get("JUGADORES_PAUSA", "1"))
 
 # Jugadores de Go: profesión «Go player» / «Go professional», o deporte = el Go (el elemento del artículo «Go (game)»).
-# Se busca por etiqueta y no por número de elemento: así no depende de ningún Q escrito aquí.
-QUERY = """
+# Se busca por etiqueta y no por número de elemento: así no depende de ningún Q escrito aquí. Va en pasos pequeños (una
+# consulta grande con todos los datos se pasa del minuto que da Wikidata y devuelve 500):
+#   1. los elementos de la profesión y del Go;  2. la lista de jugadores;  3. sus datos, de LOTE en LOTE.
+Q_BASE = """SELECT ?k ?x WHERE {
+  { VALUES ?l { "Go player"@en "Go professional"@en "professional Go player"@en } ?x rdfs:label ?l . BIND("occ" AS ?k) }
+  UNION { ?a schema:about ?x ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name "Go (game)"@en . BIND("go" AS ?k) }
+  UNION { ?p rdfs:label "GoRatings ID"@en ; wikibase:directClaim ?x . BIND("gr" AS ?k) }
+}"""
+Q_LISTA = """SELECT DISTINCT ?item WHERE { %FILTRO% ?item wdt:P31 wd:Q5 . }"""
+Q_DATOS = """
 SELECT ?item (SAMPLE(?en_) AS ?en) (GROUP_CONCAT(DISTINCT ?alt_; separator="|") AS ?alts)
        (GROUP_CONCAT(DISTINCT ?nat_; separator="|") AS ?natives)
        (SAMPLE(?birth_) AS ?birth) (SAMPLE(?death_) AS ?death) (SAMPLE(?bplace_) AS ?bplace)
        (GROUP_CONCAT(DISTINCT ?cit_; separator="|") AS ?cit) (SAMPLE(?sex_) AS ?sex) (SAMPLE(?wiki_) AS ?wiki)
        (SAMPLE(?gr_) AS ?gr)
 WHERE {
-  { VALUES ?occlab { "Go player"@en "Go professional"@en "professional Go player"@en }
-    ?occ rdfs:label ?occlab . ?item wdt:P106 ?occ . }
-  UNION
-  { ?goart schema:about ?go ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name "Go (game)"@en .
-    ?item wdt:P641 ?go . }
-  ?item wdt:P31 wd:Q5 .
+  VALUES ?item { %ITEMS% }
   OPTIONAL { ?item rdfs:label ?en_ FILTER(LANG(?en_) = "en") }
   OPTIONAL { ?item skos:altLabel ?alt_ FILTER(LANG(?alt_) = "en") }
   OPTIONAL { ?item rdfs:label ?nat_ FILTER(LANG(?nat_) IN ("ja", "ko", "zh", "zh-hans", "zh-hant", "zh-tw", "zh-cn")) }
@@ -62,7 +65,7 @@ WHERE {
 }
 GROUP BY ?item
 """
-GR_PROP = """SELECT ?p WHERE { ?prop rdfs:label "GoRatings ID"@en ; wikibase:directClaim ?p . } LIMIT 1"""
+LOTE = 150
 
 
 class Parar(Exception):
@@ -79,7 +82,12 @@ def get(url, accept="text/html", data=None, timeout=90):
             return b
     except urllib.error.HTTPError as e:
         if e.code == 429 or e.code >= 500:
-            raise Parar(f"{url}: HTTP {e.code}")
+            try:
+                txt = e.read()[:4000].decode("utf-8", "replace")
+            except Exception:
+                txt = ""
+            motivo = "la consulta tarda demasiado (TimeoutException)" if "TimeoutException" in txt else " ".join(txt.split())[:160]
+            raise Parar(f"{url}: HTTP {e.code}{' · ' + motivo if motivo else ''}")
         raise
 
 
@@ -144,18 +152,28 @@ def bajar_wikidata(data_dir, hoy, forzar=False, simular=False, log=print):
     if simular:
         log("Wikidata: haría la consulta de jugadores de Go")
         return 0
-    gr = sparql(GR_PROP)
-    prop = _v(gr[0], "p").rsplit("/", 1)[-1] if gr else None
-    q = QUERY.replace("%GORATINGS%", f"OPTIONAL {{ ?item wdt:{prop} ?gr_ }}" if prop else "")
-    filas = sparql(q)
+    base = sparql(Q_BASE)
+    ids = lambda k: sorted({_v(b, "x").rsplit("/", 1)[-1] for b in base if _v(b, "k") == k and _v(b, "x")})
+    occ, go, gr = ids("occ"), ids("go"), ids("gr")
+    prop = gr[0] if gr else None
+    partes = ([f"{{ VALUES ?occ {{ {' '.join('wd:' + q for q in occ)} }} ?item wdt:P106 ?occ . }}"] if occ else []) + \
+             [f"{{ ?item wdt:P641 wd:{q} . }}" for q in go]
+    if not partes:
+        raise RuntimeError("Wikidata: no encuentro la profesión «Go player» ni el elemento del Go")
+    lista = sorted({_v(b, "item").rsplit("/", 1)[-1] for b in sparql(Q_LISTA.replace("%FILTRO%", " UNION ".join(partes)))})
+    log(f"Wikidata: {len(lista)} jugadores (profesión {', '.join(occ) or '—'}, Go {', '.join(go) or '—'}, goratings {prop or '—'})")
     out = []
-    for b in filas:
-        alts = [x for x in (_v(b, "alts") or "").split("|") if x]
-        out.append({"q": _v(b, "item").rsplit("/", 1)[-1], "en": _v(b, "en"), "alts": alts,
-                    "natives": [x for x in (_v(b, "natives") or "").split("|") if x],
-                    "birth": _fecha(_v(b, "birth")), "death": _fecha(_v(b, "death")), "birthplace": _v(b, "bplace"),
-                    "citizenship": _v(b, "cit"), "sex": {"male": "M", "female": "F"}.get(_v(b, "sex") or "", _v(b, "sex")),
-                    "wiki": _v(b, "wiki"), "goratings": _v(b, "gr")})
+    for k in range(0, len(lista), LOTE):
+        q = Q_DATOS.replace("%ITEMS%", " ".join("wd:" + x for x in lista[k:k + LOTE])) \
+                   .replace("%GORATINGS%", f"OPTIONAL {{ ?item wdt:{prop} ?gr_ }}" if prop else "")
+        for b in sparql(q):
+            alts = [x for x in (_v(b, "alts") or "").split("|") if x]
+            out.append({"q": _v(b, "item").rsplit("/", 1)[-1], "en": _v(b, "en"), "alts": alts,
+                        "natives": [x for x in (_v(b, "natives") or "").split("|") if x],
+                        "birth": _fecha(_v(b, "birth")), "death": _fecha(_v(b, "death")), "birthplace": _v(b, "bplace"),
+                        "citizenship": _v(b, "cit"), "sex": {"male": "M", "female": "F"}.get(_v(b, "sex") or "", _v(b, "sex")),
+                        "wiki": _v(b, "wiki"), "goratings": _v(b, "gr")})
+        time.sleep(PAUSA)
     if len(out) < 100:                  # un resultado tan corto es que algo ha ido mal: no se pisa el anterior
         raise RuntimeError(f"Wikidata: solo {len(out)} jugadores; no se guarda")
     d = os.path.join(data_dir, "wikidata")
