@@ -9,7 +9,7 @@
 # - SR1: también player_state.json (progreso de las lecciones; vive fuera de la BD), con el mismo
 #   esquema y rotación: player_state_AAAA-MM-DD.json.gz. Si falta (instalación nueva), se avisa y sigue.
 # - Lo hecho a mano en el archivo de partidas (archive/: arreglos.json del botón Fix, audit_ack.json de los avisos
-#   marcados, audit_corte.json del año de corte, fotos_jugadores.txt de las fichas): archivo_manual_AAAA-MM-DD.tar.gz, misma rotación. Si no hay, nada.
+#   marcados, audit_corte.json del año de corte, fotos/ de las fichas de jugadores): archivo_manual_AAAA-MM-DD.tar.gz, misma rotación. Si no hay, nada.
 # - Las páginas semanales de ratings de goratings (kifudata/goratings/): no se pueden volver a bajar las de semanas
 #   pasadas. goratings_AAAA-MM-DD.tar.gz, misma rotación. Si aún no existe la carpeta, nada.
 # Variables (solo para pruebas): TSUMEVAULT_DB, TSUMEVAULT_PLAYER_STATE, TSUMEVAULT_ARCHIVE_DIR, TSUMEVAULT_KIFUDATA, TSUMEVAULT_BACKUP_DIR,
@@ -60,7 +60,8 @@ fi
 
 AR_MSG=""
 MANUAL=()
-for F in arreglos.json audit_ack.json audit_corte.json fotos_jugadores.txt; do [ -f "$ARCH/$F" ] && MANUAL+=("$F"); done
+for F in arreglos.json audit_ack.json audit_corte.json; do [ -f "$ARCH/$F" ] && MANUAL+=("$F"); done
+[ -d "$ARCH/fotos" ] && MANUAL+=("fotos")
 if [ ${#MANUAL[@]} -gt 0 ]; then
   tar -czf "$TMPAR" -C "$ARCH" "${MANUAL[@]}"
   mv -f "$TMPAR" "$DIR/daily/$ANAME"

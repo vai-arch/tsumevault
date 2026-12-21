@@ -5,10 +5,12 @@
         perdidas de las competiciones seguidas, con nuestro campeón), estadísticas con nuestras partidas y rivales.
     /archive/ratings[?date=AAAA-MM-DD]
         la lista de goratings de esa semana entera, con el cambio de Elo y el enlace a nuestro jugador.
-        La foto solo si Victor la pone en fotos_jugadores.txt (junto a archive.db): «Nombre<TAB>URL» por línea.
+        La foto solo si Victor la pone en archive/fotos/ (junto a archive.db): <Q de Wikidata>.jpg o <Nombre>.jpg
+        (o .png, .webp). Se sirve con el token, como todo el archivo: /archive/foto?id=<n> (base64 en JSON).
 
 Se registra solo en archive_api.GET_ROUTES al importarlo (archive_api lo importa).
 """
+import base64
 import collections
 import os
 import re
@@ -21,23 +23,30 @@ _PAL = {"clave": None, "datos": None}
 _PAL_LOCK = threading.Lock()
 
 
-def _fotos_path():
-    return os.path.join(os.path.dirname(aa.db_path()), "fotos_jugadores.txt")
+FOTO_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+FOTO_MAX = 3 * 1024 * 1024
 
 
-def foto(nombre):
-    """URL o ruta que Victor ha puesto para este jugador, o None. Líneas «Nombre<TAB>URL» (o «Nombre = URL»); # comenta."""
-    try:
-        with open(_fotos_path(), encoding="utf-8-sig") as f:
-            for linea in f:
-                linea = linea.split("#", 1)[0].rstrip() if not linea.lstrip().startswith("#") else ""
-                if not linea.strip():
-                    continue
-                n, _, u = linea.partition("\t") if "\t" in linea else linea.partition(" = ")
-                if n.strip() == nombre and u.strip():
-                    return u.strip()
-    except OSError:
-        pass
+def _fotos_dir():
+    return os.path.join(os.path.dirname(aa.db_path()), "fotos")
+
+
+def foto_nombres(nombre, q):
+    """Nombres de fichero que busca la ficha, en orden: el Q de Wikidata (no cambia nunca) y el nombre del jugador."""
+    out = [q] if q and re.fullmatch(r"Q\d+", q) else []
+    if nombre and not re.search(r"[\\/\x00]", nombre) and nombre.strip(". ") == nombre and ".." not in nombre:
+        out.append(nombre)
+    return out
+
+
+def foto_fichero(nombre, q):
+    """Ruta de la foto que Victor ha puesto en archive/fotos/ (<Q>.jpg o <Nombre>.jpg, también .png/.webp), o None."""
+    d = _fotos_dir()
+    for base in foto_nombres(nombre, q):
+        for ext in FOTO_EXT:
+            p = os.path.join(d, base + ext)
+            if os.path.isfile(p) and os.path.dirname(os.path.realpath(p)) == os.path.realpath(d):
+                return p
     return None
 
 
@@ -136,7 +145,7 @@ def handle_player(qs):
         if p is None:
             return {"error": "not found"}, 404
         pid = p["id"]
-        d = {"id": pid, "name": p["name"], "nationality": p["nationality"], "photo": foto(p["name"])}
+        d = {"id": pid, "name": p["name"], "nationality": p["nationality"]}
         d["aliases"] = sorted({a for (a,) in con.execute("SELECT alias FROM ar_player_aliases WHERE player_id = ?", (pid,)) if a != p["name"]})
         d["info"], d["ratings"] = None, []
         if _tiene(con, "ar_player_info"):
@@ -148,6 +157,9 @@ def handle_player(qs):
                 i["goratings_url"] = f"https://www.goratings.org/en/players/{i['goratings']}.html" if i.get("goratings") else None
                 d["info"] = i
             d["ratings"] = [list(x) for x in con.execute("SELECT date, elo, rank FROM ar_player_ratings WHERE player_id = ? ORDER BY date", (pid,))]
+        q = (d["info"] or {}).get("wikidata")
+        d["photo"] = foto_fichero(p["name"], q) is not None
+        d["photo_names"] = [n + ".jpg" for n in foto_nombres(p["name"], q)]
         d["stats"], d["opponents"] = estadisticas(con, pid)
         pal = palmares(con).get(pid) or {"titulos": [], "finales": []}
         d["titles"] = sorted(pal["titulos"], key=lambda x: (x["year"] or "", x["tournament"]), reverse=True)
@@ -183,5 +195,32 @@ def handle_ratings(qs):
         con.close()
 
 
+def handle_foto(qs):
+    """La foto de un jugador, en base64 dentro de JSON (así va con el token y se guarda para verla sin conexión)."""
+    pid = aa._one(qs, "id")
+    if not pid or not str(pid).isdigit():
+        raise ValueError("falta id")
+    con = aa._connect()
+    try:
+        p = con.execute("SELECT name FROM ar_players WHERE id = ?", (int(pid),)).fetchone()
+        if p is None:
+            return {"error": "not found"}, 404
+        q = None
+        if _tiene(con, "ar_player_info"):
+            r = con.execute("SELECT wikidata FROM ar_player_info WHERE player_id = ?", (int(pid),)).fetchone()
+            q = r[0] if r else None
+    finally:
+        con.close()
+    f = foto_fichero(p["name"], q)
+    if not f:
+        return {"error": "no photo"}, 404
+    if os.path.getsize(f) > FOTO_MAX:
+        return {"error": "photo too big (max 3 MB)"}, 413
+    with open(f, "rb") as fh:
+        datos = base64.b64encode(fh.read()).decode("ascii")
+    return {"mime": FOTO_EXT[os.path.splitext(f)[1].lower()], "data": datos, "file": os.path.basename(f)}
+
+
 aa.GET_ROUTES["/archive/player"] = aa.guarded(handle_player)
+aa.GET_ROUTES["/archive/foto"] = aa.guarded(handle_foto)
 aa.GET_ROUTES["/archive/ratings"] = aa.guarded(handle_ratings)

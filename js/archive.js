@@ -1622,13 +1622,33 @@ function arCardTitles(list, rivalWord) {
   return box;
 }
 
+// arriba a la derecha de la ficha: la foto que Victor haya puesto en archive/fotos/ del servidor (con el token; se guarda
+// para verla sin conexión) o, si no hay, un recuadro que dice qué nombre de fichero espera (al pulsarlo lo copia)
+function arPhotoSlot(d) {
+  const slot = arEl('div', 'pc-photo');
+  if (d.photo) {
+    arFetchJson('/archive/foto?id=' + d.id).then(({ data }) => {
+      if (!data || !data.data) return;
+      const im = arEl('img', '');
+      im.src = `data:${data.mime};base64,${data.data}`; im.alt = d.name; im.title = data.file;
+      slot.appendChild(im);
+    }).catch(() => { slot.classList.add('empty'); slot.textContent = '📷'; });
+    return slot;
+  }
+  slot.classList.add('empty');
+  slot.textContent = '📷';
+  const names = d.photo_names || [];
+  slot.title = names.length ? `No photo. Put it in /opt/tsumevault/archive/fotos/ as ${names.join(' or ')} (also .png or .webp). Click to copy the name.` : 'No photo';
+  slot.onclick = () => { if (names.length && navigator.clipboard) navigator.clipboard.writeText(names[0]).then(() => { slot.textContent = '✓'; setTimeout(() => { slot.textContent = '📷'; }, 1200); }).catch(() => { }); };
+  return slot;
+}
+
 function arRenderPlayer(view, d) {
   const i = d.info || {};
   const box = arEl('div', 'pc-view');
   view.appendChild(box);
   box.appendChild(arEl('h2', '', d.name));
   const top = arEl('div', 'pc-top');
-  if (d.photo) { const im = arEl('img', 'pc-photo'); im.src = d.photo; im.alt = ''; im.referrerPolicy = 'no-referrer'; im.onerror = () => im.remove(); top.appendChild(im); }
   const facts = arEl('div', 'pc-facts');
   const native = (i.native && i.native.length ? i.native : d.aliases.filter(a => /[^\u0000-\u024f]/.test(a))).slice(0, 3);
   if (native.length) facts.appendChild(arEl('div', 'pc-native', native.join(' · ')));
@@ -1649,6 +1669,7 @@ function arRenderPlayer(view, d) {
     facts.appendChild(arEl('div', 'pc-rating', `goratings: last seen ${last[0]}, Elo ${last[1]}`));
   }
   top.appendChild(facts);
+  top.appendChild(arPhotoSlot(d));
   box.appendChild(top);
   const svg = arEloSvg(d.ratings);
   if (svg) box.appendChild(svg);

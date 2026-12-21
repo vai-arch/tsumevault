@@ -48,7 +48,10 @@ os.makedirs(os.path.join(KDATA, "goratings"))
 open(os.path.join(KDATA, "goratings", "lista_2026-11-30.html"), "w").write("<html>ratings</html>")
 ARCH = os.path.join(tmp, "archive")                      # lo hecho a mano en el archivo de partidas
 os.makedirs(ARCH)
-for _n, _t in (("arreglos.json", '{"arreglos": []}'), ("audit_ack.json", "{}"), ("fotos_jugadores.txt", "Iyama Yuta\thttps://x/y.jpg\n")):
+for _n, _t in (("arreglos.json", '{"arreglos": []}'), ("audit_ack.json", "{}"), ):
+    open(os.path.join(ARCH, _n), "w").write(_t)
+os.makedirs(os.path.join(ARCH, "fotos"))
+for _n, _t in (("fotos/Q123.jpg", "jpg"),):
     open(os.path.join(ARCH, _n), "w").write(_t)
 try:
     db = os.path.join(tmp, "tsumeVault.db")
@@ -77,7 +80,7 @@ try:
     import tarfile
     af = os.path.join(bdir, "daily", "archivo_manual_2026-12-02.tar.gz")
     check("archivo: arreglos y avisos marcados copiados (el año de corte no existe: no pasa nada)",
-          os.path.exists(af) and sorted(tarfile.open(af).getnames()) == ["arreglos.json", "audit_ack.json", "fotos_jugadores.txt"] and "archivo_manual_2026-12-02.tar.gz" in r.stdout, r.stdout)
+          os.path.exists(af) and sorted(tarfile.open(af).getnames()) == ["arreglos.json", "audit_ack.json", "fotos", "fotos/Q123.jpg"] and "archivo_manual_2026-12-02.tar.gz" in r.stdout, r.stdout)
     gf = os.path.join(bdir, "daily", "goratings_2026-12-02.tar.gz")
     check("goratings: las páginas semanales de ratings, copiadas", os.path.exists(gf)
           and tarfile.open(gf).getnames() == ["goratings", "goratings/lista_2026-11-30.html"] and "goratings_2026-12-02.tar.gz" in r.stdout, r.stdout)

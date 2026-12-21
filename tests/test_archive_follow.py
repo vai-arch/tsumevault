@@ -162,14 +162,24 @@ con.execute("INSERT INTO ar_player_info (player_id, wikidata, goratings, birth, 
             (P["Ichiriki"], "Q123", "1500", "1997-06-10", "Ichiriki Ryo is a Japanese professional Go player.", 8, 3550, "2026-12-21", "一力遼"))
 con.executemany("INSERT INTO ar_player_ratings VALUES (?,?,?,?)", [(P["Ichiriki"], "2026-12-14", 9, 3540), (P["Ichiriki"], "2026-12-21", 8, 3550)])
 con.commit()
-open(os.path.join(TMP, "fotos_jugadores.txt"), "w", encoding="utf-8").write("# mis fotos\nIchiriki\thttps://example.org/ichiriki.jpg\n")
+os.makedirs(os.path.join(TMP, "fotos"))
+open(os.path.join(TMP, "fotos", "Q123.png"), "wb").write(b"\x89PNG-ichiriki")
+open(os.path.join(TMP, "fotos", "Iyama.jpg"), "wb").write(b"JPG-iyama")
+open(os.path.join(TMP, "fotos", "Otake.gif"), "wb").write(b"no")
 pc = aa.GET_ROUTES["/archive/player"]({"name": ["Ichiriki"]})
 check("ficha: título con el rival y el marcador", [(t["tournament"], t["edition"], t["score"], t["rival"]) for t in pc["titles"]] == [("Meijin", "51st", "4–1", "Iyama")], pc["titles"])
 pi = apl.handle_player({"id": [str(P["Iyama"])]})
 check("ficha: la final perdida, en el otro", [(t["tournament"], t["rival"]) for t in pi["finals"]] == [("Meijin", "Ichiriki")] and not pi["titles"], pi)
 check("ficha: datos, rating e historia", pc["info"]["wikidata_url"].endswith("/Q123") and pc["info"]["goratings_url"].endswith("/players/1500.html")
       and pc["info"]["native"] == ["一力遼"] and pc["ratings"] == [["2026-12-14", 3540, 9], ["2026-12-21", 3550, 8]], pc["info"])
-check("ficha: foto solo de fotos_jugadores.txt", pc["photo"] == "https://example.org/ichiriki.jpg" and pi["photo"] is None)
+import base64
+check("ficha: foto por el Q de Wikidata (Ichiriki) o por el nombre (Iyama)", pc["photo"] is True and pi["photo"] is True
+      and pc["photo_names"] == ["Q123.jpg", "Ichiriki.jpg"] and pi["photo_names"] == ["Iyama.jpg"], (pc["photo_names"], pi["photo_names"]))
+fi = apl.handle_foto({"id": [str(P["Ichiriki"])]})
+check("foto: servida en base64 con su tipo", fi["mime"] == "image/png" and base64.b64decode(fi["data"]) == b"\x89PNG-ichiriki", fi)
+check("foto: sin foto (o con una extensión que no vale) → 404", apl.handle_foto({"id": [str(P["Otake"])]})[1] == 404
+      and apl.handle_player({"name": ["Otake"]})["photo"] is False)
+check("foto: un nombre con barras no sale de la carpeta", apl.foto_nombres("../x", None) == [] and apl.foto_nombres("a/b", "Q1") == ["Q1"])
 check("ficha: nuestras partidas y rivales", pc["stats"]["games"] == 8 and pc["opponents"][0]["name"] == "Iyama" and pc["opponents"][0]["games"] == 5
       and pc["stats"]["wins"] + pc["stats"]["losses"] == 8, (pc["stats"], pc["opponents"]))
 check("ficha: sin info → info None", pi["info"] is None and pi["ratings"] == [])
