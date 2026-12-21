@@ -1449,6 +1449,7 @@ function arRenderChampions(box, d) {
 
 // auditoría: misma presentación que la de la base de la app (tsumevault.html, F11)
 const AR_SEV_COLOR = { ERROR: '#e5484d', WARNING: '#c9a86a', INFO: '#6a9fc9', PASS: '#4a915f', SKIP: '#777' };
+let arAuditShowAck = false;   // «Show acknowledged»: enseña también los avisos marcados
 async function arRenderAudit(box, seq, corte) {
   // corte: año a partir del cual se mira (lo guarda el servidor); undefined = el guardado
   const r = await syncFetch('/archive/audit?summary=1' + (corte === undefined ? '' : '&corte=' + encodeURIComponent(corte)));
@@ -1456,6 +1457,7 @@ async function arRenderAudit(box, seq, corte) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const rep = await r.json();
   if (seq !== arViewSeq) return;
+  const again = () => arRenderAudit(box, seq).catch(e => { box.textContent = 'KO: ' + e.message; });
   box.innerHTML = '';
   arViewTop(box);
   box.appendChild(arEl('h2', '', 'Archive audit'));
@@ -1469,42 +1471,91 @@ async function arRenderAudit(box, seq, corte) {
   inp.onchange = () => { const v = inp.value.trim(); if (v === '' || /^\d{4}$/.test(v)) arRenderAudit(box, seq, v).catch(e => { box.textContent = 'KO: ' + e.message; }); };
   cut.appendChild(inp);
   box.appendChild(cut);
+  const sa = arEl('label', 'facts', '');
+  const cb = arEl('input', '');
+  cb.type = 'checkbox'; cb.checked = arAuditShowAck;
+  cb.onchange = () => { arAuditShowAck = cb.checked; again(); };
+  sa.appendChild(cb);
+  sa.appendChild(document.createTextNode(` Show acknowledged (${rep.acked | 0})`));
+  box.appendChild(sa);
   const checks = rep.checks || [];
-  const bad = checks.filter(c => c.severity !== 'PASS');
+  const bad = checks.filter(c => c.severity !== 'PASS' || (arAuditShowAck && c.acked));
   for (const c of bad) {
     const row = arEl('div', 'au-row');
     const sev = arEl('span', 'sev', c.severity);
     sev.style.color = AR_SEV_COLOR[c.severity] || 'var(--dim)';
     row.appendChild(sev);
     row.appendChild(arEl('span', 'id', String(c.id)));
-    row.appendChild(arEl('span', 'tt', `${c.title} (${c.count}${c.hidden ? ` +${c.hidden} before ${rep.corte}` : ''})`));
+    const extra = [c.acked ? `${c.acked} ack` : '', c.hidden ? `+${c.hidden} before ${rep.corte}` : ''].filter(Boolean).join(' · ');
+    row.appendChild(arEl('span', 'tt', `${c.title} (${c.count}${extra ? ' · ' + extra : ''})`));
     const det = arEl('div', 'det');
     det.style.display = 'none';
     det.onclick = (ev) => ev.stopPropagation();
     row.appendChild(det);
-    row.onclick = () => arAuditDetail(c, det);
+    row.onclick = () => arAuditDetail(c, det, again);
     box.appendChild(row);
   }
   const ocultos = checks.reduce((a, c) => a + (c.hidden || 0), 0);
   box.appendChild(arEl('div', 'fv-note', (bad.length ? `+ ${checks.length - bad.length} checks in PASS` : `✔ All ${checks.length} checks PASS`)
-    + (ocultos ? ` · ${ocultos} hidden before ${rep.corte}` : '')));
+    + (ocultos ? ` · ${ocultos} hidden before ${rep.corte}` : '') + (rep.acked ? ` · ${rep.acked} acknowledged` : '')));
 }
 
-async function arAuditDetail(c, det) {
+// un aviso para leer: su JSON sin las claves internas (_key, _nota, _fecha)
+function arAuditText(e) {
+  return JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('_'))));
+}
+
+async function arAuditAck(c, params, again) {
+  const r = await syncFetch(`/archive/audit_ack?check=${encodeURIComponent(c.id)}&${params}`);
+  if (!r.ok) { alert('KO: ' + ((await r.json().catch(() => ({}))).error || r.status)); return; }
+  again();
+}
+
+async function arAuditDetail(c, det, again) {
   if (det.style.display !== 'none') { det.style.display = 'none'; return; }
   det.style.display = 'block';
   if (det.dataset.loaded) return;
   det.textContent = 'Loading…';
   try {
-    const r = await syncFetch('/archive/audit?check=' + encodeURIComponent(c.id));
+    const r = await syncFetch('/archive/audit?verbose=1&check=' + encodeURIComponent(c.id) + (arAuditShowAck ? '&show_acked=1' : ''));
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const full = ((await r.json()).checks || [])[0];
     det.textContent = '';
     if (full && full.note) det.appendChild(arEl('div', 'fv-note', full.note));
-    const pre = arEl('pre', '');
     const ex = (full && full.examples) || [];
-    pre.textContent = ex.length ? JSON.stringify(ex, null, 1) + (full.count > ex.length ? `\n… (${full.count} in total, showing ${ex.length})` : '') : '(no examples)';
-    det.appendChild(pre);
+    const ackable = !/^[AT]/.test(String(c.id));
+    if (ackable && ex.length > 1) {
+      const all = arEl('button', 'ctrl-btn', `Ack all ${ex.length}`);
+      all.onclick = () => {
+        const nota = prompt(`Acknowledge the ${ex.length} current warnings of ${c.id}? Note (optional):`, '');
+        if (nota !== null) arAuditAck(c, 'all=1&nota=' + encodeURIComponent(nota), again);
+      };
+      det.appendChild(all);
+    }
+    const list = arEl('div', 'au-ex');
+    for (const e of ex) {
+      const line = arEl('div', 'au-exl');
+      line.appendChild(arEl('code', '', arAuditText(e)));
+      if (ackable && e._key) {
+        const b = arEl('button', 'ctrl-btn', 'Ack');
+        b.onclick = () => {
+          const nota = prompt('Acknowledge this warning. Note (optional):', '');
+          if (nota !== null) arAuditAck(c, `key=${encodeURIComponent(e._key)}&nota=${encodeURIComponent(nota)}`, again);
+        };
+        line.appendChild(b);
+      }
+      list.appendChild(line);
+    }
+    for (const e of (full && full.acked_examples) || []) {
+      const line = arEl('div', 'au-exl ack');
+      line.appendChild(arEl('code', '', `✓ ${e._fecha || ''} ${e._nota ? '«' + e._nota + '» ' : ''}${arAuditText(e)}`));
+      const b = arEl('button', 'ctrl-btn', 'Un-ack');
+      b.onclick = () => arAuditAck(c, `key=${encodeURIComponent(e._key)}&off=1`, again);
+      line.appendChild(b);
+      list.appendChild(line);
+    }
+    if (!list.children.length) list.appendChild(arEl('div', 'fv-note', '(no examples)'));
+    det.appendChild(list);
     det.dataset.loaded = '1';
   } catch (e) { det.textContent = 'KO: ' + e.message; }
 }

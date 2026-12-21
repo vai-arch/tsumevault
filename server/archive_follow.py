@@ -5,6 +5,7 @@ Solo lectura de archive.db, como archive_api.py (que registra estas rutas):
     /archive/edition?id=<n>           una edición por fases: serie por el título, ligas, rondas; con su campeón
     /archive/champions?tournament=s   campeón de cada edición y títulos por jugador
     /archive/agenda[?from=…&to=…]     calendario de GtE de los seguidos (por defecto, de hace 7 días a dentro de 60)
+    /archive/audit_ack?check=ID&key=K[&nota=…][&off=1] | ?check=ID&all=1   marca avisos ya sabidos (audit_ack.json)
     /archive/audit[?summary=1][&check=ID,…][&verbose=1][&skip_integrity=1][&corte=AAAA]   corte: guarda el año de corte («» lo quita)
                                       comprobaciones de coherencia, con la misma forma que /db/audit de la app
 
@@ -17,6 +18,7 @@ auditoría, para detectar diferencias.
 """
 import collections
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -880,21 +882,82 @@ def aplicar_corte(con, checks, corte):
     return out
 
 
+def _audit_completo(skip):
+    """La auditoría entera, guardada mientras no cambien archive.db ni los SGF del servidor."""
+    con = aa._connect()
+    try:
+        key = (os.stat(aa.db_path()).st_mtime_ns, len(aa.sgf_ids()), skip, _today().isoformat())
+        if _AUDIT_CACHE["key"] != key:
+            _AUDIT_CACHE.update(key=key, checks=run_audit(con, limit=None, skip_integrity=skip))
+        return _AUDIT_CACHE["checks"]
+    finally:
+        con.close()
+
+
+# ── avisos marcados («acknowledged»): ya sabemos que están y no tienen arreglo por ahora ──
+SIN_ACK = ("A", "T")                                          # la integridad de la base no se marca: se arregla
+
+
+def _ack_path():
+    return os.path.join(os.path.dirname(aa.db_path()), "audit_ack.json")
+
+
+def ack_key(cid, ejemplo):
+    """La marca va con el contenido del aviso: si cambia («3 de 16» → «5 de 16»), vuelve a salir."""
+    txt = json.dumps({k: v for k, v in ejemplo.items() if not k.startswith("_")}, sort_keys=True, ensure_ascii=False)
+    return f"{cid}:" + hashlib.sha1(txt.encode("utf-8")).hexdigest()[:16]
+
+
+def leer_acks():
+    try:
+        with open(_ack_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def guardar_acks(acks):
+    p = _ack_path()
+    with open(p + ".new", "w", encoding="utf-8") as f:
+        json.dump(acks, f, ensure_ascii=False, indent=1, sort_keys=True)
+    os.replace(p + ".new", p)
+
+
+def aplicar_acks(checks, acks, mostrar=False):
+    """Quita los avisos marcados de cada check (acked: cuántos; con mostrar, la lista con su nota) y pone a cada ejemplo
+    su clave (_key) para marcarlo. Las marcas de avisos que ya no salen se olvidan. Devuelve (checks, acks que siguen)."""
+    vivos, out = {}, []
+    for c in checks:
+        if str(c["id"]).startswith(SIN_ACK) or not c.get("examples"):
+            out.append(c); continue
+        quedan, marcados = [], []
+        for e in c["examples"]:
+            k = ack_key(c["id"], e)
+            if k in acks:
+                vivos[k] = acks[k]
+                marcados.append(dict(e, _key=k, _nota=acks[k].get("nota", ""), _fecha=acks[k].get("fecha", "")))
+            else:
+                quedan.append(dict(e, _key=k))
+        c = dict(c, examples=quedan, count=c["count"] - len(marcados), acked=len(marcados))
+        if mostrar:
+            c["acked_examples"] = marcados
+        if not c["count"] and c["severity"] != "SKIP":
+            c["severity"] = "PASS"
+        out.append(c)
+    return out, vivos
+
+
 def handle_audit(qs):
     """La auditoría entera tarda unos segundos con el archivo completo: se guarda mientras no cambien archive.db
     ni los SGF del servidor (ver el detalle de un check no la repite)."""
     verbose = aa._one(qs, "verbose") == "1"
     skip = aa._one(qs, "skip_integrity") == "1"
-    con = aa._connect()
-    try:
-        key = (os.stat(aa.db_path()).st_mtime_ns, len(aa.sgf_ids()), skip, _today().isoformat())
-        if _AUDIT_CACHE["key"] == key:
-            checks = _AUDIT_CACHE["checks"]
-        else:
-            checks = run_audit(con, limit=None, skip_integrity=skip)
-            _AUDIT_CACHE.update(key=key, checks=checks)
-    finally:
-        con.close()
+    checks = _audit_completo(skip)
+    acks = leer_acks()
+    checks, vivos = aplicar_acks(checks, acks, aa._one(qs, "show_acked") == "1")
+    if len(vivos) != len(acks) and not skip:                  # lo marcado que ya no sale (arreglado): fuera
+        guardar_acks(vivos)
     corte = audit_corte(qs["corte"][0]) if "corte" in qs else audit_corte()
     con = aa._connect()
     try:
@@ -904,7 +967,7 @@ def handle_audit(qs):
     checks = [dict(c, examples=c["examples"] if verbose else c["examples"][:20]) if "examples" in c else dict(c) for c in checks]
     total = checks.pop()["elapsed_ms"] if checks and checks[-1]["id"] == "T" else 0
     n = collections.Counter(c["severity"] for c in checks)
-    rep = {"checks": checks, "elapsed_ms": total, "ok": n["ERROR"] == 0, "corte": corte,
+    rep = {"checks": checks, "elapsed_ms": total, "ok": n["ERROR"] == 0, "corte": corte, "acked": sum(c.get("acked", 0) for c in checks),
            "summary": {"errors": n["ERROR"], "warnings": n["WARNING"], "info": n["INFO"], "pass": n["PASS"], "checks_total": len(checks)}}
     wanted = {c.strip() for c in (aa._one(qs, "check") or "").split(",") if c.strip()}
     if wanted:
@@ -912,7 +975,37 @@ def handle_audit(qs):
     if aa._one(qs, "summary") == "1":
         for c in rep["checks"]:
             c["examples"] = []
+            c.pop("acked_examples", None)
     return rep
+
+
+def handle_audit_ack(qs):
+    """/archive/audit_ack?check=ID&key=K[&nota=…]: marca un aviso; &off=1 lo desmarca; &all=1 (sin key) marca todos los
+    que el check tiene ahora (los que salgan después se verán). Responde {"ok", "acked"}."""
+    cid = aa._one(qs, "check") or ""
+    if not cid or str(cid).startswith(SIN_ACK):
+        return {"error": "ese check no se puede marcar"}, 400
+    check = next((c for c in _audit_completo(False) if str(c["id"]) == cid), None)
+    if check is None:
+        return {"error": "no existe ese check"}, 404
+    acks = leer_acks()
+    nota = (aa._one(qs, "nota") or "")[:200]
+    hoy = _today().isoformat()
+    actuales = {ack_key(cid, e): e for e in check.get("examples", [])}
+    if aa._one(qs, "all") == "1":
+        quiero = list(actuales)
+    else:
+        k = aa._one(qs, "key") or ""
+        if aa._one(qs, "off") == "1":
+            acks.pop(k, None); guardar_acks(acks)
+            return {"ok": True, "acked": 0}
+        if k not in actuales:
+            return {"error": "ese aviso ya no está"}, 404
+        quiero = [k]
+    for k in quiero:
+        acks[k] = {"check": cid, "aviso": actuales[k], "nota": nota or acks.get(k, {}).get("nota", ""), "fecha": acks.get(k, {}).get("fecha", hoy)}
+    guardar_acks(acks)
+    return {"ok": True, "acked": len(quiero)}
 
 
 NEW_DAYS = 14
@@ -950,6 +1043,7 @@ ROUTES = {
     "/archive/edition": handle_edition,
     "/archive/champions": handle_champions,
     "/archive/audit": handle_audit,
+    "/archive/audit_ack": handle_audit_ack,
     "/archive/agenda": handle_agenda,
 }
 aa.GET_ROUTES.update({k: aa.guarded(v) for k, v in ROUTES.items()})

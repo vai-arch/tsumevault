@@ -194,6 +194,22 @@ check("corte: guarda el año, oculta lo de antes (y lo cuenta) y deja los de est
       and cby["P2"]["count"] == 0 and cby["P2"]["hidden"] == 1 and cby["P2"]["severity"] == "PASS" and cby["S3"]["count"] == by["S3"]["count"], cby["P2"])
 check("corte: se queda entre llamadas y «» lo quita", af.handle_audit({"skip_integrity": ["1"]})["corte"] == 2100
       and af.handle_audit({"skip_integrity": ["1"], "corte": [""]})["corte"] is None and af.audit_corte() is None)
+# avisos marcados (acknowledged)
+p7 = af.handle_audit({"check": ["P7"]})["checks"][0]
+k7 = p7["examples"][0]["_key"]
+check("ack: cada ejemplo lleva su clave", p7["count"] == 1 and k7.startswith("P7:"), p7)
+check("ack: no se marca la integridad de la base", af.handle_audit_ack({"check": ["A1"], "all": ["1"]})[1] == 400)
+check("ack: se marca uno, con su nota", af.handle_audit_ack({"check": ["P7"], "key": [k7], "nota": ["no hay fuente"]}) == {"ok": True, "acked": 1})
+m7 = af.handle_audit({"check": ["P7"], "show_acked": ["1"]})["checks"][0]
+check("ack: lo marcado no cuenta, el check pasa a PASS y con show_acked se ve con su nota",
+      m7["count"] == 0 and m7["acked"] == 1 and m7["severity"] == "PASS" and m7["acked_examples"][0]["_nota"] == "no hay fuente", m7)
+check("ack: se desmarca", af.handle_audit_ack({"check": ["P7"], "key": [k7], "off": ["1"]})["ok"] and af.handle_audit({"check": ["P7"]})["checks"][0]["count"] == 1)
+check("ack: all=1 marca todos los de ahora", af.handle_audit_ack({"check": ["P7"], "all": ["1"]})["acked"] == 1 and af.handle_audit({"check": ["P7"]})["checks"][0]["count"] == 0)
+acks = af.leer_acks(); acks["P7:viejo"] = {"check": "P7"}; af.guardar_acks(acks)
+af.handle_audit({})
+check("ack: lo marcado que ya no sale se olvida", "P7:viejo" not in af.leer_acks() and k7 in af.leer_acks())
+check("ack: si el aviso cambia, cambia su clave (vuelve a salir)", af.ack_key("K4", {"detail": "3 de 16"}) != af.ack_key("K4", {"detail": "5 de 16"}))
+af.guardar_acks({})
 check("?summary=1 vacía los ejemplos", all(not c["examples"] for c in af.handle_audit({"skip_integrity": ["1"], "summary": ["1"]})["checks"]))
 check("rutas registradas en archive_api", {"/archive/follow", "/archive/edition", "/archive/champions", "/archive/audit", "/archive/agenda"} <= set(aa.GET_ROUTES))
 # ── «New»: partidas que han conseguido su SGF en los últimos días ──

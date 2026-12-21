@@ -358,3 +358,11 @@ competición configurada lo decide su fase).
   nombra edición). Se guarda en el servidor (archive/audit_corte.json, junto a archive.db; la pasada diaria no lo toca) y vale
   para todos los dispositivos. Cada check dice cuántos ha ocultado («+N before AAAA»). Los de integridad (A) y estado actual (S)
   no se cortan. Vacío = sin corte (por defecto).
+
+### Audit: avisos marcados (21-dic, rama `audit-ack`)
+
+- Cada ejemplo del detalle de un check tiene «Ack» (con nota opcional); «Ack all» marca todos los que el check tiene ahora.
+  Se guarda en el servidor (archive/audit_ack.json, junto a archive.db). La marca va con el contenido del aviso: si cambia,
+  vuelve a salir; si deja de salir (se arregló), la marca se olvida sola. Lo marcado no cuenta y, si no queda nada, el check
+  pasa a PASS; «Show acknowledged» lo enseña con su nota y fecha, y deja desmarcarlo. La integridad de la base (A) no se marca.
+- Objetivo: Audit a cero (año de corte, arreglar lo que se pueda y marcar lo que no tiene arreglo), para que lo nuevo se vea.
