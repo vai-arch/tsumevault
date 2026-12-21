@@ -12,6 +12,7 @@ Se registra solo en archive_api.GET_ROUTES al importarlo (archive_api lo importa
 """
 import base64
 import collections
+import json
 import os
 import re
 import threading
@@ -54,6 +55,20 @@ def foto_fichero(key):
         if base == key and ext.lower() in FOTO_EXT and os.path.isfile(p) and not os.path.islink(p):
             return p
     return None
+
+
+ETIQUETAS = (("baduk.or.kr", "Korea Baduk Association"), ("nihonkiin.or.jp", "Nihon Ki-in"), ("kansaikiin.jp", "Kansai Ki-in"),
+             ("weiqi.org.cn", "Chinese Weiqi Association"), ("haifong.org", "Taiwan Chi Yuan"))
+
+
+def etiqueta_enlace(url):
+    """Nombre para un enlace de la ficha: la asociación si se conoce; si no, el dominio."""
+    m = re.match(r"https?://([^/:?#]+)", url or "", re.I)
+    host = (m.group(1) if m else url or "").lower()
+    for d, nombre in ETIQUETAS:
+        if host == d or host.endswith("." + d):
+            return nombre
+    return host[4:] if host.startswith("www.") else host
 
 
 def _tiene(con, tabla):
@@ -159,6 +174,10 @@ def handle_player(qs):
             if r:
                 i = dict(r)
                 i["native"] = [x for x in (i.get("native") or "").split("|") if x]
+                try:
+                    i["links"] = [{"url": u, "label": etiqueta_enlace(u)} for u in json.loads(i.get("links") or "[]")]
+                except ValueError:
+                    i["links"] = []
                 i["wikidata_url"] = f"https://www.wikidata.org/wiki/{i['wikidata']}" if i.get("wikidata") else None
                 i["goratings_url"] = f"https://www.goratings.org/en/players/{i['goratings']}.html" if i.get("goratings") else None
                 d["info"] = i

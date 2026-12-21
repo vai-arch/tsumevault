@@ -8,6 +8,9 @@ biografía y palmarés. Fotos no: hay un hueco para que Victor ponga las suyas a
   - goratings: la lista de `/en/` una vez por semana → `kifudata/goratings/lista_AAAA-MM-DD.html` + `descargas.tsv`.
     robots.txt lo permite todo; no hay condiciones de uso publicadas. Las listas pasadas no se pueden volver a bajar:
     se guardan todas, van al backup diario del servidor (`goratings_*.tar.gz`) y al PC (`kifu_sync bajar`).
+  - goratings, página de cada jugador de la lista (decisión de Victor, 21-dic): solo para guardar sus enlaces a otras webs
+    (su ficha de la asociación coreana en baduk.or.kr, Nihon Ki-in…) en `kifudata/goratings/enlaces.tsv`. 200 al día, una vez
+    por jugador y al año otra. La ficha los enseña con el nombre de la asociación.
   - Wikidata: una consulta SPARQL semanal de los jugadores de Go → `kifudata/wikidata/jugadores_AAAA-MM-DD.json`
     (las 4 últimas). Sin imágenes. El id de goratings de Wikidata se busca por la etiqueta de la propiedad.
   - Wikipedia en inglés: resumen (`/page/summary/`) de los enlazados con ≥10 partidas, renovado a los 180 días, 300/día

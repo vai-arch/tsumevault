@@ -98,6 +98,21 @@ check("resumen", res["con_wikidata"] == 2 and res["con_goratings"] == 3 and res[
 res2 = jugadores.aplicar(con, DATA, avisos.append)
 check("se puede rehacer (borra y vuelve a llenar)", con.execute("SELECT COUNT(*) FROM ar_player_info").fetchone()[0] == len(info))
 
+# ── enlaces de la página de jugador de goratings ──
+PAG = ('<html><a href="../index.html">Ratings</a><a href="https://www.goratings.org/en/players/1313.html">x</a>'
+       '<a href="https://www.baduk.or.kr/record/player_view.asp?pkey=10000735&amp;x=1">Korea Baduk Association</a>'
+       "<a href='http://www.nihonkiin.or.jp/player/htm/ki000001.htm'>Nihon Ki-in</a>"
+       '<a href="https://www.baduk.or.kr/record/player_view.asp?pkey=10000735&amp;x=1">otra vez</a>'
+       '<a href="https://www.go4go.net/">go4go</a><a href="https://play.google.com/store/apps/x">app</a><a href="mailto:a@b">m</a></html>')
+check("enlaces: los externos de la página, sin el pie ni repetidos, con &amp; bien",
+      jugadores.enlaces_externos(PAG) == ["https://www.baduk.or.kr/record/player_view.asp?pkey=10000735&x=1", "http://www.nihonkiin.or.jp/player/htm/ki000001.htm"],
+      jugadores.enlaces_externos(PAG))
+open(os.path.join(DATA, "goratings", "enlaces.tsv"), "w").write(
+    'id\tfecha\tenlaces\n1313\t2026-12-20\t["https://www.baduk.or.kr/record/player_view.asp?pkey=10000735"]\n')
+jugadores.aplicar(con, DATA, avisos.append)
+lk = con.execute("SELECT links FROM ar_player_info WHERE player_id = 1").fetchone()[0]
+check("enlaces: van a la ficha del jugador", json.loads(lk) == ["https://www.baduk.or.kr/record/player_view.asp?pkey=10000735"], lk)
+
 # ── claves de las fotos: fijas para siempre ──
 check("clave de foto: sencilla", jugadores.clave_foto("Fujisawa Shūko") == "fujisawa-shuko" and jugadores.clave_foto("Wang Lei (2)") == "wang-lei-2"
       and jugadores.clave_foto("井山裕太") == "jugador")
@@ -162,6 +177,22 @@ check("Wikipedia: guarda el texto y el enlace, sin imágenes", kj["extract"].sta
 pedidas.clear()
 check("Wikipedia: lo reciente no se vuelve a pedir", jb.bajar_wikipedia(DATA, "2027-01-01", db=DB, log=log.append) == 0 and not pedidas)
 check("Wikipedia: a los 180 días sí", jb.bajar_wikipedia(DATA, "2027-07-01", db=DB, log=log.append) == 2)
+
+# páginas de jugador de goratings: las de la última lista que faltan, hasta el máximo
+pedidas.clear()
+def get_ficha(url, accept="text/html", data=None, timeout=90):
+    pedidas.append(url)
+    return (PAG if "1313" in url else "<html>sin enlaces</html>").encode()
+jb.get = get_ficha
+os.remove(os.path.join(DATA, "goratings", "enlaces.tsv"))
+n = jb.bajar_goratings_fichas(DATA, "2026-12-28", log=log.append, maximo=3)
+check("fichas de goratings: hasta el máximo del día", n == 3 and pedidas[0] == "https://www.goratings.org/en/players/1313.html", pedidas)
+n = jb.bajar_goratings_fichas(DATA, "2026-12-29", log=log.append)
+e = jugadores.leer_enlaces(DATA)
+check("fichas de goratings: al día siguiente, las que faltan; luego, ninguna", n == 2 and len(e) == 5 and e["1313"][1][0].startswith("https://www.baduk.or.kr")
+      and e["9999"][1] == [] and jb.bajar_goratings_fichas(DATA, "2026-12-30", log=log.append) == 0, e)
+check("fichas de goratings: al año se vuelven a mirar", jb.bajar_goratings_fichas(DATA, "2027-12-29", log=log.append) == 5)
+jb.get = falso_get
 
 # Wikidata: la consulta (se sustituye sparql)
 consultas = []

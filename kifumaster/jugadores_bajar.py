@@ -9,6 +9,8 @@ Qué baja y cada cuánto:
   - goratings (www.goratings.org/en/, la lista de ratings): una vez por semana → goratings/lista_AAAA-MM-DD.html y una
     línea en goratings/descargas.tsv. Una sola página; su robots.txt lo permite todo. Las listas viejas no se pueden
     volver a bajar: se guardan todas (van al backup del servidor y al PC).
+  - goratings, la página de cada jugador de la lista (/en/players/<id>.html): solo para guardar sus enlaces a otras webs
+    (su ficha en baduk.or.kr, la Nihon Ki-in…) en goratings/enlaces.tsv. Hasta 200 al día, una vez por jugador y al año otra.
   - Wikidata (query.wikidata.org: la lista de jugadores de Go y sus datos en lotes de 150): una vez por semana →
     wikidata/jugadores_AAAA-MM-DD.json. Se quedan las 4 últimas. Sin fotos (no se pide la imagen).
   - Wikipedia en inglés (API REST, /page/summary/): el resumen del artículo de los jugadores enlazados con al menos 10
@@ -31,6 +33,9 @@ WIKI_API = os.environ.get("WIKIPEDIA_API", "https://en.wikipedia.org/api/rest_v1
 SEMANA = 7
 BIO_DIAS = 180
 BIO_MAX = 300
+GR_FICHAS_MAX = 200          # páginas de jugador de goratings al día (para sus enlaces a baduk.or.kr y demás)
+GR_FICHAS_DIAS = 365         # se vuelven a mirar al año
+GR_PLAYER = os.environ.get("GORATINGS_PLAYER", "https://www.goratings.org/en/players/{}.html")
 WD_GUARDAR = 4
 PAUSA = float(os.environ.get("JUGADORES_PAUSA", "1"))
 
@@ -135,6 +140,42 @@ def bajar_goratings(data_dir, hoy, forzar=False, simular=False, log=print):
         f.write(f"{hoy}\t{GORATINGS}\t{len(b)}\t{hashlib.sha1(b).hexdigest()}\t{len(filas)}\n")
     log(f"goratings: lista del {hoy} guardada ({len(filas)} jugadores; 1.º {filas[0]['name']} {filas[0]['elo']})")
     return 1
+
+
+def bajar_goratings_fichas(data_dir, hoy, simular=False, log=print, maximo=GR_FICHAS_MAX):
+    """De cada jugador de la última lista, su página de goratings, para guardar sus enlaces a otras webs (la ficha de la
+    asociación coreana en baduk.or.kr, la de la Nihon Ki-in…) en goratings/enlaces.tsv. Una vez, y al año otra vez."""
+    listas = jugadores.listas_goratings(data_dir)
+    if not listas:
+        log("goratings (fichas): aún no hay lista")
+        return 0
+    with open(listas[-1][1], encoding="utf-8", errors="replace") as f:
+        filas = jugadores.parse_goratings(f.read())
+    hechos = jugadores.leer_enlaces(data_dir)
+    falta = [r["id"] for r in filas if r["id"] not in hechos or _toca(hechos[r["id"]][0], GR_FICHAS_DIAS, hoy)]
+    log(f"goratings (fichas): {len(filas)} jugadores, faltan {len(falta)}; hoy hasta {maximo}")
+    if simular or not falta:
+        return 0
+    p = os.path.join(data_dir, "goratings", jugadores.ENLACES_TSV)
+    nuevo = not os.path.exists(p)
+    n = con_enlace = 0
+    with open(p, "a", encoding="utf-8") as out:
+        if nuevo:
+            out.write("id\tfecha\tenlaces\n")
+        for gid in falta[:maximo]:
+            try:
+                b = get(GR_PLAYER.format(urllib.parse.quote(gid, safe="")))
+            except urllib.error.HTTPError as e:
+                log(f"  {gid}: HTTP {e.code}")
+                continue
+            en = jugadores.enlaces_externos(b.decode("utf-8", "replace"))
+            out.write(f"{gid}\t{hoy}\t{json.dumps(en, ensure_ascii=False)}\n")
+            out.flush()
+            n += 1
+            con_enlace += bool(en)
+            time.sleep(PAUSA)
+    log(f"goratings (fichas): {n} páginas leídas, {con_enlace} con enlaces a otras webs")
+    return n
 
 
 def _v(b, k):
@@ -245,11 +286,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--forzar", action="store_true")
     ap.add_argument("--simular", action="store_true")
-    ap.add_argument("--solo", choices=("goratings", "wikidata", "wikipedia"))
+    ap.add_argument("--solo", choices=("goratings", "fichas", "wikidata", "wikipedia"))
     a = ap.parse_args(argv)
     hoy = _hoy()
     fallos = 0
     for nombre, f in (("goratings", lambda: bajar_goratings(DATA, hoy, a.forzar, a.simular)),
+                      ("fichas", lambda: bajar_goratings_fichas(DATA, hoy, simular=a.simular)),
                       ("wikidata", lambda: bajar_wikidata(DATA, hoy, a.forzar, a.simular)),
                       ("wikipedia", lambda: bajar_wikipedia(DATA, hoy, simular=a.simular))):
         if a.solo and a.solo != nombre:

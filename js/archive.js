@@ -1678,6 +1678,7 @@ function arRenderPlayer(view, d) {
   if (i.wiki_url) links.appendChild(arCardLink('Wikipedia', i.wiki_url));
   if (i.wikidata_url) links.appendChild(arCardLink('Wikidata', i.wikidata_url));
   if (i.goratings_url) links.appendChild(arCardLink('goratings', i.goratings_url));
+  for (const l of i.links || []) links.appendChild(arCardLink(l.label, l.url));   // de su página de goratings: baduk.or.kr…
   if (i.bio) links.appendChild(arEl('span', 'fv-note', 'Bio: Wikipedia, CC BY-SA'));
   const all = arEl('span', 'lnk', 'All games');
   all.title = 'Show their games in the Archive tab';

@@ -158,8 +158,9 @@ import archive_players as apl
 sys.path.insert(0, os.path.join(ROOT, "kifumaster"))
 import jugadores
 con.executescript(jugadores.SCHEMA)
-con.execute("INSERT INTO ar_player_info (player_id, wikidata, goratings, birth, bio, rank, elo, rating_date, native) VALUES (?,?,?,?,?,?,?,?,?)",
-            (P["Ichiriki"], "Q123", "1500", "1997-06-10", "Ichiriki Ryo is a Japanese professional Go player.", 8, 3550, "2026-12-21", "一力遼"))
+con.execute("INSERT INTO ar_player_info (player_id, wikidata, goratings, birth, bio, rank, elo, rating_date, native, links) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (P["Ichiriki"], "Q123", "1500", "1997-06-10", "Ichiriki Ryo is a Japanese professional Go player.", 8, 3550, "2026-12-21", "一力遼",
+             '["https://www.nihonkiin.or.jp/player/htm/ki000123.htm", "https://example.org/x"]'))
 con.executemany("INSERT INTO ar_player_ratings VALUES (?,?,?,?)", [(P["Ichiriki"], "2026-12-14", 9, 3540), (P["Ichiriki"], "2026-12-21", 8, 3550)])
 con.commit()
 jugadores.claves_foto(con, None, "2026-12-21")
@@ -172,6 +173,7 @@ pc = aa.GET_ROUTES["/archive/player"]({"name": ["Ichiriki"]})
 check("ficha: título con el rival y el marcador", [(t["tournament"], t["edition"], t["score"], t["rival"]) for t in pc["titles"]] == [("Meijin", "51st", "4–1", "Iyama")], pc["titles"])
 pi = apl.handle_player({"id": [str(P["Iyama"])]})
 check("ficha: la final perdida, en el otro", [(t["tournament"], t["rival"]) for t in pi["finals"]] == [("Meijin", "Ichiriki")] and not pi["titles"], pi)
+check("ficha: enlaces de goratings con su nombre", [l["label"] for l in pc["info"]["links"]] == ["Nihon Ki-in", "example.org"], pc["info"]["links"])
 check("ficha: datos, rating e historia", pc["info"]["wikidata_url"].endswith("/Q123") and pc["info"]["goratings_url"].endswith("/players/1500.html")
       and pc["info"]["native"] == ["一力遼"] and pc["ratings"] == [["2026-12-14", 3540, 9], ["2026-12-21", 3550, 8]], pc["info"])
 import base64

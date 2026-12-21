@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS ar_player_info (
   birth TEXT, death TEXT, birthplace TEXT, citizenship TEXT, sex TEXT,
   wiki_title TEXT, wiki_url TEXT, bio TEXT, bio_date TEXT,         -- resumen de la Wikipedia en inglés (CC BY-SA)
   rank INTEGER, elo INTEGER, rating_date TEXT,                     -- de la última lista de goratings en la que sale
+  links TEXT,                                                      -- JSON: enlaces de su página de goratings a otras webs (baduk.or.kr…)
   manual INTEGER NOT NULL DEFAULT 0                                -- 1 = enlazado a mano (jugadores_ids.txt)
 );
 CREATE TABLE IF NOT EXISTS ar_player_ratings (
@@ -146,6 +147,45 @@ def parse_goratings(texto):
         if f["id"] not in vistos:
             vistos.add(f["id"])
             out.append(f)
+    return out
+
+
+# enlaces de la página de cada jugador en goratings a otras webs (la asociación coreana, la Nihon Ki-in…): todos los externos
+# menos los del pie de la página (los que dan los datos, el algoritmo, la app)
+ENLACES_FUERA = ("goratings.org", "remi-coulom.fr", "go4go.net", "u-go.net", "kifumaster.org", "play.google.com", "apps.apple.com",
+                 "itunes.apple.com", "facebook.com", "twitter.com", "x.com")
+ENLACES_TSV = "enlaces.tsv"
+
+
+def enlaces_externos(texto):
+    """[url] de los enlaces de una página de jugador de goratings a otras webs (sin repetir, en orden)."""
+    out = []
+    for href in re.findall(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']""", texto or "", re.I):
+        href = html.unescape(href).strip()
+        m = re.match(r"https?://([^/:?#]+)", href, re.I)
+        if not m:
+            continue
+        host = m.group(1).lower()
+        if any(host == d or host.endswith("." + d) for d in ENLACES_FUERA) or href in out:
+            continue
+        out.append(href)
+    return out
+
+
+def leer_enlaces(data_dir):
+    """{id de goratings: (fecha, [url])} de goratings/enlaces.tsv (lo último de cada uno)."""
+    p = os.path.join(data_dir, "goratings", ENLACES_TSV)
+    out = {}
+    if not os.path.exists(p):
+        return out
+    with open(p, encoding="utf-8") as f:
+        for linea in f:
+            c = linea.rstrip("\n").split("\t")
+            if len(c) >= 3 and c[0] != "id":
+                try:
+                    out[c[0]] = (c[1], json.loads(c[2]))
+                except ValueError:
+                    pass
     return out
 
 
@@ -420,18 +460,20 @@ def aplicar(con, data_dir, warn=print):
                             (fecha, f["id"], f["rank"], f["name"], f["sex"], f["cc"], f["elo"], pid))
                 if pid is not None:
                     con.execute("INSERT OR REPLACE INTO ar_player_ratings VALUES (?,?,?,?)", (pid, fecha, f["rank"], f["elo"]))
+    enlaces = leer_enlaces(data_dir)
     # goratings guarda a quien ya no juega con su id de siempre: si no está en la última lista, el de su última aparición
     for pid in set(wd_de) | set(gr_de):
         j, g = wd_de.get(pid) or {}, gr_de.get(pid)
         wp = leer_wikipedia(data_dir, j["q"]) if j else None
         gid = g["id"] if g else j.get("goratings")
         con.execute("""INSERT INTO ar_player_info (player_id, wikidata, goratings, name_en, native, birth, death, birthplace, citizenship, sex,
-                       wiki_title, wiki_url, bio, bio_date, rank, elo, rating_date, manual) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       wiki_title, wiki_url, bio, bio_date, rank, elo, rating_date, manual, links) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (pid, j.get("q"), gid, j.get("en") or (g or {}).get("name"), "|".join(j.get("natives") or []) or None,
                      j.get("birth"), j.get("death"), j.get("birthplace"), j.get("citizenship"), j.get("sex") or (g or {}).get("sex"),
                      j.get("wiki"), (wp or {}).get("url") or (f"https://en.wikipedia.org/wiki/{j['wiki'].replace(' ', '_')}" if j.get("wiki") else None),
                      (wp or {}).get("extract"), (wp or {}).get("fetched"), g["rank"] if g else None, g["elo"] if g else None,
-                     ult if g else None, int(pid in manual)))
+                     ult if g else None, int(pid in manual),
+                     json.dumps(enlaces[gid][1]) if gid in enlaces and enlaces[gid][1] else None))
     for p in pend:
         con.execute("INSERT INTO ar_player_pending VALUES (?,?,?,?,?,?,?)",
                     (p["fuente"], p["nombre"], p.get("ref"), p["motivo"], p.get("candidatos"), p.get("rank"),
