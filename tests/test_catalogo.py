@@ -363,6 +363,10 @@ catalogo.apply_corrections(cc, faltan_, set(), av_.append)
 check("correcciones: la que aún no existe no avisa, se devuelve y luego se aplica", av_ == [] and faltan_ == {"f" * 32: [("ocultar", "")]}
       and cc.execute("SELECT visible FROM ar_games").fetchone() == (0,), (av_, faltan_))
 
+# GtE: la temporada del título de la página («2007 Korean Baduk League») dice la edición de una liga por temporadas
+check("GtE: temporada del título de la página", [catalogo.TEMPORADA.search(x).group(1) if catalogo.TEMPORADA.search(x) else None for x in
+      ("<h2>2007 Korean Baduk League</h2>", "<h2 class='t'> 2025-2026 Korea Baduk League</h2>", "<h2>5th Korea Baduk League</h2>")] == ["2007", "2025-2026", None])
+
 # jugadores_iguales.txt
 def juntos(sgf1, sgf2, fecha2="2025-06-01", res2="B+R"):
     c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)
