@@ -280,6 +280,10 @@ check('PC2: partidas mejoradas en el PC', J(FP({ pc: { done: 3, total: 40, last_
 check('Fox: más de 2 días sin bajar -> aviso', FP({ fox: { last_ok_at: '2026-11-12T04:30:12Z', last_error: 'x', games: 19 } }).warn.join() === 'Las partidas de Fox no se bajan desde hace más de 2 días');
 check('Fox: falló la última -> aviso con el motivo', FP({ fox: { last_ok_at: '2026-11-15T04:30:12Z', last_error: 'Fox no responde', games: 19 } }).warn.join() === 'Falló la última bajada de Fox (Fox no responde)');
 check('Fox: recién puesto el UID -> sin aviso', (r => r.level === 'ok' && r.lines[4][1] === 'sin bajadas todavía · 0 partidas')(FP({ fox: { last_ok_at: null, last_error: null, games: 0 } })));
+const VD = (o) => FP({ fox: null, videos: { key: true, channels: 2, ok_at: '2026-11-15T05:06:00Z', errors: [], library: 40, copies: 3, copies_bytes: 2147483648, pending: 5, copy_at: null, ...o } });
+check('Vídeos: al día -> línea sin aviso', (r => r.level === 'ok' && J(r.lines[4]) === J(['Vídeos', 'última revisión 2026-11-15 05:06 UTC · 40 en la biblioteca · 3 copias (2.0 GB) · 5 por copiar']))(VD({})), J(VD({}).lines));
+check('Vídeos: canal con error, sin clave y sin revisar -> aviso', VD({ errors: ['Alfa: x'] }).warn.join() === 'Vídeos: Alfa: x' && VD({ key: false }).warn.join().includes('clave') && VD({ ok_at: '2026-11-12T05:06:00Z' }).warn.join().includes('más de 2 días'));
+check('Vídeos: sin canales o servidor anterior -> sin línea', VD({ channels: 0 }).lines.length === 4 && FP({ fox: null, videos: null }).lines.length === 4);
 check('Fox: sin usuario -> sin línea', FP({ fox: null }).lines.length === 4);
 // ── Archivo en el servidor: pasada diaria y sincronización del PC ──
 const AR = (o) => { const x = JSON.parse(J(ST)); x.archivo = o; return x; };

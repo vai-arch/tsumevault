@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0c08">
+  <title>TsumeVault · Videos</title>
+  <link rel="icon" href="img/icons/icon-192.png">
+  <!-- VA1 (docs/WORKPLAN_VIDEOS.md): biblioteca de vídeos. Mismo origen que tsumevault.html: comparte servidor y token por
+       localStorage (js/board_core.js). El reproductor es el de YouTube, incrustado (js/videos.js). -->
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Noto+Serif+JP:wght@300;400&display=swap');
+    :root { --bg:#0e0c08; --panel:#161410; --border:#2e2a1e; --border2:#3a3526; --gold:#d4a84a; --gold-dim:#7a5e22; --text:#ede4cc;
+            --dim:#a89880; --dim2:#7a6e60; --accent:#d45030; --ok:#4a8a50; --ok-bright:#5cb868; --mono:'IBM Plex Mono',monospace; --serif:'Noto Serif JP',serif; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 11px; overflow: hidden; }
+    button, input, select { font: inherit; }
+    #app { height: 100vh; height: 100dvh; display: grid; grid-template: "hdr hdr" 42px "left main" minmax(0, 1fr) / 430px minmax(0, 1fr); }
+    #hdr { grid-area: hdr; display: flex; align-items: center; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .logo { letter-spacing: .32em; color: var(--gold); text-transform: uppercase; }
+    .grow { flex: 1; }
+    .btn { background: transparent; border: 1px solid var(--border2); color: var(--dim); border-radius: 2px; padding: 4px 10px; min-height: 28px; cursor: pointer; white-space: nowrap; }
+    .btn:hover { color: var(--gold); border-color: var(--gold-dim); }
+    .btn.on { color: var(--gold); border-color: var(--gold-dim); }
+    .btn.ok { color: var(--ok-bright); border-color: var(--ok); }
+    .btn:disabled { opacity: .35; cursor: default; }
+    :focus-visible { outline: 1px solid var(--gold); outline-offset: 1px; }
+    #back { display: none; }
+    #off { color: var(--accent); display: none; }
+
+    #left { grid-area: left; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); position: relative; }
+    #tabs { display: flex; border-bottom: 1px solid var(--border); }
+    #tabs button { flex: 1; min-width: 0; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--dim); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; padding: 10px 0 8px; cursor: pointer; }
+    #tabs button.on { color: var(--gold); border-bottom-color: var(--gold); }
+    #tabs b { font-weight: 400; color: var(--ok-bright); letter-spacing: 0; }
+    #bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; border-bottom: 1px solid var(--border); }
+    #bar:empty { display: none; }
+    .fin { background: var(--bg); border: 1px solid var(--border2); color: var(--text); padding: 4px 7px; border-radius: 2px; min-height: 28px; min-width: 0; }
+    .fin:focus { outline: none; border-color: var(--gold-dim); }
+    input.fin { flex: 1 1 120px; } select.fin { flex: 0 1 auto; max-width: 160px; }
+    .flab { color: var(--dim); display: flex; align-items: center; gap: 5px; cursor: pointer; min-height: 28px; }
+    .h { flex: 1 1 100%; display: flex; gap: 8px; align-items: center; } .h .t { flex: 1; min-width: 0; color: var(--gold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    #list { flex: 1; overflow-y: auto; padding-bottom: 12px; }
+    #list.sel { padding-bottom: 64px; }
+    .sec { color: var(--gold-dim); font-size: 9px; letter-spacing: .25em; text-transform: uppercase; padding: 12px 10px 4px; }
+    .msg { color: var(--dim); padding: 24px 16px; text-align: center; line-height: 1.7; }
+    .more { display: block; margin: 10px auto; }
+
+    /* fila de vídeo: casilla · miniatura · texto · botón */
+    .v { display: flex; gap: 8px; padding: 6px 8px 6px 2px; align-items: center; cursor: pointer; }
+    .v:hover { background: rgba(212, 168, 74, .06); } .v.cur { background: rgba(212, 168, 74, .16); }
+    .v .ck { flex: 0 0 28px; align-self: stretch; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .v .ck input { width: 14px; height: 14px; accent-color: var(--gold); cursor: pointer; opacity: .45; } .v .ck input:checked, .v:hover .ck input { opacity: 1; }
+    .th { position: relative; flex: 0 0 112px; height: 63px; background: #000; border-radius: 2px; overflow: hidden; }
+    .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .th .d { position: absolute; right: 3px; bottom: 4px; background: rgba(0, 0, 0, .82); color: #fff; font-size: 9px; padding: 1px 3px; border-radius: 2px; }
+    .th .p { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
+    .v .x { flex: 1; min-width: 0; }
+    .v .n { color: var(--text); font-family: var(--serif); font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .v .s { color: var(--dim); font-size: 10px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .v .s i { font-style: normal; color: var(--gold-dim); } .v .s i.r { color: var(--accent); } .v .s i.g { color: var(--ok-bright); }
+    .v.dim .th, .v.dim .n { opacity: .5; }
+    .v .a { display: flex; gap: 4px; } .v .a .btn { padding: 0; width: 34px; height: 34px; font-size: 14px; }
+
+    /* canales y playlists */
+    .c { display: flex; gap: 10px; align-items: center; padding: 8px 10px; cursor: pointer; min-height: 46px; }
+    .c:hover { background: rgba(212, 168, 74, .06); }
+    .c img { width: 36px; height: 36px; border-radius: 50%; background: var(--border); }
+    .c .x { flex: 1; min-width: 0; } .c .n { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .c .s { color: var(--dim); font-size: 10px; margin-top: 2px; }
+    .c .s b { font-weight: 400; color: var(--ok-bright); } .c .s .r { color: var(--accent); white-space: normal; }
+    .c.gone { opacity: .55; }
+
+    #selbar { position: absolute; left: 0; right: 0; bottom: 0; display: none; gap: 6px; align-items: center; flex-wrap: wrap; padding: 9px 10px; background: var(--panel); border-top: 1px solid var(--gold-dim); }
+    #selbar .t { color: var(--gold); margin-right: auto; }
+
+    #main { grid-area: main; min-width: 0; overflow-y: auto; }
+    #empty { height: 100%; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center; color: var(--dim); letter-spacing: .2em; font-size: 10px; text-transform: uppercase; }
+    #empty span { font-size: 54px; opacity: .12; letter-spacing: 0; }
+    #view { display: none; max-width: calc((100dvh - 210px) * 16 / 9); min-width: min(100%, 480px); margin: 0 auto; }
+    #frame { position: relative; aspect-ratio: 16 / 9; background: #000; }
+    #frame iframe, #frame > div { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    #nope { display: none; flex-direction: column; gap: 14px; align-items: center; justify-content: center; text-align: center; padding: 20px; color: var(--dim); background: #000; line-height: 1.6; overflow-wrap: anywhere; }
+    #info { padding: 14px 16px 28px; }
+    #info h1 { font: 400 17px/1.4 var(--serif); color: var(--text); overflow-wrap: anywhere; }
+    #info .m { color: var(--dim); margin: 5px 0 12px; }
+    #acts { display: flex; flex-wrap: wrap; gap: 6px; } #acts .btn { min-height: 34px; padding: 4px 13px; }
+    .tg { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 12px; }
+    .chip { border: 1px solid var(--border2); border-radius: 12px; background: transparent; color: var(--dim); padding: 3px 10px; min-height: 26px; cursor: pointer; }
+    .chip:hover { color: var(--text); } .chip.on { background: rgba(212, 168, 74, .16); border-color: var(--gold-dim); color: var(--gold); }
+    #toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 20; display: none; gap: 12px; align-items: center; max-width: 92vw; padding: 9px 14px; background: #211d15; border: 1px solid var(--gold-dim); border-radius: 3px; line-height: 1.5; }
+    #toast button { background: none; border: 0; color: var(--gold); cursor: pointer; padding: 4px; }
+    dialog { margin: auto; background: var(--panel); color: var(--text); border: 1px solid var(--gold-dim); border-radius: 4px; padding: 14px; width: min(420px, 94vw); max-height: 80vh; overflow: auto; }
+    dialog::backdrop { background: rgba(0, 0, 0, .6); }
+    dialog h2 { font: 400 12px var(--mono); color: var(--gold); margin: 10px 0 6px; } dialog h2:first-child { margin-top: 0; }
+    .tr { display: flex; gap: 6px; margin-bottom: 5px; } .tr .fin { flex: 1; } .tr .btn { flex: 0 0 34px; padding: 0; }
+
+    @media (max-width: 1000px) { #app { grid-template-columns: 350px minmax(0, 1fr); } .th { flex-basis: 96px; height: 54px; } }
+    /* móvil: lista o vídeo, de uno en uno */
+    @media (max-width: 767px) {
+      #app { grid-template: "hdr" 42px "view" minmax(0, 1fr) / 100%; }
+      #left, #main { grid-area: view; } #left { border-right: 0; }
+      #app:not(.open) #main, #app.open #left { display: none; }
+      #app.open #back { display: inline-block; }
+      #view { max-width: none; min-width: 0; } #info { padding: 12px; }
+      .th { flex-basis: 112px; height: 63px; }
+    }
+    /* móvil en horizontal: el vídeo ocupa toda la pantalla */
+    @media (max-height: 480px) and (orientation: landscape) {
+      #app { grid-template: "hdr" 0 "view" minmax(0, 1fr) / 100%; }
+      #app.open #hdr { display: none; } #app:not(.open) { grid-template-rows: 42px minmax(0, 1fr); }
+      #left, #main { grid-area: view; } #app:not(.open) #main, #app.open #left { display: none; }
+      #view { max-width: none; } #frame { aspect-ratio: auto; height: 100dvh; }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+    <header id="hdr">
+      <button class="btn" id="back" title="Back to the list">← Back</button>
+      <span class="logo">Videos</span>
+      <span id="off" title="Showing the last list saved on this device. Changes need a connection">offline</span>
+      <span class="grow"></span>
+      <button class="btn" id="to-app" title="Back to TsumeVault">碁</button>
+    </header>
+    <section id="left">
+      <nav id="tabs">
+        <button data-tab="lib" title="Your videos: the ones you left halfway first, then the ones to watch">Library</button>
+        <button data-tab="ch" title="The channels you follow: choose whole playlists or single videos">Channels</button>
+        <button data-tab="new" title="New videos from your channels, waiting for you to add or dismiss them">New <b id="n-news"></b></button>
+        <button data-tab="cp" title="Backup copies on your PC">Copies</button>
+      </nav>
+      <div id="bar"></div>
+      <div id="list"></div>
+      <div id="selbar"></div>
+    </section>
+    <main id="main">
+      <div id="empty"><span>碁</span>Select a video</div>
+      <div id="view">
+        <div id="frame"><div id="yt"></div><div id="nope"></div></div>
+        <div id="info"></div>
+      </div>
+    </main>
+  </div>
+  <div id="toast" role="status"></div>
+  <dialog id="dlg"></dialog>
+  <script src="js/board_core.js"></script>
+  <script src="js/videos.js"></script>
+</body>
+
+</html>

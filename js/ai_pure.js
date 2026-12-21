@@ -396,6 +396,11 @@ function srvStatusSummary(s, ms, nowIso) {
   const fx = s.fox, fxAt = fx && fx.last_ok_at && Date.parse(fx.last_ok_at);
   if (fx && fxAt && now - fxAt > 2 * 86400000) warn.push('Las partidas de Fox no se bajan desde hace más de 2 días');
   else if (fx && fx.last_error) warn.push(`Falló la última bajada de Fox (${fx.last_error})`);
+  // VS5: biblioteca de vídeos (sin canales o con un servidor anterior: sin línea ni aviso)
+  const vd = s.videos && s.videos.channels ? s.videos : null, vdAt = vd && vd.ok_at && Date.parse(vd.ok_at);
+  if (vd && !vd.key) warn.push('Falta la clave de YouTube en el servidor (videos)');
+  else if (vd && vd.errors.length) warn.push(`Vídeos: ${vd.errors.join('; ')}`);
+  else if (vd && vdAt && now - vdAt > 2 * 86400000) warn.push('Los canales de vídeos no se revisan desde hace más de 2 días');
   const lines = [
     ['Conexión', `responde en ${ms} ms · ${s.server_version ? `servidor ${s.server_version} · ` : ''}BD v${s.schema_version} · en marcha ${up(s.uptime_s || 0)}`],
     ['KataGo', !ai.available ? `no disponible${ai.engine_reason ? ' · ' + ai.engine_reason : ''}`
@@ -424,6 +429,8 @@ function srvStatusSummary(s, ms, nowIso) {
   }
   if (s.pc && s.pc.total) lines.push(['Análisis del PC', `${s.pc.done} de ${s.pc.total} partidas` + (s.pc.last_at ? ` · última ${s.pc.last_at.slice(0, 16).replace('T', ' ')} UTC` : '')]);   // PC2
   if (fx) lines.push(['Fox', `${fxAt ? `última bajada ${fx.last_ok_at.slice(0, 16).replace('T', ' ')} UTC` : 'sin bajadas todavía'} · ${fx.games} partidas`]);
+  if (vd) lines.push(['Vídeos', [vdAt ? `última revisión ${vd.ok_at.slice(0, 16).replace('T', ' ')} UTC` : 'sin revisar todavía', `${vd.library} en la biblioteca`,
+    `${vd.copies} copias (${GB(vd.copies_bytes)})`, vd.pending && `${vd.pending} por copiar`, vd.copy_at && `PC: ${vd.copy_at.slice(0, 16).replace('T', ' ')} UTC`].filter(Boolean).join(' · ')]);
   if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);
   return { level: warn.length ? 'warn' : 'ok', warn, lines };
 }

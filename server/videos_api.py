@@ -6,6 +6,7 @@ nunca se usa con el candado tomado. La clave de YouTube está en videos/youtube_
 
 Rutas (con el mismo token que el resto):
     GET  /videos/library    la biblioteca, filtrada y por páginas (a medias primero)
+    GET  /videos/video      ?id= un vídeo con su último estado
     GET  /videos/channels   canales con sus recuentos, y el estado de la lectura
     GET  /videos/catalog    ?channel= playlists de un canal · &set=none|all, o ?playlist= sus vídeos
     GET  /videos/news       lo nuevo de los canales, sin decidir
@@ -427,6 +428,13 @@ def handle_library(qs):
     return r
 
 
+def handle_video(qs):
+    """Un vídeo, con lo último que se sepa de él: al abrirlo hay que seguir por donde se dejó en el otro dispositivo."""
+    with _Db() as con:
+        r = _rows(con, ["v.id=?"], [_one(qs, "id", "")], "v.id", {})
+    return r["videos"][0] if r["videos"] else ({"error": "video not found"}, 404)
+
+
 def _rows_ordered(con, where, args, order, order_args, qs):
     """Como _rows, con parámetros en el orden (van después de los del filtro)."""
     class C:
@@ -758,7 +766,7 @@ def server_status():
                                        " AND (k.status IS NULL OR k.status='retry')").fetchone()[0], "copy_at": at[0] if at else None}
 
 
-GET_ROUTES = {"/videos/library": handle_library, "/videos/channels": handle_channels, "/videos/catalog": handle_catalog, "/videos/news": handle_news,
+GET_ROUTES = {"/videos/library": handle_library, "/videos/video": handle_video, "/videos/channels": handle_channels, "/videos/catalog": handle_catalog, "/videos/news": handle_news,
               "/videos/tags": handle_tags_get, "/videos/copies": handle_copies, "/videos/status": handle_status}
 POST_ROUTES = {"/videos/add": handle_add, "/videos/channel": handle_channel, "/videos/select": handle_select, "/videos/state": handle_state,
                "/videos/tags": handle_tags_post, "/videos/copy": handle_copy}

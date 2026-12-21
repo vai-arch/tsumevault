@@ -6,7 +6,8 @@ const CACHE_VERSION = 'tsumevault-20261221-1917';
 const DATA_CACHE = 'tsumevault-data';
 // Cachés que activate no borra nunca, además de la de la versión actual.
 // tsumevault-archive-data: copia sin conexión del archivo de partidas (js/archive.js).
-const KEEP_CACHES = [DATA_CACHE, 'tsumevault-archive-data'];
+// tsumevault-videos-data: lo mismo para la biblioteca de vídeos (js/videos.js).
+const KEEP_CACHES = [DATA_CACHE, 'tsumevault-archive-data', 'tsumevault-videos-data'];
 
 const STATIC_ASSETS = [
   '/tsumevault/tsumevault.html',
@@ -22,6 +23,8 @@ const STATIC_ASSETS = [
   '/tsumevault/js/game_stats.js',
   '/tsumevault/js/archive.js',
   '/tsumevault/archive.html',
+  '/tsumevault/js/videos.js',
+  '/tsumevault/videos.html',
   '/tsumevault/audio/put01.mp3',
   '/tsumevault/audio/put02.mp3',
   '/tsumevault/audio/put03.mp3',
@@ -76,8 +79,8 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
 
   // API del servidor — nunca cachear
-  // AR3b: /archive/* también (archive.js guarda su propia copia para usarla sin conexión)
-  if (url.port === '3002' || url.pathname.startsWith('/db/') || url.pathname.startsWith('/sync/') || url.pathname.startsWith('/archive/')) {
+  // AR3b, VA6: /archive/* y /videos/* también (archive.js y videos.js guardan su propia copia para usarla sin conexión)
+  if (url.port === '3002' || url.pathname.startsWith('/db/') || url.pathname.startsWith('/sync/') || url.pathname.startsWith('/archive/') || url.pathname.startsWith('/videos/')) {
     return;
   }
 

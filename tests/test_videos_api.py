@@ -247,6 +247,8 @@ try:
     L = req("/videos/library")[1]["videos"]
     check("a medias arriba, del último visto al más antiguo; 5 segundos no cuentan", [v["id"] for v in L if v["half"]] == ["b1", "a010"] == [v["id"] for v in L[:2]], [(v["id"], v["pos"]) for v in L])
     check("dos dispositivos: gana lo último", P("a010", 100, "2026-12-01T09:00:00Z")["pos"] == 300 and P("a010", 400, "2026-12-01T13:00:00Z")["pos"] == 400)
+    v1 = req("/videos/video?id=a010")
+    check("un vídeo con su último estado", v1[1]["pos"] == 400 and v1[1]["half"] is True and req("/videos/video?id=zz")[0] == 404 and req("/videos/video")[0] == 404)
     P("a010", 500, "2099-01-01T00:00:00Z")
     time.sleep(1.1)
     check("un reloj adelantado no bloquea a los demás", P("a010", 510)["pos"] == 510)
