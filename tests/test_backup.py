@@ -19,7 +19,7 @@ def check(name, cond, extra=""):
 
 def run(db, bdir, day, pstate=None):
     env = dict(os.environ, TSUMEVAULT_DB=db, TSUMEVAULT_BACKUP_DIR=bdir, BACKUP_DATE=day,
-               TSUMEVAULT_PLAYER_STATE=pstate or PSTATE, TSUMEVAULT_ARCHIVE_DIR=ARCH)
+               TSUMEVAULT_PLAYER_STATE=pstate or PSTATE, TSUMEVAULT_ARCHIVE_DIR=ARCH, TSUMEVAULT_KIFUDATA=KDATA)
     return subprocess.run(["bash", SCRIPT], env=env, capture_output=True, text=True)
 
 
@@ -43,6 +43,9 @@ PSTATE = os.path.join(tmp, "player_state.json")
 PSTATE_TXT = '{"studied": {"lesson_1": "2026-12-01T10:00:00Z"}, "recorded": {}}'
 with open(PSTATE, "w", encoding="utf-8") as _fh:
     _fh.write(PSTATE_TXT)
+KDATA = os.path.join(tmp, "kifudata")                    # ratings semanales de goratings
+os.makedirs(os.path.join(KDATA, "goratings"))
+open(os.path.join(KDATA, "goratings", "lista_2026-11-30.html"), "w").write("<html>ratings</html>")
 ARCH = os.path.join(tmp, "archive")                      # lo hecho a mano en el archivo de partidas
 os.makedirs(ARCH)
 for _n, _t in (("arreglos.json", '{"arreglos": []}'), ("audit_ack.json", "{}")):
@@ -75,6 +78,9 @@ try:
     af = os.path.join(bdir, "daily", "archivo_manual_2026-12-02.tar.gz")
     check("archivo: arreglos y avisos marcados copiados (el año de corte no existe: no pasa nada)",
           os.path.exists(af) and sorted(tarfile.open(af).getnames()) == ["arreglos.json", "audit_ack.json"] and "archivo_manual_2026-12-02.tar.gz" in r.stdout, r.stdout)
+    gf = os.path.join(bdir, "daily", "goratings_2026-12-02.tar.gz")
+    check("goratings: las páginas semanales de ratings, copiadas", os.path.exists(gf)
+          and tarfile.open(gf).getnames() == ["goratings", "goratings/lista_2026-11-30.html"] and "goratings_2026-12-02.tar.gz" in r.stdout, r.stdout)
     pf = os.path.join(bdir, "daily", "player_state_2026-12-02.json.gz")
     check("SR1: se copia player_state.json y se descomprime idéntico",
           os.path.exists(pf) and gzip.open(pf).read().decode("utf-8") == PSTATE_TXT
