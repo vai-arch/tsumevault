@@ -32,7 +32,8 @@ ARCH = up.REMOTE                                               # /opt/tsumevault
 KDATA = os.environ.get("KIFU_REMOTE_DATA", "/opt/tsumevault/kifudata")
 BACKUPS = os.environ.get("KIFU_REMOTE_BACKUPS", "/opt/tsumevault/backups")
 LOCAL_BACKUPS = os.path.join(DATA, "backups_servidor")
-STATE_FILES = ["gte", "playgo", "kifubara/games.tsv", "kifubara/estado.json", "estado_diario.json"]   # dueño: el servidor
+STATE_FILES = ["gte", "playgo", "kifubara/games.tsv", "kifubara/estado.json", "estado_diario.json",   # dueño: el servidor
+               "goratings", "wikidata", "wikipedia"]     # fichas de jugadores (las que aún no existan se saltan)
 BATCH = 4000
 
 
