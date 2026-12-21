@@ -49,6 +49,9 @@ function arSanitizeView(v) {
   if (v.k === 'agenda') return { k: 'agenda' };
   if (v.k === 'now') return { k: 'now' };
   if (v.k === 'new') return { k: 'new' };
+  if (v.k === 'player' && Number.isInteger(v.id)) return { k: 'player', id: v.id };
+  if (v.k === 'player' && typeof v.n === 'string' && v.n) return { k: 'player', n: v.n };
+  if (v.k === 'ratings') return /^\d{4}-\d\d-\d\d$/.test(v.d || '') ? { k: 'ratings', d: v.d } : { k: 'ratings' };
   return null;
 }
 
@@ -634,6 +637,13 @@ async function arOpenGame(g, row, nav = true) {
     const event = [g.ev, g.ronda].filter(Boolean).join(' · ');
     const hidden = document.getElementById('board-wrap').style.display === 'none';
     await gmOpenGame({ name: `${g.black || '?'} – ${g.white || '?'}`, sgf: arReadableSgf(data.sgf, g, event) });
+    const hint = document.getElementById('board-hint');   // los nombres de la barra bajo el tablero abren su ficha
+    if (hint && g.black && g.white) {
+      hint.textContent = '';
+      hint.appendChild(arPlayerLink(g.black, Number.isInteger(g.black_id) ? g.black_id : null));
+      hint.appendChild(document.createTextNode(' – '));
+      hint.appendChild(arPlayerLink(g.white, Number.isInteger(g.white_id) ? g.white_id : null));
+    }
     // gmOpenGame solo crea el tablero la primera vez: si una vista o la ficha lo había ocultado, hay que volver a mostrarlo
     if (hidden && wgoBoard) { initBoard(boardSize); gmRenderCurrentNode(); }
     document.getElementById('gm-controls').style.display = 'flex';   // en tsumevault.html lo hace switchTab('games')
@@ -661,10 +671,6 @@ function arPlayerInput(inputId, boxId, key) {
       c.title = 'Remove this player';
       c.onclick = () => { arState[key] = null; if (key === 'p1') { arState.p2 = null; arState.color = 'any'; } arSyncFilters(); arSaveState(); arReloadList(); };
       box.appendChild(c);
-      const card = arEl('span', 'chip pc-chip', '👤');
-      card.title = 'Player card';
-      card.onclick = () => arPlayerCard(p);
-      box.appendChild(card);
     }
   };
   input.addEventListener('input', () => {
@@ -762,11 +768,14 @@ function arRenderFollow(offline) {
   const agenda = arEl('button', 'hdr-btn', 'Agenda');
   agenda.title = 'Upcoming games of the followed tournaments (Go to Everyone calendar)';
   agenda.onclick = () => arOpenView({ k: 'agenda' }, true);
+  const rat = arEl('button', 'hdr-btn', 'Ratings');
+  rat.title = 'goratings.org list of the week, with the players that have a card in our archive';
+  rat.onclick = () => arOpenView({ k: 'ratings' }, true);
   const again = arEl('button', 'hdr-btn', '↻');
   again.title = 'Reload';
   again.onclick = () => { arFollow = null; arLoadFollow(); };
   head.appendChild(arEl('span', 'grow'));
-  head.appendChild(now); head.appendChild(nw); head.appendChild(agenda); head.appendChild(audit); head.appendChild(again);
+  head.appendChild(now); head.appendChild(nw); head.appendChild(agenda); head.appendChild(rat); head.appendChild(audit); head.appendChild(again);
   box.appendChild(head);
   const body = arEl('div', 'fw-body');
   box.appendChild(body);
@@ -783,7 +792,12 @@ function arRenderFollow(offline) {
       l1.appendChild(arEl('span', 'ct', f.last));
       row.appendChild(l1);
       row.appendChild(arEl('div', 'l2', f.sub));
-      if (f.champ) row.appendChild(arEl('div', 'l3', f.champ));
+      if (f.champ && r.champion && !r.team && arState.res) {
+        const l3 = arEl('div', 'l3', '🏆 ');
+        l3.appendChild(arPlayerLink(r.champion.name, r.champion.id));
+        l3.appendChild(document.createTextNode(` (${r.champion.edition})`));
+        row.appendChild(l3);
+      } else if (f.champ) row.appendChild(arEl('div', 'l3', f.champ));
       if (f.next) row.appendChild(arEl('div', 'l4', f.next));
       row.title = (f.live ? 'In progress' : 'Finished') + (f.last ? ' · last game ' + f.last : '');
       if (r.current) row.onclick = () => arOpenView({ k: 'edition', id: r.current.id }, true);
@@ -856,6 +870,8 @@ async function arOpenView(fv, jump, nav = true) {
       return;
     }
     const path = fv.k === 'edition' ? '/archive/edition?id=' + fv.id : fv.k === 'agenda' ? '/archive/agenda' : fv.k === 'new' ? '/archive/new'
+      : fv.k === 'player' ? '/archive/player?' + (fv.id != null ? 'id=' + fv.id : 'name=' + encodeURIComponent(fv.n))
+      : fv.k === 'ratings' ? '/archive/ratings' + (fv.d ? '?date=' + fv.d : '')
       : '/archive/champions?tournament=' + encodeURIComponent(fv.t);
     const { data } = await arFetchJson(path);
     if (seq !== arViewSeq) return;
@@ -864,7 +880,8 @@ async function arOpenView(fv, jump, nav = true) {
     if (data.ready === false) { box.appendChild(arEl('div', 'msg', 'The catalogue has not been rebuilt with this version yet: it updates in the next daily pass')); return; }
     if (data.error) { box.appendChild(arEl('div', 'msg', 'Not found')); return; }
     if (fv.k === 'edition') arRenderEdition(box, data); else if (fv.k === 'agenda') arRenderAgenda(box, data);
-    else if (fv.k === 'new') arRenderNew(box, data); else arRenderChampions(box, data);
+    else if (fv.k === 'new') arRenderNew(box, data); else if (fv.k === 'player') arRenderPlayer(box, data);
+    else if (fv.k === 'ratings') arRenderRatings(box, data); else arRenderChampions(box, data);
     document.getElementById('main').scrollTop = 0;
     arViewDone = { key: arViewKey(fv) };
   } catch (err) {
@@ -924,7 +941,13 @@ function arRenderEdition(box, d) {
   box.appendChild(arEl('div', 'facts', [e.open ? '● In progress' : 'Finished', `${e.games} games · ${e.sgf} with SGF`,
     dates.length === 2 && dates[0] !== dates[1] ? `${dates[0]} – ${dates[1]}` : (dates[0] || '')].filter(Boolean).join(' · ')));
   const champ = arState.res ? arChampText(d.champion, t.team, null) : '';
-  if (champ) box.appendChild(arEl('div', 'facts champ', (d.champion && !d.champion.open && d.champion.id != null ? '🏆 ' : '') + champ));
+  if (champ && !t.team && d.champion && !d.champion.open && d.champion.id != null) {
+    const cl = arEl('div', 'facts champ', '🏆 ');
+    cl.appendChild(arPlayerLink(d.champion.name, d.champion.id));
+    const rest = champ.slice(d.champion.name.length);
+    if (champ.startsWith(d.champion.name) && rest) cl.appendChild(document.createTextNode(rest));
+    box.appendChild(cl);
+  } else if (champ) box.appendChild(arEl('div', 'facts champ', (d.champion && !d.champion.open && d.champion.id != null ? '🏆 ' : '') + champ));
   const links = arEl('div', 'fv-links');
   const ch = arEl('span', 'lnk', 'Champions');
   ch.onclick = () => arOpenView({ k: 'champions', t: t.slug }, false);
@@ -956,7 +979,7 @@ function arRenderEdition(box, d) {
     for (const tm of d.teams) {
       const row = arEl('div', 'fv-i');
       row.appendChild(arEl('span', 'k', `${arState.res && tm.rank ? tm.rank + '. ' : ''}${tm.team}${arState.res && tm.champion ? ' 🏆' : ''}`));
-      row.appendChild(arEl('span', '', tm.players.map(p => p.name).join(', ')));
+      row.appendChild(arPlayerLinks(tm.players));
       sec.appendChild(row);
     }
   }
@@ -968,7 +991,7 @@ function arRenderEdition(box, d) {
       const list = arEl('span', '');
       ps.forEach((p, i) => {
         if (i) list.appendChild(arEl('span', '', ', '));
-        list.appendChild(arEl('span', '', p.name));
+        list.appendChild(arPlayerLink(p.name, p.id));
         if (p.how) {
           const how = arEl('sup', '', p.how === 'qualified' ? 'Q' : 'S');
           how.title = p.how === 'qualified' ? 'Qualified through the preliminaries' : 'Seeded';
@@ -1329,8 +1352,8 @@ function arRenderLeague(sec, games) {
   players.forEach((p, i) => {
     const tr = arEl('tr');
     tr.appendChild(arEl('td', 'num', String(i + 1)));
-    const nm = arEl('td', 'nm', arShortName(p.name, 16));
-    nm.title = p.name;
+    const nm = arEl('td', 'nm');
+    nm.appendChild(arPlayerLink(p.name, p.id, arShortName(p.name, 16)));
     tr.appendChild(nm);
     players.forEach((q, j) => {
       const td = arEl('td', i === j ? 'self' : '');
@@ -1430,9 +1453,8 @@ function arRenderChampions(box, d) {
   if (arState.res && d.titles.length) {
     const t = arEl('div', 'fv-titles');
     for (const x of d.titles.slice(0, 12)) {
-      const c = arEl('span', 'chip lnk', `${x.name} ×${x.n}`);
-      c.title = 'Player card';
-      c.onclick = () => arPlayerCard({ id: x.id, name: x.name });
+      const c = arEl('span', 'chip');
+      c.appendChild(arPlayerLink(x.name, x.id, `${x.name} ×${x.n}`));
       t.appendChild(c);
     }
     box.appendChild(t);
@@ -1444,7 +1466,8 @@ function arRenderChampions(box, d) {
     row.appendChild(arEl('span', 'd', (r.to || r.from || '').slice(0, 4)));
     const c = arState.res ? r.champion : null;
     const txt = r.open ? ('● ' + (arChampText(c, false, null) || 'in progress')) : (c && c.id != null ? c.name : '—');
-    const nm = arEl('span', 'p' + (c && c.source === 'ultima' ? ' guess' : ''), txt);
+    const nm = arEl('span', 'p' + (c && c.source === 'ultima' ? ' guess' : ''), r.open || !(c && c.id != null) ? txt : '');
+    if (!r.open && c && c.id != null) nm.appendChild(arPlayerLink(c.name, c.id));
     if (c && c.source === 'titular') nm.title = 'Some title games are missing, but this player defended the title in the next edition';
     if (c && c.source === 'ultima') nm.title = 'Guessed from the last game (no title match or final in our data)';
     row.appendChild(nm);
@@ -1534,13 +1557,22 @@ function arFixBox(title) {
   return box;
 }
 
-// ── ficha de jugador (/archive/player): datos de Wikidata y Wikipedia, rating de goratings, palmarés y nuestras partidas ──
-function arCardBox() {
-  let box = document.getElementById('ar-card');
-  if (!box) { box = arEl('div', ''); box.id = 'ar-card'; document.body.appendChild(box); }
-  box.innerHTML = '';
-  box.style.display = 'block';
-  return box;
+// ── ficha de jugador (/archive/player): una vista más (con ← vuelve a donde se estaba). Datos de Wikidata y Wikipedia,
+// rating de goratings, palmarés y nuestras partidas. La tiene todo jugador con partidas, con lo que haya.
+// Nombre que abre la ficha. Solo donde el nombre va suelto (campeones, equipos, ligas, ratings, la partida abierta);
+// dentro de una fila de partida no: allí tocar abre la partida.
+function arPlayerLink(name, id, text) {
+  const e = arEl('span', 'pl-lnk', text === undefined ? name : text);
+  e.title = 'Player card';
+  e.onclick = (ev) => { ev.stopPropagation(); arOpenView(id != null ? { k: 'player', id } : { k: 'player', n: name }, true); };
+  for (const t of ['pointerdown', 'pointerup']) e.addEventListener(t, (ev) => ev.stopPropagation());   // bajo el tablero: que no pase jugada
+  return e;
+}
+// «A, B, C» con cada nombre enlazado
+function arPlayerLinks(list) {
+  const e = arEl('span', '');
+  list.forEach((p, i) => { if (i) e.appendChild(document.createTextNode(', ')); e.appendChild(arPlayerLink(p.name, p.id)); });
+  return e;
 }
 
 // línea del Elo de goratings, semana a semana (SVG pequeño)
@@ -1568,7 +1600,7 @@ function arCardLink(text, href) {
   return a;
 }
 
-// títulos agrupados por torneo: «Kisei ×3: 2023 (4–1 vs X) · …»
+// títulos agrupados por torneo: «Kisei ×3: 2023 · 2022 …» (cada año abre la edición)
 function arCardTitles(list, rivalWord) {
   const by = new Map();
   for (const t of list) { if (!by.has(t.tournament)) by.set(t.tournament, []); by.get(t.tournament).push(t); }
@@ -1581,7 +1613,7 @@ function arCardTitles(list, rivalWord) {
       if (i) v.appendChild(document.createTextNode(' · '));
       const s = arEl('span', 'lnk', e.year || e.edition);
       s.title = `${e.edition}${e.score ? ' · ' + e.score : ''}${e.rival ? ` · ${rivalWord} ${e.rival}` : ''}`;
-      s.onclick = () => { document.getElementById('ar-card').style.display = 'none'; arOpenView({ k: 'edition', id: e.edition_id }, false); };
+      s.onclick = () => arOpenView({ k: 'edition', id: e.edition_id }, false);
       v.appendChild(s);
     });
     row.appendChild(v);
@@ -1590,55 +1622,26 @@ function arCardTitles(list, rivalWord) {
   return box;
 }
 
-// 👤 de la partida abierta: la ficha de negras o de blancas
-function arPlayerPick(g) {
-  const names = [g.black, g.white].filter(n => n && n !== '?');
-  if (names.length === 1) { arPlayerCard({ name: names[0] }); return; }
-  if (!names.length) return;
-  const box = arCardBox();
-  const head = arEl('div', 'fx-head');
-  head.appendChild(arEl('span', '', 'Player card'));
-  const x = arEl('button', 'ctrl-btn', '✕');
-  x.onclick = () => { box.style.display = 'none'; };
-  head.appendChild(x);
-  box.appendChild(head);
-  for (const [lab, n] of [['● ', g.black], ['○ ', g.white]]) {
-    const b = arEl('button', 'ctrl-btn pc-pick', lab + n);
-    b.onclick = () => arPlayerCard({ name: n });
-    box.appendChild(b);
-  }
-}
-
-async function arPlayerCard(q) {
-  const box = arCardBox();
-  const head = arEl('div', 'fx-head');
-  const title = arEl('span', '', q.name || 'Player');
-  head.appendChild(title);
-  const x = arEl('button', 'ctrl-btn', '✕');
-  x.onclick = () => { box.style.display = 'none'; };
-  head.appendChild(x);
-  box.appendChild(head);
-  const body = arEl('div', 'pc-body');
-  body.appendChild(arEl('div', 'fv-note', 'Loading…'));
-  box.appendChild(body);
-  let d;
-  try {
-    ({ data: d } = await arFetchJson('/archive/player?' + (q.id != null ? 'id=' + q.id : 'name=' + encodeURIComponent(q.name))));
-  } catch (e) { body.firstChild.textContent = 'Could not load the player' + (e.code === 401 ? ' (server token missing)' : ''); return; }
-  if (d.error) { body.firstChild.textContent = 'Player not found'; return; }
-  body.innerHTML = '';
-  title.textContent = d.name;
+function arRenderPlayer(view, d) {
   const i = d.info || {};
+  const box = arEl('div', 'pc-view');
+  view.appendChild(box);
+  box.appendChild(arEl('h2', '', d.name));
   const top = arEl('div', 'pc-top');
   if (d.photo) { const im = arEl('img', 'pc-photo'); im.src = d.photo; im.alt = ''; im.referrerPolicy = 'no-referrer'; im.onerror = () => im.remove(); top.appendChild(im); }
   const facts = arEl('div', 'pc-facts');
   const native = (i.native && i.native.length ? i.native : d.aliases.filter(a => /[^\u0000-\u024f]/.test(a))).slice(0, 3);
   if (native.length) facts.appendChild(arEl('div', 'pc-native', native.join(' · ')));
   const born = [i.birth && ('Born ' + i.birth), i.birthplace, i.death && ('died ' + i.death)].filter(Boolean).join(', ');
-  facts.appendChild(arEl('div', '', [d.nationality, i.citizenship, born].filter(Boolean).join(' · ') || ' '));
+  const line = [d.nationality, i.citizenship, born].filter(Boolean).join(' · ');
+  if (line) facts.appendChild(arEl('div', '', line));
   if (i.elo != null) {
     const r = arEl('div', 'pc-rating');
-    r.appendChild(document.createTextNode(`goratings #${i.rank} · Elo ${i.elo} `));
+    const rk = arEl('span', 'lnk', `goratings #${i.rank}`);
+    rk.title = 'Ratings list';
+    rk.onclick = () => arOpenView({ k: 'ratings' }, false);
+    r.appendChild(rk);
+    r.appendChild(document.createTextNode(` · Elo ${i.elo} `));
     r.appendChild(arEl('span', 'fv-note', `(${i.rating_date})`));
     facts.appendChild(r);
   } else if (d.ratings.length) {
@@ -1646,51 +1649,102 @@ async function arPlayerCard(q) {
     facts.appendChild(arEl('div', 'pc-rating', `goratings: last seen ${last[0]}, Elo ${last[1]}`));
   }
   top.appendChild(facts);
-  body.appendChild(top);
+  box.appendChild(top);
   const svg = arEloSvg(d.ratings);
-  if (svg) body.appendChild(svg);
-  if (i.bio) {
-    body.appendChild(arEl('div', 'pc-bio', i.bio));
-  }
+  if (svg) box.appendChild(svg);
+  if (i.bio) box.appendChild(arEl('div', 'pc-bio', i.bio));
   const links = arEl('div', 'pc-links');
   if (i.wiki_url) links.appendChild(arCardLink('Wikipedia', i.wiki_url));
   if (i.wikidata_url) links.appendChild(arCardLink('Wikidata', i.wikidata_url));
   if (i.goratings_url) links.appendChild(arCardLink('goratings', i.goratings_url));
   if (i.bio) links.appendChild(arEl('span', 'fv-note', 'Bio: Wikipedia, CC BY-SA'));
-  if (!d.info) links.appendChild(arEl('span', 'fv-note', 'No Wikidata or goratings link yet'));
-  body.appendChild(links);
+  const all = arEl('span', 'lnk', 'All games');
+  all.title = 'Show their games in the Archive tab';
+  all.onclick = () => { arState.p1 = { id: d.id, name: d.name }; arState.p2 = null; arState.color = 'any'; arState.tab = 'archive'; arSyncFilters(); arSaveState(); arApplyTab(); arReloadList(); };
+  links.appendChild(all);
+  box.appendChild(links);
 
   const s = d.stats;
-  body.appendChild(arEl('h3', '', 'In our archive'));
+  box.appendChild(arEl('h3', '', 'In our archive'));
   if (arState.res) {
     const pct = s.wins + s.losses ? Math.round(100 * s.wins / (s.wins + s.losses)) : null;
-    body.appendChild(arEl('div', '', `${s.games} games · ${s.wins}–${s.losses}${pct != null ? ` (${pct}%)` : ''} · black ${s.black[0]}–${s.black[1]} · white ${s.white[0]}–${s.white[1]}`));
-    body.appendChild(arEl('div', 'fv-note', `${(s.first || '').slice(0, 4)}–${(s.last || '').slice(0, 4)} · ` +
+    box.appendChild(arEl('div', '', `${s.games} games · ${s.wins}–${s.losses}${pct != null ? ` (${pct}%)` : ''} · black ${s.black[0]}–${s.black[1]} · white ${s.white[0]}–${s.white[1]}`));
+    box.appendChild(arEl('div', 'fv-note', `${(s.first || '').slice(0, 4)}–${(s.last || '').slice(0, 4)} · ` +
       s.years.slice(-8).reverse().map(y => `${y[0]} ${y[1]}–${y[2]}`).join(' · ')));
-  } else body.appendChild(arEl('div', '', `${s.games} games (results hidden)`));
+  } else box.appendChild(arEl('div', '', `${s.games} games (results hidden)`));
   if (arState.res && (d.titles.length || d.finals.length)) {
-    body.appendChild(arEl('h3', '', `Titles (${d.titles.length})`));
-    if (d.titles.length) body.appendChild(arCardTitles(d.titles, 'vs'));
-    if (d.finals.length) { body.appendChild(arEl('h3', '', `Runner-up (${d.finals.length})`)); body.appendChild(arCardTitles(d.finals, 'lost to')); }
-    body.appendChild(arEl('div', 'fv-note', 'Only the followed competitions, with our own champion'));
+    box.appendChild(arEl('h3', '', `Titles (${d.titles.length})`));
+    if (d.titles.length) box.appendChild(arCardTitles(d.titles, 'vs'));
+    if (d.finals.length) { box.appendChild(arEl('h3', '', `Runner-up (${d.finals.length})`)); box.appendChild(arCardTitles(d.finals, 'lost to')); }
+    box.appendChild(arEl('div', 'fv-note', 'Only the followed competitions, with our own champion'));
   }
   if (d.opponents.length) {
-    body.appendChild(arEl('h3', '', 'Most played'));
+    box.appendChild(arEl('h3', '', 'Most played'));
     const ops = arEl('div', 'pc-ops');
     for (const o of d.opponents) {
-      const row = arEl('div', 'pc-op lnk-row');
-      row.appendChild(arEl('span', 'k', o.name || '?'));
-      row.appendChild(arEl('span', 'v', arState.res ? `${o.wins}–${o.losses}` : `${o.games}`));
-      row.title = 'See these games';
-      row.onclick = () => {
+      const row = arEl('div', 'pc-op');
+      row.appendChild(arPlayerLink(o.name || '?', o.id));
+      const v = arEl('span', 'v lnk', arState.res ? `${o.wins}–${o.losses}` : `${o.games} games`);
+      v.title = 'See their games';
+      v.onclick = () => {
         arState.p1 = { id: d.id, name: d.name }; arState.p2 = { id: o.id, name: o.name }; arState.color = 'any';
-        arState.tab = 'archive'; box.style.display = 'none';
-        arSyncFilters(); arSaveState(); arApplyTab(); arReloadList();
+        arState.tab = 'archive'; arSyncFilters(); arSaveState(); arApplyTab(); arReloadList();
       };
+      row.appendChild(v);
       ops.appendChild(row);
     }
-    body.appendChild(ops);
+    box.appendChild(ops);
   }
+}
+
+// ── ratings (/archive/ratings): la lista de goratings de la semana, con filtros; el nombre abre la ficha si es nuestro ──
+let arRatingsF = { cc: '', sex: '', q: '' };
+function arRatingsFilter(rows, f) {
+  const q = (f.q || '').trim().toLowerCase();
+  return rows.filter(r => (!f.cc || r.cc === f.cc) && (!f.sex || r.sex === f.sex) && (!q || (r.name || '').toLowerCase().includes(q)));
+}
+function arRenderRatings(box, d) {
+  box.appendChild(arEl('h2', '', 'Ratings'));
+  if (!d.rows.length) { box.appendChild(arEl('div', 'msg', 'No ratings list yet: it is downloaded once a week')); return; }
+  box.appendChild(arEl('div', 'facts', `goratings.org · week of ${d.date}${d.prev ? ` · change since ${d.prev}` : ''} · ${d.rows.length} players`));
+  const bar = arEl('div', 'rt-bar');
+  const wk = arEl('select', '');
+  for (const f of d.dates) { const o = arEl('option', '', f); o.value = f; o.selected = f === d.date; wk.appendChild(o); }
+  wk.onchange = () => arOpenView({ k: 'ratings', d: wk.value === d.dates[0] ? undefined : wk.value }, false);
+  const cc = arEl('select', '');
+  const ccs = [...new Set(d.rows.map(r => r.cc).filter(Boolean))].sort();
+  for (const [v, t] of [['', 'All countries'], ...ccs.map(c => [c, c.toUpperCase()])]) { const o = arEl('option', '', t); o.value = v; o.selected = v === arRatingsF.cc; cc.appendChild(o); }
+  const sx = arEl('select', '');
+  for (const [v, t] of [['', '♂♀'], ['M', '♂ Men'], ['F', '♀ Women']]) { const o = arEl('option', '', t); o.value = v; o.selected = v === arRatingsF.sex; sx.appendChild(o); }
+  const q = arEl('input', '');
+  q.placeholder = 'name'; q.value = arRatingsF.q;
+  bar.appendChild(wk); bar.appendChild(cc); bar.appendChild(sx); bar.appendChild(q);
+  box.appendChild(bar);
+  const tb = arEl('table', 'rt-tbl');
+  const paint = () => {
+    tb.innerHTML = '';
+    const h = arEl('tr');
+    for (const t of ['#', 'Name', '', '', 'Elo', '±', 'Games']) h.appendChild(arEl('th', '', t));
+    tb.appendChild(h);
+    for (const r of arRatingsFilter(d.rows, arRatingsF)) {
+      const tr = arEl('tr', r.id != null ? 'ours' : '');
+      tr.appendChild(arEl('td', 'num', String(r.rank)));
+      const nm = arEl('td', 'nm');
+      nm.appendChild(r.id != null ? arPlayerLink(r.name, r.id) : arEl('span', '', r.name));
+      tr.appendChild(nm);
+      tr.appendChild(arEl('td', '', r.sex === 'F' ? '♀' : r.sex === 'M' ? '♂' : ''));
+      tr.appendChild(arEl('td', 'cc', (r.cc || '').toUpperCase()));
+      tr.appendChild(arEl('td', 'num', r.elo == null ? '' : String(r.elo)));
+      tr.appendChild(arEl('td', 'num ' + (r.delta > 0 ? 'up' : r.delta < 0 ? 'down' : ''), r.new ? 'new' : r.delta ? (r.delta > 0 ? '+' : '') + r.delta : ''));
+      tr.appendChild(arEl('td', 'num', r.games ? String(r.games) : ''));
+      tb.appendChild(tr);
+    }
+  };
+  const set = () => { arRatingsF = { cc: cc.value, sex: sx.value, q: q.value }; paint(); };
+  cc.onchange = set; sx.onchange = set; q.oninput = set;
+  paint();
+  box.appendChild(tb);
+  box.appendChild(arEl('div', 'fv-note', 'Ratings: goratings.org (WHR). Underlined names have a card in our archive.'));
 }
 
 // el formulario de una partida: qué arreglar, el valor, una nota; y los arreglos que ya tiene, para deshacerlos
@@ -1855,8 +1909,6 @@ function arApplyResults() {
 function arInit() {
   const fixBtn = document.getElementById('ar-btn-fix');
   if (fixBtn) fixBtn.onclick = () => { if (arLast && arLast.id) arFixOpen(arLast.id); };
-  const cardBtn = document.getElementById('ar-btn-card');
-  if (cardBtn) cardBtn.onclick = () => { if (arLast) arPlayerPick(arLast); };
   bsApply('archive');   // estilo del tablero del archivo (⚙ de la app, «Apply to: Archive»); js/board_style.js
   arLoadState();
   gmInitControls();

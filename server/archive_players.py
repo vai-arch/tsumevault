@@ -3,6 +3,8 @@
     /archive/player?id=<n> | ?name=<nombre>
         datos (Wikidata, biografía de la Wikipedia, rating de goratings y su historia), palmarés (títulos y finales
         perdidas de las competiciones seguidas, con nuestro campeón), estadísticas con nuestras partidas y rivales.
+    /archive/ratings[?date=AAAA-MM-DD]
+        la lista de goratings de esa semana entera, con el cambio de Elo y el enlace a nuestro jugador.
         La foto solo si Victor la pone en fotos_jugadores.txt (junto a archive.db): «Nombre<TAB>URL» por línea.
 
 Se registra solo en archive_api.GET_ROUTES al importarlo (archive_api lo importa).
@@ -155,4 +157,31 @@ def handle_player(qs):
         con.close()
 
 
+def handle_ratings(qs):
+    """La lista de goratings de una semana (la última si no se dice), entera: puesto, nombre, sexo, país, Elo, cambio
+    respecto a la lista anterior, y el jugador nuestro con sus partidas si está enlazado."""
+    con = aa._connect()
+    try:
+        if not _tiene(con, "ar_ratings"):
+            return {"ready": False, "dates": [], "rows": []}
+        fechas = [f for (f,) in con.execute("SELECT DISTINCT date FROM ar_ratings ORDER BY date DESC")]
+        fecha = aa._one(qs, "date") or (fechas[0] if fechas else None)
+        if fecha not in fechas:
+            return {"ready": True, "dates": fechas, "date": None, "rows": []}
+        prev = next((f for f in fechas if f < fecha), None)
+        antes = dict(con.execute("SELECT gid, elo FROM ar_ratings WHERE date = ?", (prev,))) if prev else {}
+        juegan = dict(con.execute("""SELECT p, COUNT(*) FROM (SELECT black_id p FROM ar_games WHERE visible = 1
+                                     UNION ALL SELECT white_id FROM ar_games WHERE visible = 1) WHERE p IS NOT NULL GROUP BY p"""))
+        rows = []
+        for gid, rank, name, sex, cc, elo, pid in con.execute(
+                "SELECT gid, rank, name, sex, cc, elo, player_id FROM ar_ratings WHERE date = ? ORDER BY rank", (fecha,)):
+            rows.append({"rank": rank, "gid": gid, "name": name, "sex": sex, "cc": cc, "elo": elo,
+                         "delta": elo - antes[gid] if gid in antes and elo is not None and antes[gid] is not None else None,
+                         "new": bool(prev) and gid not in antes, "id": pid, "games": juegan.get(pid, 0) if pid else 0})
+        return {"ready": True, "dates": fechas, "date": fecha, "prev": prev, "rows": rows}
+    finally:
+        con.close()
+
+
 aa.GET_ROUTES["/archive/player"] = aa.guarded(handle_player)
+aa.GET_ROUTES["/archive/ratings"] = aa.guarded(handle_ratings)

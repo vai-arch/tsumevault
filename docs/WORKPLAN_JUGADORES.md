@@ -17,8 +17,13 @@ biografía y palmarés. Fotos no: hay un hueco para que Victor ponga las suyas a
   `ar_player_ratings` (historia semanal) y `ar_player_pending`.
 - **Servidor**: `/archive/player?id=|name=` (`server/archive_players.py`): datos, rating e historia, palmarés (títulos y
   finales perdidas de las competiciones seguidas, con nuestro campeón), récord, por años y rivales más jugados.
-- **Página**: 👤 en los controles de la partida (ficha de negras o blancas), 👤 junto al jugador del filtro y los nombres
-  de «titles» en la vista de campeones. Los rivales abren sus enfrentamientos.
+- **Página** (21-dic, decisiones de Victor): la ficha es una vista más del panel (como edición o campeones), con ← vuelve a
+  donde se estaba. La tiene todo jugador con partidas. Nombres enlazados (subrayado de puntos) solo donde van sueltos:
+  campeones, panel de seguimiento, cabecera de la edición, equipos, jugadores, tablas de liga, ratings, rivales de la
+  ficha y la barra bajo el tablero de la partida abierta. Dentro de una fila de partida, no (tocar abre la partida).
+  Sin iconos 👤.
+- **Ratings**: botón «Ratings» en Following → la lista de goratings de la semana entera (`ar_ratings`, `/archive/ratings`),
+  con cambio de Elo, partidas nuestras, filtros de país, sexo y nombre, y semanas anteriores.
 - **Fotos**: `fotos_jugadores.txt` junto a `archive.db` en el servidor (`/opt/tsumevault/archive/`), «Nombre<TAB>URL»
   por línea. Va en el backup (`archivo_manual_*.tar.gz`).
 - **Auditoría**: J1 (top 100 de goratings sin ficha), J2 (Wikidata sin enlazar), J3 (jugadores_ids.txt), J4 (lista vieja).

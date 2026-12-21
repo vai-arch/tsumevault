@@ -199,21 +199,27 @@
     #ar-fix .fx-g { margin-bottom: 2px; } #ar-fix .fx-a { display: flex; gap: 6px; align-items: center; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border2); color: var(--dim); }
     #ar-fix select, #ar-fix input { width: 100%; margin: 6px 0 0; font: 11px var(--mono); background: var(--bg, #111); color: inherit; border: 1px solid var(--border2); border-radius: 2px; padding: 4px; box-sizing: border-box; }
     #ar-fix > .ctrl-btn { margin-top: 8px; }
-    #ar-card { display: none; position: fixed; z-index: 1000; left: 50%; top: 8%; transform: translateX(-50%); width: min(520px, 94vw); max-height: 84vh; overflow: auto;
-      background: var(--panel, #1b1b1b); border: 1px solid var(--border2); border-radius: 4px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,.5); font: 12px var(--mono); }
-    #ar-card .fx-head { display: flex; justify-content: space-between; align-items: center; color: var(--gold); margin-bottom: 6px; font-weight: bold; font-size: 14px; }
-    #ar-card h3 { font-size: 12px; color: var(--gold); margin: 10px 0 4px; }
-    #ar-card .pc-top { display: flex; gap: 10px; align-items: flex-start; }
-    #ar-card .pc-photo { width: 96px; max-height: 128px; object-fit: cover; border-radius: 3px; }
-    #ar-card .pc-facts > div { margin-bottom: 3px; } #ar-card .pc-native { font-size: 14px; }
-    #ar-card .pc-elo { width: 100%; height: 50px; color: var(--gold); margin: 4px 0; }
-    #ar-card .pc-bio { margin: 6px 0; line-height: 1.45; color: var(--text, #ddd); }
-    #ar-card .pc-links { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; } #ar-card a { color: var(--gold); }
-    #ar-card .pc-trow, #ar-card .pc-op { display: flex; gap: 8px; justify-content: space-between; padding: 2px 0; border-bottom: 1px solid var(--border2); }
-    #ar-card .pc-trow .k, #ar-card .pc-op .k { white-space: nowrap; } #ar-card .pc-trow .v { text-align: right; color: var(--dim); }
-    #ar-card .lnk { cursor: pointer; text-decoration: underline dotted; } #ar-card .pc-op { cursor: pointer; }
-    #ar-card .pc-pick { display: block; width: 100%; margin-top: 6px; text-align: left; }
-    .pc-chip { cursor: pointer; margin-left: 4px; }
+    .pl-lnk { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }   /* nombre que abre la ficha del jugador */
+    .pl-lnk:hover { color: var(--gold); }
+    #f-view .pc-view { font: 12px var(--mono); } #f-view .pc-view .pc-native { font-size: 15px; }
+    #f-view h3 { font-size: 12px; color: var(--gold); margin: 12px 0 4px; }
+    #f-view .pc-top { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 4px; }
+    #f-view .pc-photo { width: 96px; max-height: 128px; object-fit: cover; border-radius: 3px; }
+    #f-view .pc-facts > div { margin-bottom: 3px; } #f-view .pc-native { font-size: 14px; }
+    #f-view .pc-elo { width: 100%; height: 50px; color: var(--gold); margin: 4px 0; }
+    #f-view .pc-bio { margin: 6px 0; line-height: 1.45; }
+    #f-view .pc-links { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; } #f-view .pc-links a { color: var(--gold); }
+    #f-view .pc-trow, #f-view .pc-op { display: flex; gap: 8px; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border2); }
+    #f-view .pc-trow .k { white-space: nowrap; } #f-view .pc-trow .v { text-align: right; color: var(--dim); }
+    #f-view .pc-tit .lnk, #f-view .pc-op .lnk { cursor: pointer; text-decoration: underline dotted; }
+    #f-view .rt-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+    #f-view .rt-bar select, #f-view .rt-bar input { font: 11px var(--mono); background: var(--bg, #111); color: inherit; border: 1px solid var(--border2); border-radius: 2px; padding: 3px; }
+    #f-view .rt-tbl { border-collapse: collapse; width: 100%; font: 11px var(--mono); }
+    #f-view .rt-tbl th { text-align: left; color: var(--dim); font-weight: normal; border-bottom: 1px solid var(--border2); padding: 2px 4px; }
+    #f-view .rt-tbl td { padding: 2px 4px; border-bottom: 1px solid var(--border2); white-space: nowrap; }
+    #f-view .rt-tbl td.num { text-align: right; } #f-view .rt-tbl tr:not(.ours) td.nm { color: var(--dim); }
+    #f-view .rt-tbl .up { color: #4a915f; } #f-view .rt-tbl .down { color: #e5484d; }
+    #board-hint .pl-lnk { color: inherit; }
     .au-ex { max-height: 320px; overflow: auto; background: rgba(0, 0, 0, .25); padding: 4px 6px; border-radius: 4px; margin-top: 4px; }
     .au-exl { display: flex; gap: 6px; align-items: flex-start; padding: 2px 0; border-bottom: 1px solid var(--border2); }
     .au-exl code { flex: 1; font-size: 9px; white-space: pre-wrap; word-break: break-all; }
@@ -376,7 +382,6 @@
           <button class="ctrl-btn gm-ico" id="gm-btn-err-filter" style="display:none" title="De quién son los errores: todos / negras / blancas">●○</button>
           <button class="ctrl-btn gm-ico" id="gm-btn-err-prev" style="display:none" title="Error anterior">◀✕</button>
           <button class="ctrl-btn gm-ico" id="gm-btn-err-next" style="display:none" title="Error siguiente">✕▶</button>
-          <button class="ctrl-btn gm-ico" id="ar-btn-card" title="Player card: titles, rating, bio and record of Black or White">👤</button>
           <button class="ctrl-btn gm-ico" id="ar-btn-fix" title="Fix this game: hide it, change the result, phase, edition or a player, remove a wrong SGF">🛠</button>
         </div>
         <div id="gm-an-text" class="gm-an-box" style="display:none"></div>

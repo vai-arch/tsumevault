@@ -48,6 +48,11 @@ CREATE TABLE IF NOT EXISTS ar_player_ratings (
   player_id INTEGER NOT NULL REFERENCES ar_players(id), date TEXT NOT NULL, rank INTEGER, elo INTEGER,
   PRIMARY KEY (player_id, date)
 );
+CREATE TABLE IF NOT EXISTS ar_ratings (                            -- las listas de goratings enteras (también quien no es nuestro)
+  date TEXT NOT NULL, gid TEXT NOT NULL, rank INTEGER, name TEXT, sex TEXT, cc TEXT, elo INTEGER,
+  player_id INTEGER,                                               -- el nuestro, si está enlazado
+  PRIMARY KEY (date, gid)
+);
 CREATE TABLE IF NOT EXISTS ar_player_pending (                     -- lo que no se pudo enlazar
   fuente TEXT NOT NULL,                                            -- goratings | wikidata | ids
   nombre TEXT NOT NULL, ref TEXT, motivo TEXT NOT NULL,            -- motivo: sin_jugador | ambiguo | repetido | no_existe
@@ -312,7 +317,7 @@ def enlazar_goratings(filas, nombres, lat, ids, wd_de):
 def aplicar(con, data_dir, warn=print):
     """Rehace ar_player_info, ar_player_ratings y ar_player_pending con lo bajado. Devuelve un resumen."""
     con.executescript(SCHEMA)
-    for t in ("ar_player_info", "ar_player_ratings", "ar_player_pending"):
+    for t in ("ar_player_info", "ar_player_ratings", "ar_player_pending", "ar_ratings"):
         con.execute(f"DELETE FROM {t}")
     listas = listas_goratings(data_dir)
     fecha_wd, ruta_wd = ultimo_wikidata(data_dir)
@@ -340,6 +345,8 @@ def aplicar(con, data_dir, warn=print):
         for fecha, filas in hist.items():
             for f in filas:
                 pid = pid_de_gid.get(f["id"])
+                con.execute("INSERT OR REPLACE INTO ar_ratings VALUES (?,?,?,?,?,?,?,?)",
+                            (fecha, f["id"], f["rank"], f["name"], f["sex"], f["cc"], f["elo"], pid))
                 if pid is not None:
                     con.execute("INSERT OR REPLACE INTO ar_player_ratings VALUES (?,?,?,?)", (pid, fecha, f["rank"], f["elo"]))
     # goratings guarda a quien ya no juega con su id de siempre: si no está en la última lista, el de su última aparición

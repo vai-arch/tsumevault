@@ -178,6 +178,17 @@ con.executemany("INSERT INTO ar_player_pending VALUES (?,?,?,?,?,?,?)", [("gorat
     ("goratings", "Lejano", "78", "sin_jugador", None, 400, None), ("wikidata", "Wang Lei", "Q3", "ambiguo", "Wang Lei|Wang Lei (2)", None, None),
     ("ids", "No Existe", "Q9", "no_existe", None, None, None)])
 con.commit()
+con.executemany("INSERT INTO ar_ratings VALUES (?,?,?,?,?,?,?,?)", [
+    ("2026-12-14", "1500", 9, "Ichiriki Ryo", "M", "jp", 3540, P["Ichiriki"]), ("2026-12-14", "1", 1, "Shin Jinseo", "M", "kr", 3900, None),
+    ("2026-12-21", "1", 1, "Shin Jinseo", "M", "kr", 3912, None), ("2026-12-21", "1500", 8, "Ichiriki Ryo", "M", "jp", 3550, P["Ichiriki"]),
+    ("2026-12-21", "77", 20, "Nueva", "F", "cn", 3300, None)])
+con.commit()
+rt = aa.GET_ROUTES["/archive/ratings"]({})
+check("ratings: la última lista entera, por puesto, con el cambio y el enlace", rt["date"] == "2026-12-21" and rt["prev"] == "2026-12-14"
+      and [(r["name"], r["delta"], r["id"], r["new"]) for r in rt["rows"]] == [("Shin Jinseo", 12, None, False), ("Ichiriki Ryo", 10, P["Ichiriki"], False), ("Nueva", None, None, True)]
+      and rt["rows"][1]["games"] == 8, rt)
+rt = aa.GET_ROUTES["/archive/ratings"]({"date": ["2026-12-14"]})
+check("ratings: una semana anterior (sin la de antes, sin cambio)", [r["delta"] for r in rt["rows"]] == [None, None] and rt["dates"] == ["2026-12-21", "2026-12-14"])
 _c = sqlite3.connect(os.path.join(TMP, "archive.db")); _c.row_factory = sqlite3.Row
 au = {c["id"]: c for c in af.run_audit(_c, skip_integrity=True)}
 _c.close()
