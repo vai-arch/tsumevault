@@ -122,7 +122,7 @@ Un programa de solo lectura, ya retirado del repositorio (está en la rama `vide
 
 **VS5 — Copia de seguridad y vigilancia.** `backup_db.sh` incluye `videos.db`, con la misma rotación. Como `diario.bat` ya baja al PC la carpeta de copias, **también tendrás `videos.db` en el PC sin hacer nada más**. En ⚙ → Estado del servidor: última revisión, errores y copias pendientes.
 
-**VS6 — Despliegue.** `_subir_servidor.bat` sube los dos ficheros y también la clave, si está en `videos\\youtube_key.txt` de ese PC. No hay que hacer nada a mano en el VPS. `docs/SERVIDOR.md`, actualizado.
+**VS6 — Despliegue.** `_subir_servidor.bat` sube los dos ficheros y también la clave, si está en `videos\youtube_key.txt` de ese PC. No hay que hacer nada a mano en el VPS. `docs/SERVIDOR.md`, actualizado.
 
 **Detalles de lo entregado**
 - Añadir un enlace pegado: canal, vídeo suelto (también de un canal que no se sigue) o playlist de un canal seguido.
