@@ -150,15 +150,14 @@ def parse_goratings(texto):
     return out
 
 
-# enlaces de la página de cada jugador en goratings a otras webs (la asociación coreana, la Nihon Ki-in…): todos los externos
-# menos los del pie de la página (los que dan los datos, el algoritmo, la app)
-ENLACES_FUERA = ("goratings.org", "remi-coulom.fr", "go4go.net", "u-go.net", "kifumaster.org", "play.google.com", "apps.apple.com",
-                 "itunes.apple.com", "facebook.com", "twitter.com", "x.com")
+# enlaces de la página de cada jugador en goratings que se guardan: solo los de estos dominios (decisión de Victor, 21-dic:
+# por ahora, la ficha de la asociación coreana; para añadir otro, se pone aquí)
+ENLACES_DOMINIOS = ("baduk.or.kr",)
 ENLACES_TSV = "enlaces.tsv"
 
 
 def enlaces_externos(texto):
-    """[url] de los enlaces de una página de jugador de goratings a otras webs (sin repetir, en orden)."""
+    """[url] de los enlaces de una página de jugador de goratings a los dominios de ENLACES_DOMINIOS (sin repetir, en orden)."""
     out = []
     for href in re.findall(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']""", texto or "", re.I):
         href = html.unescape(href).strip()
@@ -166,7 +165,7 @@ def enlaces_externos(texto):
         if not m:
             continue
         host = m.group(1).lower()
-        if any(host == d or host.endswith("." + d) for d in ENLACES_FUERA) or href in out:
+        if not any(host == d or host.endswith("." + d) for d in ENLACES_DOMINIOS) or href in out:
             continue
         out.append(href)
     return out

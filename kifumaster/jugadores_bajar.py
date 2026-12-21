@@ -9,8 +9,8 @@ Qué baja y cada cuánto:
   - goratings (www.goratings.org/en/, la lista de ratings): una vez por semana → goratings/lista_AAAA-MM-DD.html y una
     línea en goratings/descargas.tsv. Una sola página; su robots.txt lo permite todo. Las listas viejas no se pueden
     volver a bajar: se guardan todas (van al backup del servidor y al PC).
-  - goratings, la página de cada jugador de la lista (/en/players/<id>.html): solo para guardar sus enlaces a otras webs
-    (su ficha en baduk.or.kr, la Nihon Ki-in…) en goratings/enlaces.tsv. Hasta 200 al día, una vez por jugador y al año otra.
+  - goratings, la página de cada jugador de la lista (/en/players/<id>.html): solo para guardar su enlace a su ficha de la
+    asociación coreana (baduk.or.kr; jugadores.ENLACES_DOMINIOS) en goratings/enlaces.tsv. Hasta 200 al día, una vez por jugador y al año otra.
   - Wikidata (query.wikidata.org: la lista de jugadores de Go y sus datos en lotes de 150): una vez por semana →
     wikidata/jugadores_AAAA-MM-DD.json. Se quedan las 4 últimas. Sin fotos (no se pide la imagen).
   - Wikipedia en inglés (API REST, /page/summary/): el resumen del artículo de los jugadores enlazados con al menos 10

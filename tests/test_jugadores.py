@@ -104,8 +104,8 @@ PAG = ('<html><a href="../index.html">Ratings</a><a href="https://www.goratings.
        "<a href='http://www.nihonkiin.or.jp/player/htm/ki000001.htm'>Nihon Ki-in</a>"
        '<a href="https://www.baduk.or.kr/record/player_view.asp?pkey=10000735&amp;x=1">otra vez</a>'
        '<a href="https://www.go4go.net/">go4go</a><a href="https://play.google.com/store/apps/x">app</a><a href="mailto:a@b">m</a></html>')
-check("enlaces: los externos de la página, sin el pie ni repetidos, con &amp; bien",
-      jugadores.enlaces_externos(PAG) == ["https://www.baduk.or.kr/record/player_view.asp?pkey=10000735&x=1", "http://www.nihonkiin.or.jp/player/htm/ki000001.htm"],
+check("enlaces: solo los de baduk.or.kr, sin repetir, con &amp; bien",
+      jugadores.enlaces_externos(PAG) == ["https://www.baduk.or.kr/record/player_view.asp?pkey=10000735&x=1"],
       jugadores.enlaces_externos(PAG))
 open(os.path.join(DATA, "goratings", "enlaces.tsv"), "w").write(
     'id\tfecha\tenlaces\n1313\t2026-12-20\t["https://www.baduk.or.kr/record/player_view.asp?pkey=10000735"]\n')
