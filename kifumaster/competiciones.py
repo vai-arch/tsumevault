@@ -373,7 +373,7 @@ def _mudar(con, conf, games, filas, pareja, cierres, abiertas, de_gte):
             if g["id"] in de_gte or e in abiertas or g["nivel"] == "titulo":
                 continue
             if ronda.get(g["id"]) in cuadro:
-                a = _edicion_de(cierres, d, ronda[g["id"]] == del_cuadro(conf)[0])
+                a = _edicion_de(cierres, d, ronda[g["id"]] == (del_cuadro(conf) or [None])[0])
             elif g["id"] not in ronda and len(l) >= 5 and abs((d - mitad[e]).days) > 600 and antes is not None and cierre:
                 a = min(((x, e_) for e_, x in cierre.items()), key=lambda c: abs((c[0] - d).days - antes))
                 a = a[1] if abs((a[0] - d).days - antes) <= 200 else None
@@ -446,7 +446,7 @@ def _completar(con, conf, games, filas, pareja, ids, abiertas, data_dir, orden=(
             b, w = quien(r["negras"]), quien(r["blancas"])
         if fase not in quiero or not b or not w or b == w:
             continue
-        suya = _edicion_de(cierres, d, fase == del_cuadro(conf)[0]) if fase not in ("final", "titulo") else _edicion_nueva(cierres, d, vacias)
+        suya = _edicion_de(cierres, d, fase == (del_cuadro(conf) or [None])[0]) if fase not in ("final", "titulo") else _edicion_nueva(cierres, d, vacias)
         cand = []
         for e, gs in por_ed.items():
             if suya and e != suya:
@@ -545,6 +545,8 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
     n = collections.Counter(g["eid"] for g in games if formato and g["visible"]
                             and next((x for x in (clasificar(conf, *e)[0] for e in etiquetas[g["id"]]) if x), None) in formato)
     otro_formato = {e for e, k in n.items() if k >= 2}
+    if formato and not del_cuadro(conf):                      # sin cuadro ni título (los relevos): todas son de su formato
+        otro_formato = {g["eid"] for g in games}
     de_doble = {g["eid"] for g in games if g["visible"] and any(clasificar(conf, *e)[0] in ("ganadores", "perdedores") for e in etiquetas[g["id"]])}
     por_ed = collections.defaultdict(list)
     a_mano = conf.get("a_mano", {})                           # {partida: fase}: lo que ninguna fuente dice bien
@@ -884,6 +886,13 @@ def _deducir(gs, cuadro, fases, abierta, formato=()):
     vis = [g for g in gs if g["visible"]]
     if formato:
         dentro = {p for g in vis if g["fase"] in formato for p in (g["b"], g["w"])}
+        if "relevo" in formato:                               # relevos entre países: los de dos países distintos son del relevo; los de uno, su previa
+            for g in gs:
+                if g["fase"] is None:
+                    pb, pw = ((x or "")[:2] for x in (g["nb"], g["nw"]))
+                    g["fase"] = "relevo" if pb and pw and pb != pw else "pre" if "pre" in fases else None
+                if g["fase"] == "pre" and not g["pais"]:
+                    g["pais"] = CODIGOS.get((g["nb"] or "")[:2]) if (g["nb"] or "")[:2] == (g["nw"] or "")[:2] else ""
         doble = [g for g in vis if g["fase"] in ("ganadores", "perdedores") and g["date"]]
         if doble:                                             # doble eliminación: hasta que pierde, uno juega en el de ganadores
             perdio = collections.Counter()                     # (dos de la previa no llegan los dos al cuadro)

@@ -1,0 +1,20 @@
+{
+  "torneo": "nongshim-cup",
+  "nombre": "Nongshim Cup",
+  "nombre_local": "농심신라면배",
+  "playgo": ["Nongshim Cup", "Nongshim Shin Ramyun Cup"],
+  "buscar": "nongshim|농심",
+  "no_es": ["Nongshim Baeksansoo Cup"],
+  "ficha": [
+    {"campo": "Type", "valor": "Winner stays on: national teams of five, the loser of each game is out", "fuente": "docs/WORKPLAN_COMPETICIONES.md", "fecha": "2026-12-20"},
+    {"campo": "Sponsor", "valor": "Nongshim", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Organizer", "valor": "Korea Baduk Association (Hanguk Kiwon)", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Format", "valor": "China, Japan and Korea send five players each; one game at a time, the winner stays on and the loser is out; the last team with a player left wins", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Time", "valor": "1 h + 1 × 1 min byo-yomi", "fuente": "kifumaster", "fecha": "2026-12-20"},
+    {"campo": "Prizes", "valor": "₩500M to the winning team", "fuente": "kifumaster", "fecha": "2026-12-20"}
+  ],
+  "fases": [
+    {"id": "relevo", "nombre": "Main stage", "nivel": "principal", "tipo": "relevo", "formato": true, "patron": "^\\s*game \\d+"},
+    {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar", "por_pais": true}
+  ]
+}

@@ -47,7 +47,7 @@ def winner_side(result):
     return "b" if r.startswith("B+") else "w" if r.startswith("W+") else None
 
 
-_EG_SQL = """SELECT g.id, g.date, g.result, g.black_id, pb.name AS black, g.white_id, pw.name AS white, g.nivel, g.ronda,
+_EG_SQL = """SELECT g.id, g.date, g.result, g.black_id, pb.name AS black, g.white_id, pw.name AS white, g.nivel, g.ronda, pb.nationality AS nb, pw.nationality AS nw,
                     g.phase, g.section_id, g.fuente, s.event_name AS section, s.tipo AS tipo, s.ord AS sord
              FROM ar_games g JOIN ar_sections s ON s.id = g.section_id
              LEFT JOIN ar_players pb ON pb.id = g.black_id LEFT JOIN ar_players pw ON pw.id = g.white_id
@@ -63,6 +63,43 @@ def edition_games(con, eid):
         d["winner"] = d["black"] if side == "b" else d["white"] if side == "w" else None
         out.append(d)
     return out
+
+
+PAISES = {"KR": "Korea", "CN": "China", "JP": "Japan", "TW": "Taiwan"}
+RELEVO_EQUIPO = 5                                              # jugadores por país en la Nongshim
+
+
+def relay(games):
+    """Relevos (Nongshim): las partidas en orden y, tras cada una, cuántos jugadores le quedan a cada país; quien pierde se va.
+    ([{id, b, w, left}], {país: quedan}). Sin país conocido, la partida no cuenta."""
+    rel = sorted((g for g in games if g.get("tipo") == "relevo"), key=lambda g: (g["date"] or "", g["sord"] or 0))
+    pais = lambda n: PAISES.get((n or "")[:2])
+    jugadores = collections.defaultdict(set)
+    for g in rel:
+        for pid, n in ((g["black_id"], g.get("nb")), (g["white_id"], g.get("nw"))):
+            if pais(n):
+                jugadores[pais(n)].add(pid)
+    left = {k: max(len(v), RELEVO_EQUIPO) for k, v in sorted(jugadores.items())}   # nos faltan partidas: al menos los cinco de cada equipo
+    out = []
+    for g in rel:
+        pb, pw = pais(g.get("nb")), pais(g.get("nw"))
+        if g["winner_id"] is not None and pb and pw and pb != pw:
+            pierde = pw if g["winner_id"] == g["black_id"] else pb
+            left[pierde] = max(0, left[pierde] - 1)
+        out.append({"id": g["id"], "b": pb, "w": pw, "left": dict(left)})
+    return out, left
+
+
+def relay_champion(games, open_):
+    """El país campeón de un relevo terminado: el del ganador de la última partida. None si no hay relevo o no se sabe."""
+    rel, left = relay(games)
+    if not rel or open_:
+        return None
+    last = max((g for g in games if g.get("tipo") == "relevo"), key=lambda g: (g["date"] or "", g["sord"] or 0))
+    who = rel[-1]["b"] if last["winner_id"] == last["black_id"] else rel[-1]["w"] if last["winner_id"] is not None else None
+    if not who:
+        return None
+    return {"source": "relevo", "id": who, "name": who, "score": f"{left.get(who, 0)} left", "open": False, "players": len(left), "leader": None, "team": True}
 
 
 def series(games):
@@ -224,7 +261,7 @@ def edition_champion(con, t, e, today=None):
         t["hacen"] = r[0] // 2 + 1 if r and r[0] else 0
     # la primera edición no tiene campeón que defienda el título: la final es la del cuadro
     sin_titular = re.sub(r"\D", "", str(e["slug"])) == "1" and not any(g["nivel"] == "titulo" for g in games)
-    ch = None if t["team"] else champion(games, op, 0 if sin_titular else t["hacen"])
+    ch = relay_champion(games, op) if t["team"] else champion(games, op, 0 if sin_titular else t["hacen"])
     if t["hacen"] and not t["team"] and not op and (ch is None or ch["source"] in ("ultima", "liga")):
         ch = _titular_siguiente(con, t, e, games) or ch
     return ch, op, games
@@ -477,6 +514,8 @@ def handle_edition(qs):
         keep = ("id", "date", "result", "black_id", "black", "white_id", "white", "winner_id", "nivel", "ronda", "fuente")
         blocks = _layout(games)
         for b in blocks:
+            if b["tipo"] == "relevo":
+                b["relevo"] = relay([g for _, gs in b["rounds"] for g in gs])[0]
             b["rounds"] = [[r, [dict({k: g[k] for k in keep}, has_sgf=g["id"] in have) for g in gs]] for r, gs in b["rounds"]]
         eds = _editions(con, t["slug"])
         i = next(k for k, x in enumerate(eds) if x["id"] == eid)
@@ -681,6 +720,9 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
                 short.append({"torneo": t["slug"], "edicion": lab, "campeon": ch["name"], "marcador": ch["score"], "fuente": ch["source"]})
             if ch and ch.get("players", 0) > 2 and ch["source"] == "titulo":
                 many.append({"torneo": t["slug"], "edicion": lab, "jugadores": ch["players"], "marcador": ch["score"]})
+            if team and ch and not op and t["gte_campeon"] and t["gte_edicion_campeon"] and _num(lab) == _num(t["gte_edicion_campeon"]) \
+                    and t["gte_campeon"].lower() not in (ch["name"].lower(), f"team {ch['name'].lower()}"):
+                diff.append({"torneo": t["slug"], "edicion": lab, "nuestro": ch["name"], "gte": t["gte_campeon"], "fuente": ch["source"]})
             if op or team:
                 continue
             if ch and ch["source"] in ("titulo", "final") and ch.get("id") is None:

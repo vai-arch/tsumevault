@@ -214,7 +214,7 @@ resultados, la segunda ronda dice «A / B» y las siguientes «Hidden». Los pr�
 | B. Cuadro con entradas tardías | 8 | LG ✅, Chunlan ✅, Ing ✅, Lanke ✅, Wu Qingyuan ✅, GBA ✅, NHK ✅, Women's Kisung ✅ | cuadro; quien entra directo lleva una S |
 | C. Cuadro + título contra el campeón | 11 | Tengen ✅, Oza ✅, Honinbo ✅, Gosei ✅, Judan ✅, Women's Honinbo ✅, Women's Kisei ✅, Mingren ✅, Tianyuan ✅, Qisheng ✅, Supreme Player ✅ | cuadro con una columna más; el campeón lleva ★ |
 | D. Liga + título | 3 | Kisei ✅, Meijin ✅, Women's Meijin ✅ | tabla cruzada + serie |
-| E. Relevos, el que gana sigue | 1 | Nongshim | lista; vista por hacer |
+| E. Relevos, el que gana sigue | 1 | Nongshim ✅ | lista en orden con lo que le queda a cada país; campeón, el país |
 | F. Liga por equipos | 4 | Chinese City League A, Chinese Women's City League A, Korean Baduk League, Korean Women's Baduk League | lista; vista por hacer |
 | G. Con repesca | 2 | GS Caltex ✅, Korean Myeongin ✅ | doble eliminación: ganadores y perdedores, y la final |
 
@@ -329,4 +329,12 @@ competición configurada lo decide su fase).
   kifubara es la del de ganadores; (2) una traducción del fichero y un «title match» explícito mandan también en los años de
   otro formato. kifumaster llama «Final 1st round» a la 1.ª partida de la final (traducción).
 - kifubara_torneos.txt: «Korean Myeongin», «43 Myeongin» y «Korean GS Caltex Cup» son las mismas competiciones.
+
+### Tipo E (21-dic, rama `tipos-dg`)
+
+- Nongshim configurada: fase «Main stage» de tipo «relevo» (las de dos países distintos) y la previa por país (las de uno).
+  La página las pinta en orden con, tras cada una, cuántos jugadores le quedan a cada país (cinco por equipo; si nos faltan
+  partidas la cuenta es aproximada). El campeón es el país del ganador de la última partida: las 27 ediciones terminadas
+  cuadran con Wikipedia. Audit compara el país con el campeón de GtE («Team Korea»).
+- Un torneo sin cuadro ni título (solo fases de su formato) trata todas sus ediciones como de ese formato.
 

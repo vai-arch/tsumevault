@@ -164,6 +164,11 @@ lg = lambda b, w, r: dict(g(b, w, r, "principal"), tipo="liga")
 check("champion: liga o suizo sin título ni final, quien más ganó; empatados, nadie", (lambda c: (c["name"], c["score"], c["source"]))(af.champion(
       [lg("Kono", "Otake", "B+R"), lg("Kono", "Ichiriki", "B+R"), lg("Otake", "Ichiriki", "B+R")], False)) == ("Kono", "2–0", "liga")
       and af.champion([lg("Kono", "Otake", "B+R"), lg("Otake", "Kono", "B+R")], False) is None)
+rg = lambda i, b, w, r, nb, nw, d: dict(g(b, w, r, "principal"), id=i, tipo="relevo", nb=nb, nw=nw, date=d)
+rel = [rg("r1", "Kono", "Otake", "B+R", "KR", "CN", "2020-01-01"), rg("r2", "Kono", "Ichiriki", "W+R", "KR", "JP", "2020-01-02")]
+pasos, quedan = af.relay(rel)
+check("relevo: quien pierde se va; el país campeón, el del ganador de la última", quedan == {"China": 4, "Japan": 5, "Korea": 4} and pasos[0]["left"]["China"] == 4
+      and af.relay_champion(rel, False)["name"] == "Japan" and af.relay_champion(rel, True) is None, (pasos, quedan))
 check("champion: semifinal no es final", af.champion([g("Kono", "Otake", "B+R", "principal", "Semifinals")] * 3, False)["source"] == "ultima")
 check("champion: sin partidas → None", af.champion([], False) is None)
 check("champion: menos de 3 partidas principales sueltas → no se adivina", af.champion([g("Kono", "Otake", "B+R", "principal")] * 2, False) is None

@@ -160,6 +160,8 @@ check('estado: vista rota → null; pestaña desconocida → archive', R(`arSani
       && eq(R(`arSanitizeView({ k: 'champions', t: 'meijin', x: 1 })`), { k: 'champions', t: 'meijin' }) && eq(R(`arSanitizeView({ k: 'audit' })`), { k: 'audit' }));
 check('campeón: terminado', R(`arChampText({ id: 1, name: 'Ichiriki', score: '4–1', source: 'titulo', open: false })`) === 'Ichiriki · 4–1 title match');
 check('campeón: en juego con líder', R(`arChampText({ open: true, leader: { name: 'Shibano' }, score: '2–1' })`) === 'Leader: Shibano 2–1');
+check('campeón: relevo terminado, el país; liga por equipos sin campeón, la de GtE', R(`arChampText({ id: 'Korea', name: 'Korea', score: '1 left', source: 'relevo', open: false }, true, 'Team Korea')`) === 'Korea · 1 left'
+  && R(`arChampText(null, true, 'Team Wonik')`) === 'Team league · Team Wonik');
 check('campeón: serie empatada sin campeón', R(`arChampText({ open: false, score: '2–2', source: 'titulo' })`) === 'No champion yet (2–2)');
 check('campeón: por equipos', R(`arChampText(null, true, 'Team Wonik')`) === 'Team league · Team Wonik' && R(`arChampText(null, false)`) === '');
 const fr = R(`arFollowRow({ name: 'Tengen', team: false, current: { label: '53rd', sgf: 3, games: 40, open: true, last: '2026-12-08' },
