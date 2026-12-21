@@ -102,6 +102,25 @@ def relay_champion(games, open_):
     return {"source": "relevo", "id": who, "name": who, "score": f"{left.get(who, 0)} left", "open": False, "players": len(left), "leader": None, "team": True}
 
 
+def teams(con, eid):
+    """Equipos de una liga por equipos (GtE, kifumaster/competiciones._equipos): [{team, rank, champion, players: [{id, name}]}]."""
+    if not _cols(con, "ar_teams"):
+        return []
+    out = []
+    for team, rank, camp in con.execute("SELECT team, rank, campeon FROM ar_teams WHERE edition_id = ? ORDER BY rank IS NULL, rank, team", (eid,)):
+        ps = [{"id": p, "name": n} for p, n in con.execute("SELECT player_id, name FROM ar_team_members WHERE edition_id = ? AND team = ? ORDER BY ord", (eid, team))]
+        out.append({"team": team, "rank": rank, "champion": bool(camp), "players": ps})
+    return out
+
+
+def team_champion(con, eid, open_):
+    """El equipo campeón de una edición terminada, según GtE; None si no se sabe."""
+    if open_ or not _cols(con, "ar_teams"):
+        return None
+    r = con.execute("SELECT team FROM ar_teams WHERE edition_id = ? AND campeon = 1", (eid,)).fetchone()
+    return {"source": "equipos", "id": r[0], "name": r[0], "score": "", "open": False, "players": 0, "leader": None, "team": True} if r else None
+
+
 def series(games):
     """Marcador de una serie: [(jugador_id, nombre, victorias)] de más a menos, sin partidas sin ganador."""
     wins, names = collections.Counter(), {}
@@ -261,7 +280,7 @@ def edition_champion(con, t, e, today=None):
         t["hacen"] = r[0] // 2 + 1 if r and r[0] else 0
     # la primera edición no tiene campeón que defienda el título: la final es la del cuadro
     sin_titular = re.sub(r"\D", "", str(e["slug"])) == "1" and not any(g["nivel"] == "titulo" for g in games)
-    ch = relay_champion(games, op) if t["team"] else champion(games, op, 0 if sin_titular else t["hacen"])
+    ch = (relay_champion(games, op) or team_champion(con, e["id"], op)) if t["team"] else champion(games, op, 0 if sin_titular else t["hacen"])
     if t["hacen"] and not t["team"] and not op and (ch is None or ch["source"] in ("ultima", "liga")):
         ch = _titular_siguiente(con, t, e, games) or ch
     return ch, op, games
@@ -523,7 +542,7 @@ def handle_edition(qs):
                 "edition": {"id": eid, "label": e["label"] or e["slug"], "from": e["date_from"], "to": e["date_to"], "current": t["en_curso"] == eid,
                             "open": op, "games": len(games), "sgf": sum(1 for g in games if g["id"] in have)},
                 "newer": eds[i - 1]["id"] if i > 0 else None, "older": eds[i + 1]["id"] if i + 1 < len(eds) else None,
-                "champion": ch, "blocks": blocks, **_competition(con, t["slug"], eid, blocks),
+                "champion": ch, "blocks": blocks, "teams": teams(con, eid) if t["team"] else [], **_competition(con, t["slug"], eid, blocks),
                 "events": [v for v in events(con, "0000-00-00", "9999-99-99") if v["edition_id"] == eid
                            and (v["until"] or v["date"]) >= _today().isoformat()]}
     finally:
@@ -688,7 +707,7 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
 
     # ── [SEGUIMIENTO] y [CAMPEONES] ──
     nofix, stale, sinsgf, newer = [], [], [], []
-    diff, nogte, tied, many, missing_recent, missing_old, guessed, short = [], [], [], [], [], [], [], []
+    diff, nogte, tied, many, missing_recent, missing_old, guessed, short, sin_equipo = [], [], [], [], [], [], [], [], []
     t0 = time.perf_counter()
     for t in _tournaments(con):
         eds = _editions(con, t["slug"])
@@ -723,6 +742,8 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
             if team and ch and not op and t["gte_campeon"] and t["gte_edicion_campeon"] and _num(lab) == _num(t["gte_edicion_campeon"]) \
                     and t["gte_campeon"].lower() not in (ch["name"].lower(), f"team {ch['name'].lower()}"):
                 diff.append({"torneo": t["slug"], "edicion": lab, "nuestro": ch["name"], "gte": t["gte_campeon"], "fuente": ch["source"]})
+            if team and not op and not ch and games:
+                sin_equipo.append({"torneo": t["slug"], "edicion": lab, "partidas": len(games)})
             if op or team:
                 continue
             if ch and ch["source"] in ("titulo", "final") and ch.get("id") is None:
@@ -759,6 +780,8 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
     add("C6", "CAMPEONES", "campeón deducido por la última partida (sin título ni final)", guessed, "INFO",
         "comprobar a mano: la última partida principal no siempre es la final", t0)
     add("C7", "CAMPEONES", "ediciones antiguas sin campeón", missing_old, "INFO", "suele ser que faltan las partidas de la final", t0)
+    add("C9", "CAMPEONES", "liga por equipos o relevo terminado sin campeón", sin_equipo, "INFO",
+        "falta la página de GtE de esa temporada (gte_leer.py --solo <torneo> --historico) o GtE no da plantillas; las ligas femeninas no están en GtE", t0)
     add("C8", "CAMPEONES", "campeón con una sola victoria en la serie o la final", short, "INFO",
         "si el formato es a más partidas, faltan las otras: el campeón puede estar mal", t0)
     if _cols(con, "ar_warnings"):

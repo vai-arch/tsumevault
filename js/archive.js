@@ -948,6 +948,15 @@ function arRenderEdition(box, d) {
   if (d.info && d.info.length) {
     arInfoRows(arFold(box, 'Info'), d.info);
   }
+  if (d.teams && d.teams.length) {                       // liga por equipos: sus equipos, por puesto, con sus jugadores
+    const sec = arFold(box, 'Teams', String(d.teams.length));
+    for (const tm of d.teams) {
+      const row = arEl('div', 'fv-i');
+      row.appendChild(arEl('span', 'k', `${arState.res && tm.rank ? tm.rank + '. ' : ''}${tm.team}${arState.res && tm.champion ? ' 🏆' : ''}`));
+      row.appendChild(arEl('span', '', tm.players.map(p => p.name).join(', ')));
+      sec.appendChild(row);
+    }
+  }
   if (d.players && d.players.length) {
     const sec = arFold(box, 'Players', String(d.players.reduce((a, [, ps]) => a + ps.length, 0)));
     for (const [country, ps] of d.players) {

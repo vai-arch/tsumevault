@@ -51,6 +51,10 @@ CREATE TABLE IF NOT EXISTS ar_phases (                                -- fases d
   toca TEXT, PRIMARY KEY (tournament_slug, fase));                  -- toca: cuántas partidas tocan, para enseñarlo («16», «2–3»); NULL si cambia según la edición
 CREATE TABLE IF NOT EXISTS ar_participants (                          -- quién juega el cuadro: forma = qualified | seed | NULL
   edition_id INTEGER NOT NULL, player_id INTEGER NOT NULL, pais TEXT, forma TEXT, PRIMARY KEY (edition_id, player_id));
+CREATE TABLE IF NOT EXISTS ar_teams (                                -- ligas por equipos (GtE): equipos, puesto y campeón de cada edición
+  edition_id INTEGER NOT NULL, team TEXT NOT NULL, rank INTEGER, campeon INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (edition_id, team));
+CREATE TABLE IF NOT EXISTS ar_team_members (                         -- quién jugó en cada equipo; player_id NULL si el nombre no es de nadie seguro
+  edition_id INTEGER NOT NULL, team TEXT NOT NULL, ord INTEGER NOT NULL, player_id INTEGER, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ar_warnings (                              -- lo que Audit enseña (los tipos, en AVISOS de server/archive_follow.py)
   tipo TEXT NOT NULL, tournament_slug TEXT, edition_id INTEGER, game_id TEXT, detalle TEXT NOT NULL);
 """
@@ -237,6 +241,7 @@ def aplicar(con, data_dir, warn, info, kb_torneos, carpeta=DIR):
             warn(f"competiciones/{slug}.json: {type(e).__name__}: {e}; se queda sin ordenar")
             con.execute("INSERT INTO ar_warnings VALUES ('config', ?, NULL, NULL, ?)", (slug, f"{type(e).__name__}: {e}"))
     _entrenamientos(con, ids, kb, kb_torneos)
+    _equipos(con, data_dir, info, ids)
     _jugadores_parecidos(con)
     n["avisos"] = con.execute("SELECT COUNT(*) FROM ar_warnings").fetchone()[0]
     return n
@@ -982,6 +987,27 @@ def _secciones(con, conf, eid, gs, aviso, avisar):
             con.execute("UPDATE ar_games SET section_id = ?, phase = '', ord = ?, nivel = ?, ronda = ? WHERE id = ?", (sid, i, f["nivel"], rd or None, g["id"]))
             if nombre == "Unsorted" and avisar:
                 aviso("sin_fase", eid, g["id"], f"{g['date']} {g['bn']} – {g['wn']}: ninguna fuente dice su fase")
+
+
+def _equipos(con, data_dir, info, ids):
+    """Ligas por equipos: de la página de GtE de cada edición, sus equipos con sus jugadores, el puesto y el campeón (ar_teams,
+    ar_team_members). Vale para cualquier torneo con «Team & Member», configurado o no."""
+    con.execute("DELETE FROM ar_teams"); con.execute("DELETE FROM ar_team_members")
+    for (torneo, ed), eid in info.get("ediciones", {}).items():
+        p = os.path.join(data_dir, "gte", *torneo.split("/"), f"{ed}.html")
+        if not os.path.exists(p):
+            continue
+        with open(p, encoding="utf-8", errors="replace") as f:
+            d = gp.parse_equipos(f.read())
+        if not d["equipos"]:
+            continue
+        juegan = {x for r in con.execute("SELECT black_id, white_id FROM ar_games WHERE edition_id = ?", (eid,)) for x in r}
+        puesto = {t: i + 1 for i, t in enumerate(d["orden"])}
+        for team, nombres in d["equipos"].items():
+            con.execute("INSERT OR REPLACE INTO ar_teams VALUES (?,?,?,?)", (eid, team, puesto.get(team), int(team == d["campeon"])))
+            for i, nom in enumerate(nombres):
+                quien = ids(nom) & juegan or ids(nom)
+                con.execute("INSERT INTO ar_team_members VALUES (?,?,?,?,?)", (eid, team, i, min(quien) if len(quien) == 1 else None, nom))
 
 
 def _participantes(con, eid, gs, cuadro, data_dir, info, ids):

@@ -215,7 +215,7 @@ resultados, la segunda ronda dice «A / B» y las siguientes «Hidden». Los pr�
 | C. Cuadro + título contra el campeón | 11 | Tengen ✅, Oza ✅, Honinbo ✅, Gosei ✅, Judan ✅, Women's Honinbo ✅, Women's Kisei ✅, Mingren ✅, Tianyuan ✅, Qisheng ✅, Supreme Player ✅ | cuadro con una columna más; el campeón lleva ★ |
 | D. Liga + título | 3 | Kisei ✅, Meijin ✅, Women's Meijin ✅ | tabla cruzada + serie |
 | E. Relevos, el que gana sigue | 1 | Nongshim ✅ | lista en orden con lo que le queda a cada país; campeón, el país |
-| F. Liga por equipos | 4 | Chinese City League A, Chinese Women's City League A, Korean Baduk League, Korean Women's Baduk League | lista; vista por hacer |
+| F. Liga por equipos | 4 | Chinese City League A ✅, Korean Baduk League ✅, Chinese Women's City League A, Korean Women's Baduk League | equipos con sus jugadores, puesto y campeón (de GtE); las femeninas no están en GtE |
 | G. Con repesca | 2 | GS Caltex ✅, Korean Myeongin ✅ | doble eliminación: ganadores y perdedores, y la final |
 
 A, B y C están todos (20-dic, rama `cuadro-bc`). Un torneo nuevo de esos tipos solo necesita su fichero: fases con id `rN`, `final` (la del aspirante si hay `titulo`) y `titulo`.
@@ -337,4 +337,17 @@ competición configurada lo decide su fase).
   partidas la cuenta es aproximada). El campeón es el país del ganador de la última partida: las 27 ediciones terminadas
   cuadran con Wikipedia. Audit compara el país con el campeón de GtE («Team Korea»).
 - Un torneo sin cuadro ni título (solo fases de su formato) trata todas sus ediciones como de ese formato.
+
+
+
+### Tipo F (21-dic, rama `tipos-dg`)
+
+- De la página de GtE de cada temporada salen los equipos con sus jugadores («Team & Member»), la clasificación («Final
+  rank» o la columna «Rank» de la liga) y el campeón (quien gana la final de «Post season»; sin playoffs, el primero). Se
+  guardan en ar_teams y ar_team_members (competiciones._equipos, para cualquier torneo con esa sección). La edición
+  enseña «Teams» y el campeón es el equipo; la página de campeones también.
+- GtE solo estaba guardada para las dos últimas temporadas. `gte_leer.py --solo kr/kl --historico` (y `cn/al`) lee una vez
+  las anteriores que falten (unas 45 páginas, una cada 6–8 s); las que GtE no tiene se apuntan para no volver a pedirlas.
+- Audit C9: liga por equipos o relevo terminado sin campeón. Las dos ligas femeninas no están en GtE: se quedan sin
+  equipos ni campeón mientras no haya otra fuente.
 

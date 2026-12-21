@@ -156,6 +156,19 @@ check("clean_name", [gp.clean_name(x) for x in ("Shibano Toramaru(K)", "Ichiriki
 
 # ── 6) páginas reales, si las hay (no están en el repositorio) ──
 real = sorted(glob.glob(os.path.join(os.environ.get("KIFU_DATA", os.path.join(ROOT, "kifumaster", "data")), "gte", "*", "*", "*.html")))
+EQ = """<article><h3>Post season</h3><table><tr><th>Players</th><th>Final</th></tr><tr><td>Team A(9-5)</td><td rowspan="2">
+<span class="tournament-result match"><span class="tournament-result-item">1st round</span><span class="tournament-result-item">Team B</span></span>
+<span class="tournament-result match"><span class="tournament-result-item">Team B</span><span class="tournament-result-item">won by 2-1</span></span></td></tr>
+<tr><td>Team B(8-6)</td></tr></table>
+<h3>Final rank</h3><table><tr><th>Rank</th><th>Players</th></tr><tr><td>1</td><td>Team A</td></tr><tr><td>2</td><td>Team B</td></tr></table>
+<section id="members"><h3>Team &amp; Member</h3><ul><li><span class="table-column teamname back1">Team A</span></li>
+<li><span class="table-column player"> Shin Jinseo(9d) </span></li><li><span class="table-column player">Park Junghwan(9d)</span></li>
+<li><span class="table-column teamname back2">Team B</span></li><li><span class="table-column player">Byun Sangil(9d)</span></li></ul></section></article>"""
+eq = gp.parse_equipos(EQ)
+check("equipos: jugadores, clasificación y campeón (la final de los playoffs, no el primero de la liga)",
+      eq == {"equipos": {"Team A": ["Shin Jinseo", "Park Junghwan"], "Team B": ["Byun Sangil"]}, "orden": ["Team A", "Team B"], "campeon": "Team B"}, eq)
+eq2 = gp.parse_equipos(EQ.split("<h3>Final rank")[0].replace("Post season", "League") + "</article>")
+check("equipos: sin playoffs ni clasificación, sin campeón", eq2["campeon"] == "" , eq2)
 if real:
     bad = []
     for f in real:

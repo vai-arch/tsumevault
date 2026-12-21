@@ -4,6 +4,7 @@
     python kifumaster/gte_leer.py               edición en curso de cada torneo de gte_torneos.txt (+1 anterior la 1.ª vez)
     python kifumaster/gte_leer.py --atras 5     la 1.ª vez, además, las 5 ediciones anteriores
     python kifumaster/gte_leer.py --solo jp/honinbo
+    python kifumaster/gte_leer.py --solo kr/kl --historico   todas sus ediciones anteriores aún sin leer (una vez)
 
 Qué lee: /api/titles/ (la lista de títulos que usa su propia portada: edición en curso y fecha de la última
 actualización) y, de cada torneo seguido, /news/<país>/<código>/<edición>/: la página con sus fases, cuadros,
@@ -179,6 +180,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--atras", type=int, default=1, help="la primera vez, cuántas ediciones anteriores leer (por defecto 1)")
     ap.add_argument("--solo", help="solo este torneo, p. ej. jp/honinbo")
+    ap.add_argument("--historico", action="store_true", help="con --solo: todas las ediciones anteriores que aún no se han leído (ligas por equipos: plantillas y campeón)")
     args = ap.parse_args(argv)
     log = Log()
     torneos = read_torneos()
@@ -208,6 +210,8 @@ def main(argv=None):
         s["slug"], s["en_curso"], s["campeon"], s["edicion_campeon"] = slug, cur, t.get("winnerName", ""), t.get("holding")
         eds = s["ediciones"]
         quiero = [cur] + ([e for e in range(cur - args.atras, cur) if e > 0] if not eds else [])
+        if args.historico and args.solo:                 # una vez, a mano: lo que falte, de la más nueva a la más vieja
+            quiero += [e for e in range(cur - 1, 0, -1) if str(e) not in eds and e not in quiero and not s.get("no_hay", {}).get(str(e))]
         cerrar = prev if prev and prev != cur and str(prev) in eds and not eds[str(prev)].get("cerrada") else None
         if cerrar:                                       # la que estaba en curso ha terminado: una última lectura
             quiero.append(cerrar)
@@ -217,6 +221,9 @@ def main(argv=None):
                 continue
             body = fetch(f"/news/{cc}/{code}/{ed}/")
             if body is None:
+                if args.historico and ed != cur:            # GtE no la tiene: no volver a pedirla
+                    s.setdefault("no_hay", {})[str(ed)] = True
+                    save_state(st)
                 continue
             os.makedirs(os.path.dirname(page_path(cc, code, ed)), exist_ok=True)
             with open(page_path(cc, code, ed), "wb") as f:
