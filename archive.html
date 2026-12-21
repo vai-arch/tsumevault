@@ -193,13 +193,13 @@
     .au-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border2); font-size: 10px; cursor: pointer; }
     .au-row .sev { min-width: 56px; font-weight: bold; } .au-row .id { min-width: 26px; color: var(--dim); } .au-row .tt { flex: 1; }
     .au-row .det { flex-basis: 100%; cursor: default; }
-    #ar-fix { display: none; position: fixed; z-index: 50; left: 50%; top: 12%; transform: translateX(-50%); width: min(460px, 94vw); max-height: 76vh; overflow: auto;
+    #ar-fix { display: none; position: fixed; z-index: 1000; left: 50%; top: 12%; transform: translateX(-50%); width: min(460px, 94vw); max-height: 76vh; overflow: auto;
       background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 4px; padding: 10px 12px; box-shadow: 0 12px 48px rgba(0, 0, 0, .75); font: 11px var(--mono); }
     #ar-fix .fx-head { display: flex; justify-content: space-between; align-items: center; color: var(--gold); margin-bottom: 6px; font-weight: bold; }
     #ar-fix .fx-g { margin-bottom: 2px; } #ar-fix .fx-a { display: flex; gap: 6px; align-items: center; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border2); color: var(--dim); }
     #ar-fix select, #ar-fix input { width: 100%; margin: 6px 0 0; font: 11px var(--mono); background: var(--bg, #111); color: inherit; border: 1px solid var(--border2); border-radius: 2px; padding: 4px; box-sizing: border-box; }
     #ar-fix > .ctrl-btn { margin-top: 8px; }
-    #ar-card { display: none; position: fixed; z-index: 50; left: 50%; top: 8%; transform: translateX(-50%); width: min(520px, 94vw); max-height: 84vh; overflow: auto;
+    #ar-card { display: none; position: fixed; z-index: 1000; left: 50%; top: 8%; transform: translateX(-50%); width: min(520px, 94vw); max-height: 84vh; overflow: auto;
       background: var(--panel, #1b1b1b); border: 1px solid var(--border2); border-radius: 4px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,.5); font: 12px var(--mono); }
     #ar-card .fx-head { display: flex; justify-content: space-between; align-items: center; color: var(--gold); margin-bottom: 6px; font-weight: bold; font-size: 14px; }
     #ar-card h3 { font-size: 12px; color: var(--gold); margin: 10px 0 4px; }
@@ -253,8 +253,8 @@
     /* ── tablero y visor: mismos estilos que tsumevault.html ── */
     #main { grid-area: main; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 10px 0; position: relative; overflow-y: auto; }
     #board-wrap { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* VT1: tocar/mantener para navegar */
-    #board-wrap { position: relative; box-shadow: 0 0 0 1px var(--gold-dim), 0 12px 48px rgba(0, 0, 0, .75); border-radius: 1px; flex-shrink: 0; }
-    #board-wrap canvas { display: block; }
+    #board-wrap { position: relative; isolation: isolate; box-shadow: 0 0 0 1px var(--gold-dim), 0 12px 48px rgba(0, 0, 0, .75); border-radius: 1px; flex-shrink: 0; }
+    #board-wrap canvas { display: block; }   /* isolation: las capas de WGo (z-index 100…) no salen del tablero ni tapan los popups (Fix, ficha) */
     #board-hint { height: 28px; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; font-family: var(--mono);
                   font-size: 11px; letter-spacing: .15em; color: var(--dim); text-transform: uppercase; }
     #board-hint.board-hint-black { background: rgba(0, 0, 0, .75); color: var(--text); }
