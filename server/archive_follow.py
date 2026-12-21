@@ -738,11 +738,11 @@ def run_audit(con, limit=20, skip_integrity=False, today=None):
                 n = sum(1 for g in games if g["id"] not in have)
                 if n:
                     sinsgf.append({"torneo": t["slug"], "edicion": lab, "sin_sgf": n, "partidas": len(games)})
-            if ch and not op and ch.get("id") is not None and ch["source"] in ("titulo", "final") and ch["score"].startswith("1–"):
+            if ch and not op and ch.get("id") is not None and ch["source"] in ("titulo", "final") and ch["score"].startswith("1–") and t.get("hacen") != 1:   # final a una partida (NHK): 1–0 es lo normal
                 short.append({"torneo": t["slug"], "edicion": lab, "campeon": ch["name"], "marcador": ch["score"], "fuente": ch["source"]})
             if ch and ch.get("players", 0) > 2 and ch["source"] == "titulo":
                 many.append({"torneo": t["slug"], "edicion": lab, "jugadores": ch["players"], "marcador": ch["score"]})
-            if team and ch and not op and t["gte_campeon"] and t["gte_edicion_campeon"] and _num(lab) == _num(t["gte_edicion_campeon"]) \
+            if team and ch and not op and ch["source"] != "equipos" and t["gte_campeon"] and t["gte_edicion_campeon"] and _num(lab) == _num(t["gte_edicion_campeon"]) \
                     and t["gte_campeon"].lower() not in (ch["name"].lower(), f"team {ch['name'].lower()}"):
                 diff.append({"torneo": t["slug"], "edicion": lab, "nuestro": ch["name"], "gte": t["gte_campeon"], "fuente": ch["source"]})
             if team and not op and not ch and games:
