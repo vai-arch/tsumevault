@@ -65,7 +65,8 @@ WHERE {
 }
 GROUP BY ?item
 """
-LOTE = 150
+LOTE = 50
+REINTENTOS = (10, 30, 60)          # segundos de espera antes de cada reintento de un lote
 
 
 class Parar(Exception):
@@ -162,11 +163,26 @@ def bajar_wikidata(data_dir, hoy, forzar=False, simular=False, log=print):
         raise RuntimeError("Wikidata: no encuentro la profesión «Go player» ni el elemento del Go")
     lista = sorted({_v(b, "item").rsplit("/", 1)[-1] for b in sparql(Q_LISTA.replace("%FILTRO%", " UNION ".join(partes)))})
     log(f"Wikidata: {len(lista)} jugadores (profesión {', '.join(occ) or '—'}, Go {', '.join(go) or '—'}, goratings {prop or '—'})")
-    out = []
-    for k in range(0, len(lista), LOTE):
-        q = Q_DATOS.replace("%ITEMS%", " ".join("wd:" + x for x in lista[k:k + LOTE])) \
+    out, perdidos = [], []
+
+    def datos(items):
+        q = Q_DATOS.replace("%ITEMS%", " ".join("wd:" + x for x in items)) \
                    .replace("%GORATINGS%", f"OPTIONAL {{ ?item wdt:{prop} ?gr_ }}" if prop else "")
-        for b in sparql(q):
+        for espera in REINTENTOS + (None,):
+            try:
+                return sparql(q)
+            except Parar as e:                 # Wikidata falla a ratos (500, 502): se espera y se reintenta
+                if espera is None:
+                    if len(items) > 10:        # sigue fallando: en dos mitades, por si es un jugador con demasiados datos
+                        m = len(items) // 2
+                        return datos(items[:m]) + datos(items[m:])
+                    log(f"  lote de {len(items)} perdido ({e})")
+                    perdidos.extend(items)
+                    return []
+                time.sleep(espera * PAUSA)
+
+    for k in range(0, len(lista), LOTE):
+        for b in datos(lista[k:k + LOTE]):
             alts = [x for x in (_v(b, "alts") or "").split("|") if x]
             out.append({"q": _v(b, "item").rsplit("/", 1)[-1], "en": _v(b, "en"), "alts": alts,
                         "natives": [x for x in (_v(b, "natives") or "").split("|") if x],
@@ -174,6 +190,8 @@ def bajar_wikidata(data_dir, hoy, forzar=False, simular=False, log=print):
                         "citizenship": _v(b, "cit"), "sex": {"male": "M", "female": "F"}.get(_v(b, "sex") or "", _v(b, "sex")),
                         "wiki": _v(b, "wiki"), "goratings": _v(b, "gr")})
         time.sleep(PAUSA)
+    if len(perdidos) > len(lista) // 10:      # más de un 10 % sin datos: Wikidata no está para esto hoy
+        raise Parar(f"{len(perdidos)} de {len(lista)} jugadores sin datos tras reintentar")
     if len(out) < 100:                  # un resultado tan corto es que algo ha ido mal: no se pisa el anterior
         raise RuntimeError(f"Wikidata: solo {len(out)} jugadores; no se guarda")
     d = os.path.join(data_dir, "wikidata")
@@ -182,7 +200,7 @@ def bajar_wikidata(data_dir, hoy, forzar=False, simular=False, log=print):
     viejas = sorted(glob.glob(os.path.join(d, "jugadores_*.json")))[:-WD_GUARDAR]
     for p in viejas:
         os.remove(p)
-    log(f"Wikidata: {len(out)} jugadores de Go ({sum(1 for j in out if j['wiki'])} con artículo en inglés, "
+    log(f"Wikidata: {len(out)} jugadores de Go{f' ({len(perdidos)} sin datos: se piden la semana que viene)' if perdidos else ''} ({sum(1 for j in out if j['wiki'])} con artículo en inglés, "
         f"{sum(1 for j in out if j['goratings'])} con id de goratings){f'; {len(viejas)} consultas viejas borradas' if viejas else ''}")
     return 1
 

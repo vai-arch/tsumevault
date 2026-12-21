@@ -154,14 +154,28 @@ for k in range(4):
 check("Wikidata: hace la consulta, con el id de goratings", jb.bajar_wikidata(DATA, "2026-12-28", log=log.append) == 1)
 d = json.load(open(os.path.join(DATA, "wikidata", "jugadores_2026-12-28.json")))
 j = next(x for x in d["jugadores"] if x["q"] == "Q5")
-check("Wikidata: en lotes pequeños (320 jugadores → 3 consultas de datos)", len(d["jugadores"]) == 320 and len(consultas) == 5, len(consultas))
+check("Wikidata: en lotes pequeños (320 jugadores → 7 consultas de datos)", len(d["jugadores"]) == 320 and len(consultas) == 9, len(consultas))
 check("Wikidata: guarda los datos limpios", j["q"] == "Q5" and j["birth"] == "1989-05-24" and j["sex"] == "F" and j["natives"] == ["井山裕太", "이야마 유타"]
       and j["goratings"] == "5", j)
 check("Wikidata: se quedan las 4 últimas", len(os.listdir(os.path.join(DATA, "wikidata"))) == 4, os.listdir(os.path.join(DATA, "wikidata")))
+# un lote que falla dos veces y luego va; otro que no va nunca (se parte y se pierde solo ese jugador)
+fallos = {"n": 0}
+def sparql_a_ratos(q):
+    if "VALUES ?item" in q and "wd:Q0 " in q + " " and fallos["n"] < 2:
+        fallos["n"] += 1
+        raise jb.Parar("HTTP 502")
+    if "VALUES ?item" in q and "wd:Q77 " in q + " ":
+        raise jb.Parar("HTTP 500")
+    return falso_sparql(q)
+jb.sparql = sparql_a_ratos
+check("Wikidata: reintenta un lote que falla a ratos y parte el que no va", jb.bajar_wikidata(DATA, "2027-01-05", log=log.append) == 1)
+d = json.load(open(os.path.join(DATA, "wikidata", "jugadores_2027-01-05.json")))
+qs = {x["q"] for x in d["jugadores"]}
+check("Wikidata: solo se pierden los del trozo que no va", "Q0" in qs and "Q77" not in qs and 300 <= len(qs) < 320, len(qs))
 jb.sparql = lambda q: ([{"k": {"value": "occ"}, "x": {"value": "http://www.wikidata.org/entity/Q100"}}] if "GoRatings" in q
                        else [{"item": {"value": "http://www.wikidata.org/entity/Q1"}}])
 try:
-    jb.bajar_wikidata(DATA, "2027-01-10", log=log.append); ok = False
+    jb.bajar_wikidata(DATA, "2027-01-20", log=log.append); ok = False
 except RuntimeError:
     ok = True
 check("Wikidata: un resultado demasiado corto no pisa el anterior", ok)
