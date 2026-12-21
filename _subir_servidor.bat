@@ -7,6 +7,7 @@ scp "%~dp0server\fuego_tv.cfg" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\tsumevault_server.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\archive_api.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\archive_follow.py" root@46.225.97.185:/opt/tsumevault/
+scp "%~dp0server\archive_players.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\fox_api.py" root@46.225.97.185:/opt/tsumevault/
 rem Version del servidor (la ensena la app en Estado del servidor): fecha y commit del ultimo cambio de server\, con "+" si hay cambios sin commit
 set "VERF=%TEMP%\tsumevault_server_version.txt"
