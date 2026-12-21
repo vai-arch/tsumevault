@@ -524,7 +524,7 @@ def parse_equipos(text):
     rank_final, rank_liga, campeon = [], [], ""
     for n in art.iter():
         c = n.cls().split()
-        if n.tag in ("h3", "b", "strong"):
+        if n.tag in ("h3", "b", "strong") or n.tag in ("span", "div") and "bold" in c and len(limpio(n)) < 40:   # tres maquetas de títulos
             fase = limpio(n)
         elif "teamname" in c:
             equipo = limpio(n)

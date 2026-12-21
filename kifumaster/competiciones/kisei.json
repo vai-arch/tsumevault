@@ -15,9 +15,9 @@
   ],
   "fases": [
     {"id": "titulo", "nombre": "Title match", "nivel": "titulo", "al_mejor_de": 7},
-    {"id": "final", "nombre": "Challenger decision", "nivel": "principal", "al_mejor_de": [1, 3], "patron": "strongest players,? final|challengers?['’:]?\\s+(?:playoff\\s+)?final,?\\s+(?:final|irregular|game)|challengers?['’]?\\s+playoff$|^\\s*league (?:winners )?playoff"},
-    {"id": "playoff", "nombre": "Challenger playoff", "nivel": "principal", "patron": "challengers?['’:]?\\s+(?:final|playoff),\\s*(?:round \\d|semi)"},
-    {"id": "liga", "nombre": "Leagues", "nivel": "principal", "tipo": "liga", "formato": true, "patron": "\\b(?:[SABC]|B-?[12])\\s+leagues?\\b|\\bleagues?\\s+playoff"},
+    {"id": "final", "nombre": "Challenger decision", "nivel": "principal", "al_mejor_de": [1, 3], "patron": "challenger decision tournament final|strongest players,? final|challengers?['’:]?\\s+(?:playoff\\s+)?final,?\\s+(?:final|irregular|game)|challengers?['’]?\\s+playoff$|^\\s*league (?:winners )?playoff"},
+    {"id": "playoff", "nombre": "Challenger playoff", "nivel": "principal", "patron": "challengers?['’:]?\\s+(?:final|playoff),\\s*(?:round \\d|semi)|challenger decision tournament"},
+    {"id": "liga", "nombre": "Leagues", "nivel": "principal", "tipo": "liga", "formato": true, "patron": "\\b(?:[SABC]|B-?[12])\\s+leagues?\\b|\\bleagues?\\s+playoff|\\bleague\\s+(?:[SABC]|B-?[12])\\b"},
     {"id": "maximo", "nombre": "Top players tournament", "nivel": "principal", "formato": true, "patron": "strongest players"},
     {"id": "dan", "nombre": "Dan sections", "nivel": "preliminar final", "formato": true, "patron": "\\b\\d-dan\\b|\\bdan ladder|all[- ]dans?\\b|dan champions"},
     {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}

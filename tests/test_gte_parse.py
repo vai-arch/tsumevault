@@ -177,6 +177,8 @@ VIEJA = """<article><h2>2007 Korean Baduk League</h2><B>Post season</B><table><t
 ev = gp.parse_equipos(VIEJA)
 check("equipos, maqueta antigua (tablas, títulos en negrita, el nombre partido por <br>)",
       ev == {"equipos": {"Team A": ["Lee Sedol"], "Team B": ["Lee Changho"]}, "orden": ["Team A", "Team B"], "campeon": "Team B"}, ev)
+ev3 = gp.parse_equipos(VIEJA.replace("<B>", '<SPAN class="bold">').replace("</B>", "</SPAN>").replace("<h3>Team &amp; Member</h3>", '<SPAN class="bold">Team &amp; Member</SPAN>'))
+check("equipos, maqueta intermedia (títulos en <span class=bold>)", ev3 == ev, ev3)
 if real:
     bad = []
     for f in real:
