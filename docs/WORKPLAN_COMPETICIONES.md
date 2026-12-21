@@ -213,7 +213,7 @@ resultados, la segunda ronda dice «A / B» y las siguientes «Hidden». Los pr�
 | A. Cuadro simple | 5 | World Go Immortal ✅, Samsung ✅, Senko World Women's ✅, Senko Women's Saikyo ✅, Women's Kuksu ✅ | cuadro |
 | B. Cuadro con entradas tardías | 8 | LG ✅, Chunlan ✅, Ing ✅, Lanke ✅, Wu Qingyuan ✅, GBA ✅, NHK ✅, Women's Kisung ✅ | cuadro; quien entra directo lleva una S |
 | C. Cuadro + título contra el campeón | 11 | Tengen ✅, Oza ✅, Honinbo ✅, Gosei ✅, Judan ✅, Women's Honinbo ✅, Women's Kisei ✅, Mingren ✅, Tianyuan ✅, Qisheng ✅, Supreme Player ✅ | cuadro con una columna más; el campeón lleva ★ |
-| D. Liga + título | 3 | Kisei, Meijin, Women's Meijin | tabla cruzada (hecha) + serie; falta configurarlos |
+| D. Liga + título | 3 | Kisei ✅, Meijin ✅, Women's Meijin ✅ | tabla cruzada + serie |
 | E. Relevos, el que gana sigue | 1 | Nongshim | lista; vista por hacer |
 | F. Liga por equipos | 4 | Chinese City League A, Chinese Women's City League A, Korean Baduk League, Korean Women's Baduk League | lista; vista por hacer |
 | G. Con repesca | 2 | GS Caltex, Korean Myeongin | lista; hacen falta dos cuadros |
@@ -298,3 +298,21 @@ competición configurada lo decide su fase).
   competición para los nombres de otras fuentes que ya se miraron y no son ella (K6); Chen Haojin = Chen Haoxin; Women's Meijin 17
   con su partida 3; una partida de kifubara repetida en la liga china femenina.
 - Las correcciones de partidas que trae competiciones (finales de kifubara) se aplican después de competiciones (Honinbo 81: la partida 3 dos veces; Fukuoka 3–2).
+
+### Tipo D (21-dic, rama `tipos-dg`)
+
+- Kisei, Meijin y Women's Meijin configurados. Los campeones de todas las ediciones terminadas cuadran con la lista de la
+  Nihon Ki-in / Wikipedia (ganador y marcador), salvo tres series a las que les falta alguna partida en todas las fuentes
+  (Meijin 26 y 45: sale el campeón por quien defendió el título; Meijin 34: 4–0 en lugar de 4–1).
+- Kisei: fases Title match, Challenger decision (al mejor de 3; desde la 41.ª el de la liga S empieza con una victoria),
+  Challenger playoff (la escalera de los ganadores de liga), Leagues (S, A, B, C; la página las separa), Top players
+  tournament y Dan sections (hasta la 24.ª). Lo de kifubara «Final Tournament» es una previa.
+- Reglas nuevas para todas: (1) una partida de una serie que kifubara trae con otra fecha y ya teníamos (mismos colores y
+  resultado, a una semana) sobra; (2) una partida de una serie que kifumaster pone en la edición de al lado (sin otra a
+  cuatro meses en la suya, y la serie de esos dos a un mes en la otra) se muda; (3) en una liga, lo que solo pone
+  kifumaster entre uno de la liga y alguien que apenas juega es de la previa; (4) en una edición de otro formato sin liga,
+  lo que nadie aclara es previa; (5) sin título ni final, el campeón de una liga o un suizo es quien más ganó (Women's
+  Meijin 1 y 2), y si falta, el que defendió el título.
+- `"a_mano": {partida: fase}` en el fichero de una competición, para lo que ninguna fuente dice bien (una partida del suizo
+  del Women's Meijin 2 que kifumaster daba como del título).
+

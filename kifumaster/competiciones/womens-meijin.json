@@ -16,7 +16,8 @@
     {"id": "liga", "nombre": "League", "nivel": "principal", "tipo": "liga", "formato": true, "patron": "\\bleague\\b(?! (?:demotion|qualif|entry))|\\b1st place playoff"},
     {"id": "ganadores", "nombre": "Winners' section", "nivel": "principal", "formato": true, "patron": "winners\\W*s?\\W*section"},
     {"id": "perdedores", "nombre": "Losers' section", "nivel": "principal", "formato": true, "patron": "losers\\W*s?\\W*section"},
-    {"id": "suizo", "nombre": "Swiss system", "nivel": "principal", "formato": true, "patron": "\\bswiss\\b"},
+    {"id": "suizo", "nombre": "Swiss system", "nivel": "principal", "tipo": "liga", "formato": true, "patron": "\\bswiss\\b"},
     {"id": "pre", "nombre": "Preliminary", "nivel": "preliminar"}
-  ]
+  ],
+  "a_mano": {"17f273cdda2b3b81307bc036576e8e73": "suizo"}
 }

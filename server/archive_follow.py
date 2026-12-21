@@ -109,7 +109,7 @@ def _date(g):
 
 def champion(games, open_, hacen=0):
     """{'id','name','score','source','open','leader'} o None si no hay manera de saberlo.
-    source: 'titulo' | 'final' | 'ultima' (y 'titular', de _titular_siguiente). Con la edición abierta no hay campeón: 'leader' es quien va delante.
+    source: 'titulo' | 'final' | 'ultima' (y 'titular', de _titular_siguiente; 'liga', quien más ganó en una liga o un suizo sin título ni final). Con la edición abierta no hay campeón: 'leader' es quien va delante.
     hacen: victorias que deciden el título, si se sabe. Si no llega nadie faltan partidas, y lo más probable es que ganara quien
     ganó la última; si no hay ninguna del título, no se sabe."""
     played = [g for g in games if g["winner_id"] is not None]
@@ -128,6 +128,14 @@ def champion(games, open_, hacen=0):
             if not open_ and lead:
                 res.update(id=lead[0], name=lead[1])
             return res
+    liga = [g for g in played if g["tipo"] == "liga" and " & " not in f"{g['black']}{g['white']}"]
+    if liga and not open_:                                # sin título ni final (Women's Meijin 1: un suizo): quien más ganó, si es uno solo
+        n = collections.Counter((g["winner_id"], g["winner"]) for g in liga)
+        (top, k), *resto = n.most_common() or [((None, None), 0)]
+        if top[0] is not None and (not resto or resto[0][1] < k):
+            perdidas = sum(1 for g in liga if top[0] in (g["black_id"], g["white_id"]) and g["winner_id"] != top[0])
+            return {"source": "liga", "score": f"{k}–{perdidas}", "open": False, "players": len({p for g in liga for p in (g["black_id"], g["white_id"])}),
+                    "id": top[0], "name": top[1], "leader": None}
     # ni partidas por parejas (exhibiciones: «Choi Jung & Kim Eunji») ni las sueltas de otra edición
     main = _sin_sueltas([g for g in played if g["nivel"] == "principal" and g["tipo"] in (None, "cuadro", "eliminatoria") and " & " not in f"{g['black']}{g['white']}"])
     if len(main) >= 3 and not open_ and not hacen:      # si el título se juega aparte, la última que hay es la del aspirante. Con una o dos partidas sueltas no se adivina nada
@@ -217,7 +225,7 @@ def edition_champion(con, t, e, today=None):
     # la primera edición no tiene campeón que defienda el título: la final es la del cuadro
     sin_titular = re.sub(r"\D", "", str(e["slug"])) == "1" and not any(g["nivel"] == "titulo" for g in games)
     ch = None if t["team"] else champion(games, op, 0 if sin_titular else t["hacen"])
-    if t["hacen"] and not t["team"] and not op and (ch is None or ch["source"] == "ultima"):
+    if t["hacen"] and not t["team"] and not op and (ch is None or ch["source"] in ("ultima", "liga")):
         ch = _titular_siguiente(con, t, e, games) or ch
     return ch, op, games
 

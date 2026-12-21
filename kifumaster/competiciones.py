@@ -13,6 +13,7 @@ Fases del cuadro, por su id: «rN» (quedan N jugadores), «final» y, si el gan
 es la decisión del aspirante). Las demás llevan el id que se quiera y un «patron» (regex sobre la sección y la ronda) que las
 reconoce; con «formato»: true (una liga, un cuadro de perdedores), las ediciones que la tienen no son una eliminatoria y en
 ellas no se deduce ningún cuadro. Con "en_lugar_de": "r32" y "en": [ediciones], esas sustituyeron la primera ronda por grupos.
+"a_mano": {partida: fase} pone una partida en una fase aunque las fuentes digan otra cosa.
 """
 import collections, csv, datetime, difflib, glob, json, os, re
 
@@ -73,6 +74,9 @@ def cargar(slug, carpeta=DIR):
     for t in conf.get("traducciones", []):
         if t["fase"] not in ids:
             raise ValueError(f"{slug}: traducción a una fase que no existe: {t['fase']}")
+    for gid, f in conf.get("a_mano", {}).items():
+        if f not in ids:
+            raise ValueError(f"{slug}: {gid} a mano en una fase que no existe: {f}")
     return conf
 
 
@@ -542,15 +546,16 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
                             and next((x for x in (clasificar(conf, *e)[0] for e in etiquetas[g["id"]]) if x), None) in formato)
     otro_formato = {e for e, k in n.items() if k >= 2}
     por_ed = collections.defaultdict(list)
+    a_mano = conf.get("a_mano", {})                           # {partida: fase}: lo que ninguna fuente dice bien
     for g in games:
         g["gana"] = g["b"] if (g["result"] or "").upper().startswith("B+") else g["w"] if (g["result"] or "").upper().startswith("W+") else None
         g["fase"], g["pais"], g["rd"], g["dicen"], g["por_gte"], g["de"] = None, "", "", None, None, None
         g["formato"] = g["eid"] in otro_formato
-        for fu, sec, rd in etiquetas[g["id"]]:
-            fase, ps, r = clasificar(dict(conf, cuadro=tamanos.get(g["eid"], conf.get("cuadro"))), fu, sec, rd)
-            if g["formato"] and fu != "gte" and (fase and fase[0] == "r" and fase in cuadro or fase == "titulo" and g["nivel"] != "titulo" and "game" not in (rd or "").lower()):
+        for fu, sec, rd in [("a mano", "", "")] if g["id"] in a_mano else etiquetas[g["id"]]:
+            fase, ps, r = (a_mano[g["id"]], "", "") if fu == "a mano" else clasificar(dict(conf, cuadro=tamanos.get(g["eid"], conf.get("cuadro"))), fu, sec, rd)
+            if g["formato"] and fu not in ("gte", "a mano") and (fase and fase[0] == "r" and fase in cuadro or fase == "titulo" and g["nivel"] != "titulo" and "game" not in (rd or "").lower()):
                 fase = "pre" if "pre" in fases else None      # en un año de liga, la «Semi-final» o la «Final» son las de un grupo de clasificación
-            if fase in cuadro and fu != "gte" and g["eid"] not in abiertas and not g["formato"]:
+            if fase in cuadro and fu not in ("gte", "a mano") and g["eid"] not in abiertas and not g["formato"]:
                 g["dicen"] = g["dicen"] or fase               # edición terminada: primero el cuadro, y esto para los huecos
             elif fase:
                 g.update(fase=fase, pais=ps, rd=r, por_gte=fase if fu == "gte" else None, de=fu)
