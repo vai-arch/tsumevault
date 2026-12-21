@@ -458,6 +458,12 @@ lg = [g0(f"l{a}{b}", a, b, "liga", de="kifubara") for a in range(1, 6) for b in 
 comp._deducir(lg, ["titulo"], FL, False, {"liga"})
 check("liga: la que solo pone kifumaster entre uno de la liga y otro que no juega más es de la previa", [g["fase"] for g in lg[-2:]] == ["pre", "liga"], lg[-2:])
 
+FD = {f["id"]: f for f in [{"id": "titulo"}, {"id": "ganadores", "formato": True}, {"id": "perdedores", "formato": True}, {"id": "pre"}]}
+dd = lambda i, d, b, w, fase=None: dict(g0(i, b, w, fase), date=d)
+gs = [dd("w1", "2026-03-01", 1, 2), dd("w2", "2026-03-01", 3, 4), dd("l1", "2026-03-05", 2, 4, "perdedores"), dd("w3", "2026-03-06", 1, 3, "ganadores"), dd("l2", "2026-03-10", 2, 3), dd("x", "2026-03-11", 1, 2)]
+comp._deducir(gs, ["titulo"], FD, False, {"ganadores", "perdedores"})
+check("doble eliminación: hasta que pierde, en el de ganadores; si los dos ya perdieron, en el de perdedores", [g["fase"] for g in gs] == ["ganadores", "ganadores", "perdedores", "ganadores", "perdedores", "pre"], [g["fase"] for g in gs])
+
 # ── la página lo recibe ──
 os.environ["TSUMEVAULT_ARCHIVE_DIR"] = DAT
 sys.path.insert(0, os.path.join(ROOT, "server"))

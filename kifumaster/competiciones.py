@@ -545,6 +545,7 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
     n = collections.Counter(g["eid"] for g in games if formato and g["visible"]
                             and next((x for x in (clasificar(conf, *e)[0] for e in etiquetas[g["id"]]) if x), None) in formato)
     otro_formato = {e for e, k in n.items() if k >= 2}
+    de_doble = {g["eid"] for g in games if g["visible"] and any(clasificar(conf, *e)[0] in ("ganadores", "perdedores") for e in etiquetas[g["id"]])}
     por_ed = collections.defaultdict(list)
     a_mano = conf.get("a_mano", {})                           # {partida: fase}: lo que ninguna fuente dice bien
     for g in games:
@@ -553,8 +554,10 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
         g["formato"] = g["eid"] in otro_formato
         for fu, sec, rd in [("a mano", "", "")] if g["id"] in a_mano else etiquetas[g["id"]]:
             fase, ps, r = (a_mano[g["id"]], "", "") if fu == "a mano" else clasificar(dict(conf, cuadro=tamanos.get(g["eid"], conf.get("cuadro"))), fu, sec, rd)
-            if g["formato"] and fu not in ("gte", "a mano") and (fase and fase[0] == "r" and fase in cuadro or fase == "titulo" and g["nivel"] != "titulo" and "game" not in (rd or "").lower()):
-                fase = "pre" if "pre" in fases else None      # en un año de liga, la «Semi-final» o la «Final» son las de un grupo de clasificación
+            traducida = any(t.get("fuente", fu) == fu and t["ronda"].lower() == (rd or "").strip().lower() for t in conf.get("traducciones", []))
+            if g["formato"] and fu not in ("gte", "a mano") and not traducida and (fase and fase[0] == "r" and fase in cuadro or fase == "titulo" and g["nivel"] != "titulo" and "game" not in (rd or "").lower() and not TITULO.search(rd or "")):
+                # en un año de liga, la «Semi-final» o la «Final» son las de un grupo de clasificación; en uno de doble eliminación, las del de ganadores
+                fase = "ganadores" if g["eid"] in de_doble and fase[0] == "r" and not DOBLE.search(rd or "") else "pre" if "pre" in fases else None
             if fase in cuadro and fu not in ("gte", "a mano") and g["eid"] not in abiertas and not g["formato"]:
                 g["dicen"] = g["dicen"] or fase               # edición terminada: primero el cuadro, y esto para los huecos
             elif fase:
@@ -881,6 +884,15 @@ def _deducir(gs, cuadro, fases, abierta, formato=()):
     vis = [g for g in gs if g["visible"]]
     if formato:
         dentro = {p for g in vis if g["fase"] in formato for p in (g["b"], g["w"])}
+        doble = [g for g in vis if g["fase"] in ("ganadores", "perdedores") and g["date"]]
+        if doble:                                             # doble eliminación: hasta que pierde, uno juega en el de ganadores
+            perdio = collections.Counter()                     # (dos de la previa no llegan los dos al cuadro)
+            for g in sorted((g for g in vis if g["date"]), key=lambda g: g["date"]):
+                if g["fase"] is None and {g["b"], g["w"]} <= dentro:
+                    k = {perdio[g["b"]] > 0, perdio[g["w"]] > 0}
+                    g["fase"] = "ganadores" if k == {False} else "perdedores" if k == {True} else None
+                if g["fase"] in ("ganadores", "perdedores") and g["gana"]:
+                    perdio[g["w"] if g["gana"] == g["b"] else g["b"]] += 1
         liga = any(g["fase"] == "liga" for g in vis)           # el Kisei antiguo no tenía liga: sus secciones por dan son la previa
         for g in gs:
             if g["fase"] is None and (not {g["b"], g["w"]} <= dentro or not liga):

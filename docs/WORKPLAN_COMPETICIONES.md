@@ -216,7 +216,7 @@ resultados, la segunda ronda dice «A / B» y las siguientes «Hidden». Los pr�
 | D. Liga + título | 3 | Kisei ✅, Meijin ✅, Women's Meijin ✅ | tabla cruzada + serie |
 | E. Relevos, el que gana sigue | 1 | Nongshim | lista; vista por hacer |
 | F. Liga por equipos | 4 | Chinese City League A, Chinese Women's City League A, Korean Baduk League, Korean Women's Baduk League | lista; vista por hacer |
-| G. Con repesca | 2 | GS Caltex, Korean Myeongin | lista; hacen falta dos cuadros |
+| G. Con repesca | 2 | GS Caltex ✅, Korean Myeongin ✅ | doble eliminación: ganadores y perdedores, y la final |
 
 A, B y C están todos (20-dic, rama `cuadro-bc`). Un torneo nuevo de esos tipos solo necesita su fichero: fases con id `rN`, `final` (la del aspirante si hay `titulo`) y `titulo`.
 Si un dato ha cambiado con los años va como lista (`"partidas": [8, 16]`, `"al_mejor_de": [3, 5]`).
@@ -315,4 +315,18 @@ competición configurada lo decide su fase).
   Meijin 1 y 2), y si falta, el que defendió el título.
 - `"a_mano": {partida: fase}` en el fichero de una competición, para lo que ninguna fuente dice bien (una partida del suizo
   del Women's Meijin 2 que kifumaster daba como del título).
+
+### Tipo G (21-dic, rama `tipos-dg`)
+
+- GS Caltex y Myeongin coreano configurados. Campeones comprobados con Wikipedia y la prensa coreana: GS Caltex, las 22
+  ediciones con ganador y marcador correctos; Myeongin, todos los ganadores bien salvo la 8.ª (una sola partida, sin campeón),
+  y tres marcadores con una partida de más o de menos en las fuentes (27.ª 3–2 por 3–1, 33.ª 3–1 por 3–0; 6.ª y 4.ª 2–1).
+  Wikipedia da la 36.ª 3–0, pero fue 3–1 (lo nuestro está bien).
+- Las dos han cambiado de formato: título contra el titular, liga, eliminatoria y, desde la 30.ª (GS Caltex) y la 44.ª
+  (Myeongin), doble eliminación. En el fichero, fases Final, Challenger decision, cuadro, Winners'/Losers' bracket y League.
+- Reglas nuevas para todas: (1) en una edición de doble eliminación, lo que nadie aclara entre dos del cuadro va al de
+  ganadores si ninguno ha perdido aún y al de perdedores si los dos ya perdieron; la «Round of 16» o «Quarterfinal» de
+  kifubara es la del de ganadores; (2) una traducción del fichero y un «title match» explícito mandan también en los años de
+  otro formato. kifumaster llama «Final 1st round» a la 1.ª partida de la final (traducción).
+- kifubara_torneos.txt: «Korean Myeongin», «43 Myeongin» y «Korean GS Caltex Cup» son las mismas competiciones.
 
