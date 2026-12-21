@@ -1,12 +1,12 @@
 # WORKPLAN_VIDEOS — Biblioteca de vídeos de Go
 
-Estado: **plan aprobado por Victor el 21-dic-2026. Entrega 0 en marcha.**
+Estado: **entregas 1, 2 y 3 programadas y probadas la noche del 21 al 22-dic-2026, sin desplegar. Falta que Victor las despliegue (rama `videos-copias`, que lleva las tres) y las pruebe.**
 Base revisada: `main` en `5d121b8` (21-dic-2026). Requisito en Notion: TVREQ-103.
 Sustituye a la especificación 1.7 que hizo otra IA.
 
 | Entrega | Qué da | Rama |
 |---|---|---|
-| 0. Prueba | Comprobar con datos reales lo que YouTube devuelve | `videos-prueba` |
+| 0. Prueba | Comprobar con datos reales lo que YouTube devuelve | `videos-prueba` (hecha; resultado en la sección 4) |
 | 1. Servidor | Canales, playlists, vídeos y revisión diaria | `videos-servidor` |
 | 2. App | Página de vídeos: biblioteca, canales, novedades y reproductor | `videos-app` |
 | 3. PC | Copias de seguridad de los vídeos | `videos-copias` |
@@ -65,18 +65,24 @@ Conclusión: convertir lo que ya viene en AV1 no compensa. En los antiguos en H.
 
 ---
 
-## 4. Entrega 0: prueba
+## 4. Entrega 0: prueba (hecha el 21-dic)
 
-Un programa que solo lee y no guarda nada en el servidor, como `kifu_probe`. Se lanza en el PC con la clave de YouTube y deja un informe y unos datos de ejemplo, que serán los de las pruebas automáticas.
+Un programa de solo lectura, ya retirado del repositorio (está en la rama `videos-prueba`). Sus respuestas reales, recortadas, son `tests/videos_fixtures.json`.
 
-Tiene que contestar a esto:
+| Canal | Subidas | Vídeos | Shorts | Directos | Solo miembros | Horas de vídeos | En ninguna playlist |
+|---|---|---|---|---|---|---|---|
+| Triton Baduk | 364 | 198 | 31 | 135 | 41 | 82 | 11 |
+| dwyrin | 2.256 | 2.129 | 2 | 125 | 1 | 1.242 | 838 |
+| Go Games Series | 555 | 476 | 79 | – | 121 | 239 | 63 |
+| Awesome Baduk | 596 | 180 | 416 | – | – | 44 | 50 |
 
-1. ¿Funcionan las listas ocultas de YouTube que separan vídeos (`UULF`), shorts (`UUSH`), directos (`UULV`) y solo para miembros (`UUMO`)? No están documentadas. Si fallan, plan B: el short se reconoce por la duración y la forma de la imagen, y en la duda es un vídeo normal.
-2. ¿Cuántos vídeos de cada canal no están en ninguna playlist?
-3. ¿Cuánto cupo de la API gasta la primera lectura? Calculo unos cientos de unidades de las 10.000 diarias.
-4. ¿Qué vídeos no permiten verse incrustados?
-
-**Antes hace falta** una clave de la API de YouTube, gratuita, que crea Victor en Google Cloud. No va a git.
+- **Las listas ocultas funcionan:** cada subida está en una y solo una (`UULF` vídeos, `UUSH` shorts, `UULV` directos). El plan B queda por si dejan de hacerlo.
+- **Los vídeos para miembros no salen en las subidas:** hay que leer su lista aparte (`UUMO`).
+- **Los estrenos traen datos de directo** aunque son vídeos normales (19 en Awesome Baduk): manda la lista, no ese dato.
+- **Cupo:** 391 unidades de 10.000 para los cuatro canales. Da para leerlos enteros cada día, sin lecturas parciales.
+- **Todos se pueden incrustar.**
+- **dwyrin tiene vídeos de otros juegos** (Total War, SimCity): no conviene añadir el canal entero.
+- **Espacio:** 1.607 horas de vídeos. Al ritmo de dwyrin (300 MB por hora los recientes, el doble los antiguos), todo pasaría de 500 GB.
 
 ## 5. Entrega 1: servidor
 
@@ -116,7 +122,14 @@ Tiene que contestar a esto:
 
 **VS5 — Copia de seguridad y vigilancia.** `backup_db.sh` incluye `videos.db`, con la misma rotación. Como `diario.bat` ya baja al PC la carpeta de copias, **también tendrás `videos.db` en el PC sin hacer nada más**. En ⚙ → Estado del servidor: última revisión, errores y copias pendientes.
 
-**VS6 — Despliegue.** Añadir los dos ficheros a `_subir_servidor.bat` y la clave al servicio, por ssh, una vez. Actualizar `docs/SERVIDOR.md`.
+**VS6 — Despliegue.** `_subir_servidor.bat` sube los dos ficheros y también la clave, si está en `videos\\youtube_key.txt` de ese PC. No hay que hacer nada a mano en el VPS. `docs/SERVIDOR.md`, actualizado.
+
+**Detalles de lo entregado**
+- Añadir un enlace pegado: canal, vídeo suelto (también de un canal que no se sigue) o playlist de un canal seguido.
+- Un vídeo de miembros que se abre a todos pasa a pedir copia solo.
+- Si YouTube devuelve menos de la mitad de los vídeos que ya se conocían, no se toca nada y se avisa.
+- Dejar de seguir un canal no cambia la biblioteca; al volver a seguirlo, lo publicado entre medias no llena las novedades.
+- Los reintentos de la revisión diaria son los mismos que los de Fox (`daily_due`).
 
 ## 6. Entrega 2: app
 
@@ -138,6 +151,12 @@ Tiene que contestar a esto:
 **VA5 — Sin conexión.** Se ve la última lista guardada. Los cambios necesitan conexión, y la app lo avisa.
 
 **VA6 — Service worker.** Añadir los ficheros nuevos y excluir `/videos/`, para que nunca sirva datos viejos.
+
+**Detalles de lo entregado**
+- Al abrir un vídeo se pregunta al servidor por dónde iba, para seguir lo que se vio en otro dispositivo; empieza 3 segundos antes.
+- «Next ▶» pasa al siguiente de la lista que se está viendo: con el filtro de playlist, el siguiente del curso.
+- Quitar y descartar se pueden deshacer desde el aviso.
+- En el móvil, «atrás» vuelve a la lista y pausa; tumbado, el vídeo ocupa la pantalla.
 
 ## 7. Entrega 3: copias en el PC
 
@@ -162,7 +181,13 @@ Si se corta, sigue la próxima vez y se pierde como mucho el vídeo que estaba a
 - YouTube pide parar o comprobar que no eres un robot: para la pasada entera hasta el día siguiente. No se intenta esquivar.
 - Fallan tres vídeos seguidos: para y avisa de que probablemente hay que actualizar `yt-dlp`.
 
-**Por decidir en esta entrega:** en qué PC y en qué disco van las copias.
+**Detalles de lo entregado**
+- Ajustes en `videos\videos_copiar.ini`, que se crea solo la primera vez. La clave del servidor sale de `mejorar_analisis.ini` si ahí está puesta.
+- La carpeta lleva un fichero `.tsumevault_copias`: si falta (disco sin conectar, ruta cambiada), no toca nada.
+- Una copia borrada a mano se repone; una hecha cuyo aviso no llegó al servidor no se descarga otra vez.
+- `--ver` enseña lo que falta y cuánto ocuparía, sin descargar.
+
+**Por decidir:** en qué PC y en qué disco van las copias.
 
 ---
 
@@ -180,15 +205,18 @@ Si se corta, sigue la próxima vez y se pierde como mucho el vídeo que estaba a
 
 ## 9. Pruebas
 
-**Automáticas** (`tests/test_videos_api.py`, `test_videos_page.js`, `test_videos_copiar.py`), con un YouTube simulado hecho con los datos de la entrega 0:
-- Canal nuevo, canal repetido y cupo agotado a mitad.
-- Playlist con vídeos de otros canales, y qué pasa al seguir después ese canal.
-- Un vídeo quitado no vuelve; uno descartado no sale otra vez.
-- Shorts, directos, solo miembros y vídeos desaparecidos.
-- Posición y visto desde dos dispositivos: gana lo último.
-- Copia cortada, disco lleno, sonido en otro idioma, duración que no cuadra y cada tipo de error.
-- MB por minuto correcto, también tras cambiar el archivo.
-- Las baterías que ya existen, con los mismos resultados que antes.
+**Automáticas**
+
+| Batería | Qué usa | Comprobaciones |
+|---|---|---|
+| `tests/test_videos_api.py` | Servidor de verdad y YouTube simulado | 96 |
+| `tests/test_videos_page.js` | Funciones de la página y service worker | 18 |
+| `tests/test_videos_browser.py` | Recorrido en Chrome, PC y móvil, con un reproductor falso | 41 |
+| `tests/test_videos_copiar.py` | Servidor y ffmpeg de verdad, `yt-dlp` falso | 38 |
+
+También hay casos nuevos en `test_backup.py` y `test_ai.js`. Las baterías anteriores dan lo mismo que en `main`.
+
+**Lo que no se ha podido probar aquí** (sin acceso a YouTube ni a Windows): el reproductor de YouTube de verdad, las descargas de `yt-dlp` desde el programa y los `.bat`.
 
 **De Victor, en producción**
 - Entrega 1: añadir un canal y ver que los números cuadran.
@@ -197,6 +225,8 @@ Si se corta, sigue la próxima vez y se pierde como mucho el vídeo que estaba a
 
 ## 10. Orden
 
-1. Victor crea la clave de YouTube.
-2. Entrega 0, y ajustar este plan si los datos dicen otra cosa.
-3. Copia de la base de datos → entrega 1 → entrega 2 → entrega 3, cada una desplegada y probada antes de empezar la siguiente.
+1. Copia de la base de datos y despliegue de `videos-copias` (lleva las tres entregas).
+2. Seguir solo Triton y comprobar que los números cuadran con la tabla de la sección 4. Después, los otros tres.
+3. Ver un vídeo en el PC y seguirlo en el móvil.
+4. Elegir carpeta y copiar tres vídeos (`videos_copiar.bat --max 3`). Si van bien, programar la tarea diaria (`videos_copiar_programar.bat`).
+5. En Google Cloud, limitar la clave a la IP del servidor.

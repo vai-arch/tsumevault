@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""Copia de seguridad de los vídeos de la biblioteca en este PC (docs/WORKPLAN_VIDEOS.md, entrega 3).
+
+    python tools/videos_copiar.py            copia lo que falta, hasta el tope del día
+    python tools/videos_copiar.py --max 3    como mucho 3 vídeos en esta pasada
+    python tools/videos_copiar.py --ver      solo enseña qué falta; no descarga nada
+    python tools/videos_copiar.py --auto     la tarea diaria: deja el registro en videos/videos_copiar.log
+
+Pregunta al servidor qué vídeos quieren copia y no la tienen, los descarga con yt-dlp de uno en uno (720p como mucho, en AV1
+si existe, y siempre con el sonido original), comprueba cada uno, lo guarda en <carpeta>/<canal>/<fecha> <título> [id].mkv y
+avisa al servidor. No convierte nada y no borra nunca una copia. Si se corta, la próxima vez sigue.
+Configuración de cada PC en videos/videos_copiar.ini. Solo usa la biblioteca estándar, más yt-dlp y ffmpeg instalados."""
+import argparse
+import configparser
+import glob
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from mejorar_analisis import Copia, Fallo  # noqa: E402
+
+BASE = os.environ.get("VIDEOS_BASE") or os.path.join(ROOT, "videos")      # la variable, solo para las pruebas
+INI, EJEMPLO = os.path.join(BASE, "videos_copiar.ini"), os.path.join(ROOT, "videos_copiar.ejemplo.ini")
+REGISTRO, TEMP, HOY = os.path.join(BASE, "videos_copiar.log"), os.path.join(BASE, "temp"), os.path.join(BASE, "videos_copiar_hoy.json")
+MARCA = ".tsumevault_copias"       # en la carpeta de las copias: si falta, el disco no está conectado o la ruta ha cambiado
+PUERTO_UNICO = 47322               # ocupado mientras se copia: evita dos a la vez
+SEGUIDOS = 3                       # fallos seguidos que hacen pensar en yt-dlp y no en los vídeos
+PC = os.environ.get("VIDEOS_PC") or socket.gethostname()
+
+# Qué significa cada mensaje de yt-dlp. El orden importa: lo que para la pasada va primero.
+PARAR = [(r"not a bot|HTTP Error 429|Too Many Requests|rate.?limited", "YouTube pide parar un rato. Sigo mañana"),
+         (r"getaddrinfo|Name or service not known|Temporary failure in name|Network is unreachable|No route to host", "No hay conexión con YouTube")]
+IMPOSIBLE = [(r"members.only|Join this channel|members on level", "Solo para miembros del canal"),
+             (r"confirm your age|age.restricted|inappropriate for some users", "Pide iniciar sesión para confirmar la edad"),
+             (r"Private video|video is private", "Es privado"),
+             (r"has been removed|no longer available|account.*terminated|Video unavailable|not available in your country", "Ya no está disponible en YouTube"),
+             (r"requires payment|Premium members", "Es de pago")]
+
+
+# ── Configuración ──
+def crear_ini():
+    os.makedirs(BASE, exist_ok=True)
+    shutil.copyfile(EJEMPLO, INI)
+    print(f"He creado {INI}\nRevisa la carpeta de las copias (pueden ocupar cientos de GB), guárdalo y vuelve a lanzar el .bat.")
+    if os.name == "nt":
+        os.startfile(INI)  # noqa: S606 — se abre en el Bloc de notas
+
+
+def leer_ini():
+    cp = configparser.ConfigParser(interpolation=None, delimiters=("=",))
+    cp.optionxform = str
+    cp.read(INI, encoding="utf-8-sig")             # el Bloc de notas puede guardar con BOM
+    otro = configparser.ConfigParser(interpolation=None)
+    otro.read(os.path.join(ROOT, "mejorar_analisis.ini"), encoding="utf-8-sig")
+    g = lambda s, k, d="": cp.get(s, k, fallback="").strip().strip('"') or d  # noqa: E731
+    o = lambda k: otro.get("servidor", k, fallback="").strip().strip('"')  # noqa: E731
+    try:
+        cfg = {"carpeta": os.path.abspath(os.path.join(ROOT, g("copias", "carpeta", os.path.join(BASE, "copias")))), "max": max(0, int(g("copias", "max_dia", "20"))),
+               "libre": max(0.0, float(g("copias", "libre_gb", "20").replace(",", "."))), "altura": int(g("copias", "altura", "720")), "pausa": max(0, int(g("copias", "pausa", "15"))),
+               "canales": {k.strip().lower(): int(v) for k, v in (cp.items("canales") if cp.has_section("canales") else [])}}
+    except ValueError:
+        raise Fallo(f"Hay un valor que tendría que ser un número en {INI}")
+    if any(not 144 <= h <= 4320 for h in [cfg["altura"], *cfg["canales"].values()]):
+        raise Fallo(f"La altura tiene que ser una resolución, como 720 ({INI})")
+    cfg["url"] = (g("servidor", "url") or o("url") or "https://tsumevault.duckdns.org").rstrip("/")
+    cfg["clave"] = g("servidor", "clave") or o("clave") or os.environ.get("TSUMEVAULT_TOKEN", "").strip()
+    return cfg
+
+
+def programas():
+    """yt-dlp, ffmpeg y ffprobe. winget los deja en una carpeta que una ventana antigua o la tarea programada pueden no tener en el PATH."""
+    links = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links")
+    if os.environ.get("LOCALAPPDATA") and os.path.isdir(links) and links not in os.environ["PATH"].split(os.pathsep):
+        os.environ["PATH"] += os.pathsep + links
+    p = {n: os.environ.get("VIDEOS_" + n.upper().replace("-", "")) or shutil.which(n) for n in ("yt-dlp", "ffmpeg", "ffprobe")}
+    if not p["yt-dlp"]:
+        raise Fallo("No encuentro yt-dlp. Instálalo con:  winget install yt-dlp.yt-dlp")
+    if not p["ffmpeg"] or not p["ffprobe"]:
+        raise Fallo("No encuentro ffmpeg, que hace falta para unir la imagen y el sonido:  winget install yt-dlp.FFmpeg")
+    return p
+
+
+# ── Servidor ──
+def pedir(cfg, ruta, body=None):
+    h = {"Content-Type": "application/json", "User-Agent": "videos_copiar"}
+    if cfg["clave"]:
+        h["X-Auth-Token"] = cfg["clave"]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(cfg["url"] + ruta, None if body is None else json.dumps(body).encode(), h), timeout=40) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise Fallo(f"El servidor pide la clave: ponla en «clave», en {INI}")
+        if e.code == 404 and body is None:
+            raise Fallo("El servidor todavía no tiene la biblioteca de vídeos: hay que desplegarlo antes")
+        raise Fallo(f"El servidor ha respondido {e.code} a {ruta}", e.code)
+    except (OSError, ValueError) as e:
+        raise Fallo(f"No hay conexión con {cfg['url']}: {e}")
+
+
+# ── Ficheros ──
+def limpio(texto, tope):
+    """Un nombre válido en Windows: sin \\ / : * ? " < > |, sin emojis raros de control y sin punto ni espacio al final."""
+    t = re.sub(r'[\\/:*?"<>|\x00-\x1f\u200b-\u200f\ufeff]', " ", texto)
+    t = re.sub(r"\s+", " ", t).strip()[:tope].rstrip(". ") or "sin nombre"
+    return "_" + t if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", t) else t
+
+
+def destino(v):
+    return "/".join([limpio(v["channel"] or "sin canal", 60), f"{(v['pub'] or '')[:10] or 'sin fecha'} {limpio(v['title'], 110)} [{v['id']}].mkv"])
+
+
+def en_disco(carpeta):
+    """{id: ruta relativa} de lo que ya hay: una copia hecha cuyo aviso no llegó al servidor no se descarga otra vez."""
+    out = {}
+    for d, _, fs in os.walk(carpeta):
+        for f in fs:
+            m = re.search(r"\[([\w-]{5,20})\]\.mkv$", f)
+            if m:
+                out[m.group(1)] = os.path.relpath(os.path.join(d, f), carpeta).replace("\\", "/")
+    return out
+
+
+def preparar_carpeta(cfg):
+    """Comprueba que la carpeta es la de siempre y dice al servidor qué copias ya no están."""
+    c, marca = cfg["carpeta"], os.path.join(cfg["carpeta"], MARCA)
+    suyas = pedir(cfg, "/videos/copies?view=pc&pc=" + urllib.request.quote(PC))["copies"]
+    if not os.path.exists(marca):
+        if suyas:
+            raise Fallo(f"En {c} no están las copias de este PC ({len(suyas)}). ¿Falta conectar el disco, o has cambiado «carpeta»?\n"
+                        f"Si las has movido, lleva también el fichero {MARCA}.")
+        try:
+            os.makedirs(c, exist_ok=True)
+            with open(marca, "w", encoding="utf-8") as f:
+                f.write("Copias de los vídeos de TsumeVault. No borres este fichero: videos_copiar.bat lo usa para saber que el disco está conectado.\n")
+        except OSError as e:
+            raise Fallo(f"No puedo escribir en {c}: {e}")
+    faltan = [k for k in suyas if not os.path.isfile(os.path.join(c, k["file"])) or os.path.getsize(os.path.join(c, k["file"])) != k["size"]]
+    if len(faltan) > max(5, len(suyas) // 2):
+        raise Fallo(f"Faltan {len(faltan)} de las {len(suyas)} copias de {c}. Son demasiadas para seguir: míralo antes.")
+    for k in faltan:
+        pedir(cfg, "/videos/copy", {"id": k["id"], "status": "lost"})
+        print(f"⚠ Ya no está o ha cambiado: {k['file']}. Si el vídeo sigue en la biblioteca, se vuelve a copiar.")
+
+
+def hoy_llevo(suma=0, parar=None):
+    """Cuántos se han copiado hoy y si YouTube ha pedido parar."""
+    dia, d = time.strftime("%Y-%m-%d"), {}
+    try:
+        with open(HOY, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if d.get("dia") != dia:
+        d = {"dia": dia, "n": 0, "parar": None}
+    if suma or parar:
+        d["n"] += suma
+        d["parar"] = parar or d["parar"]
+        with open(HOY, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+    return d
+
+
+# ── Un vídeo ──
+class Parar(Fallo):
+    """Hay que dejar la pasada, sin culpa del vídeo."""
+
+
+class Mal(Exception):
+    """Este vídeo no ha salido. imposible: no tiene sentido reintentarlo."""
+
+    def __init__(self, msg, imposible=False):
+        super().__init__(msg)
+        self.imposible = imposible
+
+
+def orden(prog, v, altura):
+    """Imagen hasta esa altura (yt-dlp prefiere AV1 si la resolución es la misma) y el mejor sonido, que pone delante el idioma original."""
+    return [prog["yt-dlp"], "--ignore-config", "--no-playlist", "--no-warnings", "--newline", "--retries", "5", "--socket-timeout", "30",
+            "-f", f"bv[height<={altura}]+ba/b[height<={altura}]/bv+ba/b", "--merge-output-format", "mkv", "--remux-video", "mkv",
+            "-o", os.path.join(TEMP, "%(id)s.%(ext)s"), "--force-overwrites", "--continue",
+            "--print-to-file", "after_move:%(.{id,format_id,language,vcodec,acodec,height,width})j", os.path.join(TEMP, v["id"] + ".json"),
+            "--print-to-file", "after_move:%(formats.:.{format_id,language,language_preference,acodec})j", os.path.join(TEMP, v["id"] + ".formatos.json"),
+            "https://www.youtube.com/watch?v=" + v["id"]]
+
+
+def descargar(prog, v, altura, auto):
+    for f in glob.glob(os.path.join(glob.escape(TEMP), v["id"] + "*.json")):
+        os.remove(f)
+    lineas, p = [], subprocess.Popen(orden(prog, v, altura), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    try:
+        for li in p.stdout:
+            li = li.rstrip()
+            if li.startswith("[download]") and "%" in li:
+                if not auto:
+                    print("\r  " + li[11:].strip()[:70].ljust(70), end="", flush=True)
+            elif li:
+                lineas.append(li)
+    finally:
+        if p.poll() is None and sys.exc_info()[0]:
+            p.kill()
+        p.wait()
+    if not auto:
+        print("\r" + " " * 72 + "\r", end="")
+    if p.returncode == 0:
+        return
+    err = "\n".join(x for x in lineas if "ERROR" in x) or "\n".join(lineas[-3:])
+    for pat, msg in PARAR:
+        if re.search(pat, err, re.I):
+            raise Parar(msg)
+    for pat, msg in IMPOSIBLE:
+        if re.search(pat, err, re.I):
+            raise Mal(msg, True)
+    raise Mal(re.sub(r"^ERROR:\s*(\[\w+\]\s*)?([\w-]+:\s*)?", "", err.split("\n")[-1])[:250] or f"yt-dlp ha acabado con el código {p.returncode}")
+
+
+def comprobar(prog, ruta, v):
+    """Que se abre, tiene imagen y sonido, dura lo que debe y se puede leer hasta el final."""
+    r = subprocess.run([prog["ffprobe"], "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,width,height", "-of", "json", ruta], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        d = json.loads(r.stdout)
+        im = next(s for s in d["streams"] if s["codec_type"] == "video")
+        so = next((s for s in d["streams"] if s["codec_type"] == "audio"), None)
+        dur = float(d["format"]["duration"])
+    except (ValueError, KeyError, StopIteration):
+        raise Mal("El fichero descargado no se puede abrir")
+    if not so:
+        raise Mal("Se ha descargado sin sonido")
+    if abs(dur - v["dur"]) > max(5, v["dur"] * 0.01):
+        raise Mal(f"Dura {dur:.0f} s y tendría que durar {v['dur']} s")
+    if subprocess.run([prog["ffmpeg"], "-v", "error", "-xerror", "-sseof", "-10", "-i", ruta, "-f", "null", "-"], capture_output=True).returncode:
+        raise Mal("El final del vídeo está dañado")
+    return {"duration_s": round(dur, 2), "vcodec": im["codec_name"], "acodec": so["codec_name"], "width": im.get("width"), "height": im.get("height")}
+
+
+def idioma(vid):
+    """Idioma del sonido descargado. Mal si YouTube ofrecía otra pista marcada como la original (los doblajes automáticos)."""
+    try:
+        with open(os.path.join(TEMP, vid + ".json"), encoding="utf-8") as f:
+            d = json.loads(f.read().strip().split("\n")[-1])
+        with open(os.path.join(TEMP, vid + ".formatos.json"), encoding="utf-8") as f:
+            fs = [x for x in json.loads(f.read().strip().split("\n")[-1]) or [] if (x.get("acodec") or "none") != "none"]
+    except (OSError, ValueError):
+        return None
+    pref = {x["format_id"]: x.get("language_preference") if x.get("language_preference") is not None else -1 for x in fs}
+    mio = [pref[i] for i in str(d.get("format_id") or "").split("+") if i in pref]
+    if mio and max(pref.values()) > max(mio):
+        raise Mal("Se ha descargado un doblaje y no el sonido original")
+    lang = d.get("language")
+    return lang if lang and lang != "NA" else None
+
+
+def copiar(cfg, prog, v, ya, auto):
+    """Copia un vídeo y avisa al servidor. Devuelve el tamaño y si hubo que descargarlo."""
+    rel, bajar = ya.get(v["id"]), True
+    if rel:
+        try:
+            datos, bajar, lang = comprobar(prog, os.path.join(cfg["carpeta"], rel), v), False, None
+        except Mal:
+            rel = None                            # estaba a medias o dañado: se sustituye por la nueva
+    if bajar:
+        descargar(prog, v, cfg["canales"].get((v["channel"] or "").lower(), cfg["altura"]), auto)
+        tmp = os.path.join(TEMP, v["id"] + ".mkv")
+        if not os.path.isfile(tmp):
+            raise Mal("yt-dlp ha terminado sin dejar el fichero")
+        datos, lang, rel = comprobar(prog, tmp, v), idioma(v["id"]), destino(v)
+        fin = os.path.join(cfg["carpeta"], *rel.split("/"))
+        os.makedirs(os.path.dirname(fin), exist_ok=True)
+        shutil.move(tmp, fin + ".part")           # puede ser otro disco: hasta el final no tiene su nombre
+        os.replace(fin + ".part", fin)
+        for f in glob.glob(os.path.join(glob.escape(TEMP), v["id"] + "*")):
+            os.remove(f)
+    size = os.path.getsize(os.path.join(cfg["carpeta"], *rel.split("/")))
+    pedir(cfg, "/videos/copy", {"id": v["id"], "status": "ok", "file": rel, "size": size, "language": lang, "pc": PC, **datos})
+    return size, bajar
+
+
+# ── La pasada ──
+def dura(s):
+    s = int(s)
+    return f"{s // 3600} h {s % 3600 // 60} min" if s >= 3600 else f"{s // 60} min" if s >= 60 else f"{s} s"
+
+
+def gb(b):
+    return f"{b / 2 ** 30:.1f} GB" if b >= 2 ** 30 else f"{b / 2 ** 20:.0f} MB"
+
+
+def pasada(cfg, tope, auto):
+    candado = socket.socket()
+    try:
+        candado.bind(("127.0.0.1", PUERTO_UNICO))
+    except OSError:
+        raise Fallo("Ya se están copiando vídeos en este PC")
+    try:
+        prog = programas()
+        preparar_carpeta(cfg)
+        os.makedirs(TEMP, exist_ok=True)
+        for f in glob.glob(os.path.join(glob.escape(TEMP), "*")):         # restos de descargas que no se retomaron
+            if time.time() - os.path.getmtime(f) > 7 * 86400:
+                os.remove(f)
+        d = hoy_llevo()
+        if d["parar"]:
+            raise Fallo(f"{d['parar']} (ha pasado hoy)")
+        tope = max(0, cfg["max"] - d["n"]) if tope is None else tope
+        r = pedir(cfg, "/videos/copies?view=pending&limit=200")
+        if not r["total"]:
+            print("Todo copiado: no falta ningún vídeo.")
+            return 0
+        if not tope:
+            print(f"Hoy ya se han copiado {d['n']}, el tope del día. Quedan {r['total']}.")
+            return 0
+        vs = r["videos"][:tope]
+        print(f"Faltan {r['total']} vídeos" + (f"; hoy, {len(vs)}" if len(vs) < r["total"] else ""), flush=True)
+        ya = en_disco(cfg["carpeta"])
+        hechos = mal = seguidos = total = 0
+        t0, aviso = time.monotonic(), None
+        for i, v in enumerate(vs, 1):
+            libre = shutil.disk_usage(cfg["carpeta"]).free
+            if libre < cfg["libre"] * 2 ** 30:
+                aviso = f"Quedan {gb(libre)} libres en el disco de las copias, menos de los {cfg['libre']:g} GB que pide videos_copiar.ini"
+                break
+            print(f"{i}/{len(vs)} · {v['channel']} · {v['title']} · {dura(v['dur'])}", flush=True)
+            bajado = True
+            try:
+                size, bajado = copiar(cfg, prog, v, ya, auto)
+                if bajado:
+                    hoy_llevo(1)
+                hechos, total, seguidos = hechos + 1, total + size, 0
+                print(f"  {gb(size)}" + ("" if bajado else " · ya estaba en el disco"), flush=True)
+            except Parar as e:
+                hoy_llevo(parar=str(e) if "mañana" in str(e) else None)
+                aviso = str(e)
+                break
+            except Mal as e:
+                pedir(cfg, "/videos/copy", {"id": v["id"], "status": "error", "error": str(e), "impossible": e.imposible, "pc": PC})
+                print(f"  ⚠ {e}" + ("" if e.imposible else ". Se reintentará otro día"), flush=True)
+                mal, seguidos = mal + 1, 0 if e.imposible else seguidos + 1
+                if seguidos == SEGUIDOS:
+                    aviso = f"{SEGUIDOS} fallos seguidos: probablemente YouTube ha cambiado y hay que actualizar yt-dlp:\n  winget upgrade yt-dlp.yt-dlp"
+                    break
+            if bajado and i < len(vs):
+                time.sleep(cfg["pausa"])
+        print(f"Hecho: {hechos} copiados ({gb(total)}) en {dura(time.monotonic() - t0)}" + (f", {mal} con problemas" if mal else "") + f". Quedan {max(0, r['total'] - hechos - mal)}.")
+        if aviso:
+            print("⚠ " + aviso)
+        return 1 if aviso or mal else 0
+    finally:
+        candado.close()
+
+
+def ver(cfg):
+    r = pedir(cfg, "/videos/copies?view=pending&limit=200")
+    for v in r["videos"]:
+        print(f"{v['channel']} · {v['title']} · {dura(v['dur'])}")
+    s = sum(v["dur"] for v in r["videos"])
+    print(f"Faltan {r['total']} vídeos" + (f". Los {len(r['videos'])} primeros" if r["total"] > len(r["videos"]) else "") + (f" son {dura(s)}: unos {gb(s / 3600 * 300 * 2 ** 20)} a 720p" if s else ""))
+    return 0
+
+
+def main():
+    for s in (sys.stdout, sys.stderr):
+        s.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description="Copia en este PC los vídeos de la biblioteca")
+    ap.add_argument("--max", type=int, help="como mucho, estos vídeos en esta pasada (por defecto, lo que quede del tope del día)")
+    ap.add_argument("--ver", action="store_true", help="solo enseña lo que falta")
+    ap.add_argument("--auto", action="store_true", help="tarea diaria: copia la salida en videos/videos_copiar.log")
+    a = ap.parse_args()
+    if a.auto and os.path.isdir(BASE):
+        with open(REGISTRO, "w", encoding="utf-8") as f:
+            fuera, sys.stdout = sys.stdout, Copia(sys.stdout, f)
+            try:
+                print(time.strftime("%Y-%m-%d %H:%M"))
+                return lanza(a)
+            finally:
+                sys.stdout = fuera
+    return lanza(a)
+
+
+def lanza(a):
+    if not os.path.isfile(INI):
+        if a.auto:
+            print(f"Falta {INI}: lanza videos_copiar.bat a mano una vez")
+            return 1
+        crear_ini()
+        return 0
+    try:
+        cfg = leer_ini()
+        return ver(cfg) if a.ver else pasada(cfg, None if a.max is None else max(0, a.max), a.auto)
+    except Fallo as e:
+        print(f"\n⚠ {e}")
+        return 1
+    except KeyboardInterrupt:
+        print("\nCancelado. Lo que estaba a medias se retoma la próxima vez.")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
