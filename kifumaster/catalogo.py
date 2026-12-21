@@ -771,6 +771,17 @@ def results_from_text(con, stats):
         stats["resultados_texto"] += 1
 
 
+def aplicar_finales(con, corr):
+    """Lo último de la pasada, que nada lo pise: «resultado» (el resultado puesto a mano) y «sin_sgf» (el SGF era de otra partida:
+    la partida se queda sin él; kifu_build aparta el fichero y no lo vuelve a pedir). Vienen del botón Fix (arreglos.py)."""
+    for gid, ops in corr.items():
+        for op, val in ops:
+            if op == "resultado" and val:
+                con.execute("UPDATE ar_games SET result = ? WHERE id = ?", (val, gid))
+            elif op == "sin_sgf":
+                con.execute("UPDATE ar_games SET has_sgf = 0 WHERE id = ?", (gid,))
+
+
 def apply_corrections(con, corr, kifumaster_ids, warn, diferir=False):
     """La parte de correcciones.txt que va después de ampliar: el nivel (de cualquier partida) y, para las partidas que
     creó este módulo (GtE, kifubara), ocultar y cambiar jugador. Mover de edición solo vale para las de kifumaster.

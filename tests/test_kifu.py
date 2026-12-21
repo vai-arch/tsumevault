@@ -284,6 +284,23 @@ try:
     check("sgf_since: se conserva al reconstruir", since(M[2]) == first and since(M[3]) == "2026-12-10T08:00:00")
     db.close()
 
+    # botón Fix de la página: arreglos.json (resultado, sin SGF y ocultar), aplicados en la pasada
+    arr = os.path.join(TMP, "arreglos.json")
+    json.dump({"arreglos": [{"n": 1, "tipo": "resultado", "partida": M[1], "valor": "W+3.5", "activo": True},
+                            {"n": 2, "tipo": "sin_sgf", "partida": M[2], "valor": "", "activo": True},
+                            {"n": 3, "tipo": "ocultar", "partida": M[3], "valor": "", "activo": True}]}, open(arr, "w"))
+    ENV["KIFU_ARREGLOS"] = arr
+    rc, out = build()
+    db = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    q = lambda gid: db.execute("SELECT result, has_sgf, visible FROM ar_games WHERE id=?", (gid,)).fetchone()
+    pend = open(os.path.join(L52, "games_pendientes.txt")).read()
+    check("Fix: resultado puesto, SGF quitado (apartado y que no se vuelve a pedir) y partida oculta",
+          rc == 0 and q(M[1])[0] == "W+3.5" and q(M[2])[1] == 0 and not os.path.exists(os.path.join(L52, M[2] + ".sgf"))
+          and M[2] not in pend and q(M[3])[2] == 0, (q(M[1]), q(M[2]), q(M[3]), out[-500:]))
+    db.close()
+    del ENV["KIFU_ARREGLOS"]
+    rc, out = build()
+
     # ── 6. promocionar torneos de otros eventos ──
     promo = os.path.join(TMP, "promocionados.txt")
     with open(promo, "w", encoding="utf-8") as f:

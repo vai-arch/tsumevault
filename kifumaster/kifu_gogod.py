@@ -94,6 +94,11 @@ def read_alias_file(path):
                 a, b = (x.strip() for x in line.split("=", 1))
                 if a and b:
                     out.append((a, b))
+    if os.path.abspath(path) == os.path.abspath(ALIAS_FILE):     # y los «same player» del botón Fix (kifumaster/arreglos.py)
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import arreglos
+        out += arreglos.alias()
     return out
 
 

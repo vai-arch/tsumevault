@@ -5,6 +5,7 @@ Solo lectura de archive.db, como archive_api.py (que registra estas rutas):
     /archive/edition?id=<n>           una edición por fases: serie por el título, ligas, rondas; con su campeón
     /archive/champions?tournament=s   campeón de cada edición y títulos por jugador
     /archive/agenda[?from=…&to=…]     calendario de GtE de los seguidos (por defecto, de hace 7 días a dentro de 60)
+    /archive/fix?partida=ID[&tipo=…&valor=…&nota=…] | ?deshacer=N | ?lista=1   arreglos a mano (arreglos.json)
     /archive/audit_ack?check=ID&key=K[&nota=…][&off=1] | ?check=ID&all=1   marca avisos ya sabidos (audit_ack.json)
     /archive/audit[?summary=1][&check=ID,…][&verbose=1][&skip_integrity=1][&corte=AAAA]   corte: guarda el año de corte («» lo quita)
                                       comprobaciones de coherencia, con la misma forma que /db/audit de la app
@@ -22,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import time
 
 import archive_api as aa
@@ -1008,6 +1010,141 @@ def handle_audit_ack(qs):
     return {"ok": True, "acked": len(quiero)}
 
 
+# ── /archive/fix: arreglos a mano desde la página (el botón Fix) ──
+# Se guardan en archive/arreglos.json, junto a archive.db; kifumaster/arreglos.py los lee en cada pasada (kifu_build), así que
+# sobreviven a todas las reconstrucciones. Ocultar, el resultado y quitar el SGF se notan al momento (se tocan también en la
+# archive.db publicada y en /archive/sgf); fase, edición, jugadores y unir jugadores, en la próxima pasada (--solo-catalogo).
+FIX_TIPOS = {"ocultar": "Hide the game (duplicate, not from here)", "sin_sgf": "Remove the SGF (it belongs to another game)",
+             "resultado": "Change the result", "fase": "Change the phase", "edicion": "Move to another edition",
+             "negras": "Change Black", "blancas": "Change White", "unir": "Same player (merge two names)"}
+FIX_AL_MOMENTO = {"ocultar", "resultado", "sin_sgf"}
+RESULTADO_RE = re.compile(r"^(?:[BW]\+(?:R|T|F|\d+(?:\.\d+)?)|Void|Draw|Jigo)$", re.I)
+
+
+def _fix_path():
+    return os.path.join(os.path.dirname(aa.db_path()), "arreglos.json")
+
+
+def leer_arreglos():
+    try:
+        with open(_fix_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d.get("arreglos", []) if isinstance(d, dict) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _guardar_arreglos(lst):
+    p = _fix_path()
+    with open(p + ".new", "w", encoding="utf-8") as f:
+        json.dump({"arreglos": lst}, f, ensure_ascii=False, indent=1)
+    os.replace(p + ".new", p)
+
+
+def sin_sgf_ids():
+    """Partidas cuyo SGF se ha quitado a mano: /archive/sgf no lo da aunque el fichero siga en disco."""
+    return {a["partida"] for a in leer_arreglos() if a.get("activo") and a.get("tipo") == "sin_sgf"}
+
+
+def _rw():
+    con = sqlite3.connect(aa.db_path(), timeout=10)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def _fix_opciones(gid):
+    con = aa._connect()
+    try:
+        g = con.execute("""SELECT g.id, g.date, g.result, g.visible, g.has_sgf, pb.name AS black, pw.name AS white, e.tournament_slug AS torneo,
+                           e.slug AS edicion, e.label AS edicion_label, s.event_name AS seccion FROM ar_games g JOIN ar_editions e ON e.id = g.edition_id
+                           LEFT JOIN ar_sections s ON s.id = g.section_id LEFT JOIN ar_players pb ON pb.id = g.black_id
+                           LEFT JOIN ar_players pw ON pw.id = g.white_id WHERE g.id = ?""", (gid,)).fetchone()
+        if g is None:
+            return {"error": "not found"}, 404
+        fases = [{"id": f, "name": n} for f, n in con.execute("SELECT fase, nombre FROM ar_phases WHERE tournament_slug = ? ORDER BY ord", (g["torneo"],))] \
+            if _cols(con, "ar_phases") else []
+        eds = [{"id": f"{g['torneo']}/{r[0]}", "name": r[1] or r[0]} for r in con.execute(
+            "SELECT slug, label FROM ar_editions WHERE tournament_slug = ? ORDER BY ord", (g["torneo"],))]
+        return {"game": dict(g), "tipos": FIX_TIPOS, "fases": fases, "ediciones": eds,
+                "arreglos": [a for a in leer_arreglos() if a.get("partida") == gid]}
+    finally:
+        con.close()
+
+
+def _al_momento(a, deshacer=False):
+    """Lo que se nota sin reconstruir: en la archive.db publicada (la pasada diaria lo vuelve a aplicar desde arreglos.json)."""
+    if a["tipo"] not in FIX_AL_MOMENTO or a["tipo"] == "sin_sgf":
+        return
+    con = _rw()
+    try:
+        if a["tipo"] == "ocultar":
+            con.execute("UPDATE ar_games SET visible = ? WHERE id = ?", (1 if deshacer else 0, a["partida"]))
+        else:
+            con.execute("UPDATE ar_games SET result = ? WHERE id = ?", (a.get("antes") if deshacer else a["valor"], a["partida"]))
+        con.commit()
+    finally:
+        con.close()
+
+
+def handle_fix(qs):
+    """/archive/fix?partida=ID → las opciones y los arreglos de esa partida.
+    &tipo=T&valor=V[&nota=N] → guarda un arreglo (unir: valor «el que se queda = el otro nombre»; sin partida).
+    /archive/fix?deshacer=N → lo desactiva.  /archive/fix?lista=1 → todos."""
+    if aa._one(qs, "lista") == "1":
+        return {"arreglos": leer_arreglos(), "tipos": FIX_TIPOS}
+    lst = leer_arreglos()
+    if aa._one(qs, "deshacer"):
+        n = aa._int(qs, "deshacer")
+        a = next((x for x in lst if x.get("n") == n and x.get("activo")), None)
+        if a is None:
+            return {"error": "no existe ese arreglo"}, 404
+        a["activo"], a["deshecho"] = False, _today().isoformat()
+        _guardar_arreglos(lst)
+        _al_momento(a, deshacer=True)
+        return {"ok": True, "arreglo": a}
+    gid, tipo = aa._one(qs, "partida"), aa._one(qs, "tipo")
+    if gid and not tipo:
+        return _fix_opciones(gid)
+    if tipo not in FIX_TIPOS:
+        return {"error": "tipo de arreglo desconocido"}, 400
+    valor, nota = (aa._one(qs, "valor") or "").strip(), (aa._one(qs, "nota") or "").strip()[:200]
+    op = _fix_opciones(gid) if gid else None
+    if tipo != "unir" and (not gid or isinstance(op, tuple)):
+        return {"error": "falta la partida o no existe"}, 400
+    g = op["game"] if op else None
+    con = aa._connect()
+    try:
+        if tipo == "resultado" and not RESULTADO_RE.match(valor):
+            return {"error": "resultado no válido (B+R, W+1.5, B+T, Void, Jigo…)"}, 400
+        if tipo == "fase" and valor not in {f["id"] for f in op["fases"]}:
+            return {"error": "esa fase no es de este torneo"}, 400
+        if tipo == "edicion" and valor not in {e["id"] for e in op["ediciones"]}:
+            return {"error": "esa edición no es de este torneo"}, 400
+        if tipo in ("negras", "blancas") and not con.execute("SELECT 1 FROM ar_players WHERE name = ?", (valor,)).fetchone():
+            return {"error": "no hay ningún jugador con ese nombre (tiene que ser uno que ya exista)"}, 400
+        if tipo == "unir":
+            a_, _, b_ = valor.partition("=")
+            a_, b_ = a_.strip(), b_.strip()
+            existe = lambda n: con.execute("SELECT 1 FROM ar_players WHERE name = ?", (n,)).fetchone()
+            if not a_ or not b_ or a_ == b_ or not existe(a_) or not existe(b_):
+                return {"error": "hacen falta dos jugadores que existan: «el que se queda = el otro nombre»"}, 400
+            valor = f"{a_} = {b_}"
+        if tipo in ("ocultar", "sin_sgf"):
+            valor = ""
+    finally:
+        con.close()
+    for x in lst:                                             # el mismo arreglo de antes para esa partida, sustituido
+        if x.get("activo") and x.get("tipo") == tipo and x.get("partida") == gid and (tipo != "unir" or x.get("valor") == valor):
+            x["activo"], x["deshecho"] = False, _today().isoformat()
+    a = {"n": max([x.get("n", 0) for x in lst] or [0]) + 1, "fecha": _today().isoformat(), "tipo": tipo, "partida": gid, "valor": valor,
+         "nota": nota, "activo": True, "antes": g["result"] if g and tipo == "resultado" else None,
+         "que": f"{g['date']} {g['black']} – {g['white']} ({g['torneo']} {g['edicion_label'] or g['edicion']})" if g else valor}
+    lst.append(a)
+    _guardar_arreglos(lst)
+    _al_momento(a)
+    return {"ok": True, "arreglo": a, "al_momento": tipo in FIX_AL_MOMENTO}
+
+
 NEW_DAYS = 14
 
 
@@ -1044,6 +1181,27 @@ ROUTES = {
     "/archive/champions": handle_champions,
     "/archive/audit": handle_audit,
     "/archive/audit_ack": handle_audit_ack,
+    "/archive/fix": handle_fix,
     "/archive/agenda": handle_agenda,
 }
 aa.GET_ROUTES.update({k: aa.guarded(v) for k, v in ROUTES.items()})
+
+# un SGF quitado a mano (Fix «Remove the SGF») deja de existir para la página al momento, aunque el fichero siga en disco hasta la
+# próxima pasada: se filtra en sgf_map, que usan /archive/sgf y todo lo que cuenta SGF
+_sgf_map_disco = aa.sgf_map
+_SIN_SGF = {"clave": None, "mapa": None}
+
+
+def _sgf_map_sin_quitados():
+    m = _sgf_map_disco()
+    try:
+        mt = os.stat(_fix_path()).st_mtime_ns
+    except OSError:
+        return m
+    if _SIN_SGF["clave"] != (id(m), mt):
+        quitar = sin_sgf_ids()
+        _SIN_SGF.update(clave=(id(m), mt), mapa={k: v for k, v in m.items() if k not in quitar} if quitar else m)
+    return _SIN_SGF["mapa"]
+
+
+aa.sgf_map = _sgf_map_sin_quitados

@@ -210,6 +210,33 @@ af.handle_audit({})
 check("ack: lo marcado que ya no sale se olvida", "P7:viejo" not in af.leer_acks() and k7 in af.leer_acks())
 check("ack: si el aviso cambia, cambia su clave (vuelve a salir)", af.ack_key("K4", {"detail": "3 de 16"}) != af.ack_key("K4", {"detail": "5 de 16"}))
 af.guardar_acks({})
+# botón Fix (arreglos a mano)
+op = af.handle_fix({"partida": [P2A]})
+check("fix: opciones de una partida", op["game"]["id"] == P2A and "ocultar" in op["tipos"] and op["arreglos"] == [], op)
+check("fix: resultado no válido, rechazado", af.handle_fix({"partida": [P2A], "tipo": ["resultado"], "valor": ["gana Kono"]})[1] == 400)
+check("fix: jugador que no existe, rechazado (no se crean fichas por una errata)", af.handle_fix({"partida": [P2A], "tipo": ["negras"], "valor": ["Nadie Nunca"]})[1] == 400)
+r = af.handle_fix({"partida": [P2A], "tipo": ["resultado"], "valor": ["W+1.5"], "nota": ["según la Nihon Ki-in"]})
+leer = lambda: aa._connect().execute("SELECT result, visible FROM ar_games WHERE id = ?", (P2A,)).fetchone()
+check("fix: el resultado se guarda y se nota al momento", r["ok"] and r["al_momento"] and tuple(leer()) == ("W+1.5", 1), (r, tuple(leer())))
+af.handle_fix({"deshacer": [str(r["arreglo"]["n"])]})
+check("fix: deshacer devuelve el resultado de antes", tuple(leer()) == ("B+R", 1))
+r = af.handle_fix({"partida": [P2B], "tipo": ["ocultar"], "nota": ["repetida"]})
+check("fix: ocultar, al momento", aa._connect().execute("SELECT visible FROM ar_games WHERE id = ?", (P2B,)).fetchone()[0] == 0)
+af.handle_fix({"deshacer": [str(r["arreglo"]["n"])]})
+check("fix: deshacer ocultar", aa._connect().execute("SELECT visible FROM ar_games WHERE id = ?", (P2B,)).fetchone()[0] == 1)
+viejo = af._sgf_map_disco
+af._sgf_map_disco = lambda: {P2A: "/x.sgf", P2B: "/y.sgf"}
+r = af.handle_fix({"partida": [P2A], "tipo": ["sin_sgf"]})
+check("fix: sin SGF, la página deja de darlo al momento", P2A not in aa.sgf_map() and P2B in aa.sgf_map(), aa.sgf_map())
+af.handle_fix({"deshacer": [str(r["arreglo"]["n"])]})
+check("fix: deshacer sin SGF", P2A in aa.sgf_map())
+af._sgf_map_disco = viejo
+check("fix: unir, solo dos jugadores que existan", af.handle_fix({"tipo": ["unir"], "valor": ["Kono = Nadie"]})[1] == 400
+      and af.handle_fix({"tipo": ["unir"], "valor": ["Kono = Otake"]})["ok"])
+check("fix: la lista los tiene todos, los deshechos marcados", [a["activo"] for a in af.handle_fix({"lista": ["1"]})["arreglos"]] == [False, False, False, True])
+sys.path.insert(0, os.path.join(ROOT, "kifumaster"))
+import arreglos
+check("fix: kifu_build los lee (arreglos.py): unir → alias", arreglos.alias() == [("Kono", "Otake")] and arreglos.correcciones() == {})
 check("?summary=1 vacía los ejemplos", all(not c["examples"] for c in af.handle_audit({"skip_integrity": ["1"], "summary": ["1"]})["checks"]))
 check("rutas registradas en archive_api", {"/archive/follow", "/archive/edition", "/archive/champions", "/archive/audit", "/archive/agenda"} <= set(aa.GET_ROUTES))
 # ── «New»: partidas que han conseguido su SGF en los últimos días ──

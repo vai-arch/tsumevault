@@ -193,6 +193,12 @@
     .au-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--border2); font-size: 10px; cursor: pointer; }
     .au-row .sev { min-width: 56px; font-weight: bold; } .au-row .id { min-width: 26px; color: var(--dim); } .au-row .tt { flex: 1; }
     .au-row .det { flex-basis: 100%; cursor: default; }
+    #ar-fix { display: none; position: fixed; z-index: 50; left: 50%; top: 12%; transform: translateX(-50%); width: min(460px, 94vw); max-height: 76vh; overflow: auto;
+      background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 4px; padding: 10px 12px; box-shadow: 0 12px 48px rgba(0, 0, 0, .75); font: 11px var(--mono); }
+    #ar-fix .fx-head { display: flex; justify-content: space-between; align-items: center; color: var(--gold); margin-bottom: 6px; font-weight: bold; }
+    #ar-fix .fx-g { margin-bottom: 2px; } #ar-fix .fx-a { display: flex; gap: 6px; align-items: center; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border2); color: var(--dim); }
+    #ar-fix select, #ar-fix input { width: 100%; margin: 6px 0 0; font: 11px var(--mono); background: var(--bg, #111); color: inherit; border: 1px solid var(--border2); border-radius: 2px; padding: 4px; box-sizing: border-box; }
+    #ar-fix > .ctrl-btn { margin-top: 8px; }
     .au-ex { max-height: 320px; overflow: auto; background: rgba(0, 0, 0, .25); padding: 4px 6px; border-radius: 4px; margin-top: 4px; }
     .au-exl { display: flex; gap: 6px; align-items: flex-start; padding: 2px 0; border-bottom: 1px solid var(--border2); }
     .au-exl code { flex: 1; font-size: 9px; white-space: pre-wrap; word-break: break-all; }
@@ -355,6 +361,7 @@
           <button class="ctrl-btn gm-ico" id="gm-btn-err-filter" style="display:none" title="De quién son los errores: todos / negras / blancas">●○</button>
           <button class="ctrl-btn gm-ico" id="gm-btn-err-prev" style="display:none" title="Error anterior">◀✕</button>
           <button class="ctrl-btn gm-ico" id="gm-btn-err-next" style="display:none" title="Error siguiente">✕▶</button>
+          <button class="ctrl-btn gm-ico" id="ar-btn-fix" title="Fix this game: hide it, change the result, phase, edition or a player, remove a wrong SGF">🛠</button>
         </div>
         <div id="gm-an-text" class="gm-an-box" style="display:none"></div>
         <div id="gm-graph" style="display:none;flex-basis:100%;width:100%;min-width:0;max-width:100%;margin-top:2px;"></div>

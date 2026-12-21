@@ -554,7 +554,8 @@ def _una(con, conf, data_dir, info, ids, kb, pg, kb_torneos):
         otro_formato = {g["eid"] for g in games}
     de_doble = {g["eid"] for g in games if g["visible"] and any(clasificar(conf, *e)[0] in ("ganadores", "perdedores") for e in etiquetas[g["id"]])}
     por_ed = collections.defaultdict(list)
-    a_mano = conf.get("a_mano", {})                           # {partida: fase}: lo que ninguna fuente dice bien
+    a_mano = dict(conf.get("a_mano", {}))                     # {partida: fase}: lo que ninguna fuente dice bien
+    a_mano.update({g: f for g, f in info.get("a_mano", {}).items() if f in fases})      # y lo puesto con el botón Fix de la página
     for g in games:
         g["gana"] = g["b"] if (g["result"] or "").upper().startswith("B+") else g["w"] if (g["result"] or "").upper().startswith("W+") else None
         g["fase"], g["pais"], g["rd"], g["dicen"], g["por_gte"], g["de"] = None, "", "", None, None, None

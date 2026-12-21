@@ -540,6 +540,10 @@ def main():
 
     # correcciones.txt (antes de colocar los SGF: una partida movida de edición se lleva su SGF a la nueva carpeta)
     corr = read_corrections(warn)
+    import arreglos                                          # y los del botón Fix de la página (archive/arreglos.json)
+    for gid, ops in arreglos.correcciones().items():
+        corr.setdefault(gid, []).extend(ops)
+    sin_sgf = {g for g, ops in corr.items() if any(o == "sin_sgf" for o, _ in ops)}
     hidden_corr, emptied = set(), set()
     for gid, ops in corr.items():
         gm = games.get(gid)
@@ -634,11 +638,13 @@ def main():
     v2 = {}
     catalogo.juntar_jugadores(con, warn=warn)                    # los que kifumaster tiene en dos fichas (jugadores_iguales.txt)
     cat = catalogo.ampliar(con, DATA, LISTS, warn, info=v2)
+    v2["a_mano"] = arreglos.fases()                              # fases puestas a mano desde la página
     corr_faltan = catalogo.apply_corrections(con, corr, set(games), warn, diferir=True)   # las de correcciones.txt que tocan al catálogo v2 o al nivel
     catalogo.results_from_sgf(con, LISTS, DATA, cat)             # resultados que faltan, del propio SGF
     catalogo.results_from_text(con, cat)                         # y si tampoco, del texto largo de kifumaster
     comp = competiciones.aplicar(con, DATA, warn, v2, catalogo.read_kb_torneos())   # fases, nombres y ficha de las configuradas
     catalogo.apply_corrections(con, corr_faltan, set(games), warn)   # las que aún no estaban: competiciones también trae partidas de kifubara
+    catalogo.aplicar_finales(con, corr)                          # resultado y sin_sgf: lo último, que nada los pise
     # sgf_since también para las partidas que ha añadido el catálogo (GtE, kifubara): se insertan allí, sin él
     for (gid,) in con.execute("SELECT id FROM ar_games WHERE has_sgf = 1 AND sgf_since IS NULL").fetchall():
         v = sgf_since(gid, True)
@@ -648,7 +654,7 @@ def main():
     n_sgf += cat.get("nuevas_con_sgf", 0)
     apartados = 0
     for gid in found:
-        if gid not in games and gid not in extra_ids:
+        if gid not in games and gid not in extra_ids or gid in sin_sgf:   # sin_sgf: el SGF era de otra partida
             for p in found[gid]:
                 rel = os.path.relpath(p, LISTS)
                 if rel.startswith(".."):                   # fuera de lists/ (el antiguo archive/sgf): no se toca
@@ -695,7 +701,7 @@ def main():
         **{f"catalogo_{k}": v for k, v in sorted(cat.items())},
         **{f"competiciones_{k}": v for k, v in sorted(comp.items())},
     )
-    write_lists(con)
+    write_lists(con, sin_sgf)
     gte_pend = catalogo.write_gte_lists(con, LISTS, DATA)
     if gte_pend:
         print(f"gte.txt: {sum(gte_pend.values())} partidas para bajar de GtE (gte_bajar)")
@@ -719,7 +725,7 @@ def main():
     return 0
 
 
-def write_lists(con):
+def write_lists(con, sin_sgf=()):
     """Una carpeta por edición con games.txt y games_pendientes.txt (un id por línea, en el orden de la
     página). NO se borra nada: en estas carpetas viven también los SGF. Las listas de carpetas que ya no
     son ediciones (torneo renombrado…) se quitan para que no confundan; sus SGF ya los movió main()."""
@@ -739,7 +745,7 @@ def write_lists(con):
         with open(os.path.join(d, "games.txt"), "w", encoding="utf-8", newline="\n") as f:
             f.writelines(f"{gid}\n" for gid, _ in rows)
         with open(os.path.join(d, "games_pendientes.txt"), "w", encoding="utf-8", newline="\n") as f:
-            f.writelines(f"{gid}\n" for gid, has in rows if not has)
+            f.writelines(f"{gid}\n" for gid, has in rows if not has and gid not in sin_sgf)   # un SGF quitado a mano no se vuelve a pedir
     for d, _, files in os.walk(LISTS, topdown=False):
         if os.path.normcase(os.path.abspath(d)) not in current:
             for n in ("games.txt", "games_pendientes.txt"):

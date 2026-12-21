@@ -366,3 +366,13 @@ competición configurada lo decide su fase).
   vuelve a salir; si deja de salir (se arregló), la marca se olvida sola. Lo marcado no cuenta y, si no queda nada, el check
   pasa a PASS; «Show acknowledged» lo enseña con su nota y fecha, y deja desmarcarlo. La integridad de la base (A) no se marca.
 - Objetivo: Audit a cero (año de corte, arreglar lo que se pueda y marcar lo que no tiene arreglo), para que lo nuevo se vea.
+
+### Botón Fix (21-dic, rama `fix-boton`)
+
+- En la partida abierta (🛠) y en el Audit (botón Fix junto a cada partida que nombra un aviso; «Same player» en K10; «Fixes» para
+  ver y deshacer todos). Arreglos: ocultar, quitar el SGF (es de otra partida), resultado, fase (torneos configurados), edición,
+  negras/blancas (un jugador que ya exista) y unir dos nombres del mismo jugador. Con nota opcional.
+- Se guardan en el servidor (archive/arreglos.json) y kifu_build los aplica en cada pasada (kifumaster/arreglos.py): ocultar,
+  edición y jugadores como correcciones.txt; resultado y sin SGF al final de todo; fase como «a_mano»; unir como gogod_alias.txt.
+  Ocultar, resultado y quitar el SGF se notan al momento; lo demás, tras `archivo_diario.sh --solo-catalogo`.
+- Un SGF quitado: la página deja de darlo al momento; la pasada lo aparta a sgf_sobrantes/ y no lo vuelve a pedir.

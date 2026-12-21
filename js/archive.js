@@ -1478,6 +1478,10 @@ async function arRenderAudit(box, seq, corte) {
   sa.appendChild(cb);
   sa.appendChild(document.createTextNode(` Show acknowledged (${rep.acked | 0})`));
   box.appendChild(sa);
+  const fx = arEl('button', 'ctrl-btn', 'Fixes');
+  fx.title = 'Games fixed by hand from this page (undo)';
+  fx.onclick = () => arFixList(again);
+  box.appendChild(fx);
   const checks = rep.checks || [];
   const bad = checks.filter(c => c.severity !== 'PASS' || (arAuditShowAck && c.acked));
   for (const c of bad) {
@@ -1498,6 +1502,101 @@ async function arRenderAudit(box, seq, corte) {
   const ocultos = checks.reduce((a, c) => a + (c.hidden || 0), 0);
   box.appendChild(arEl('div', 'fv-note', (bad.length ? `+ ${checks.length - bad.length} checks in PASS` : `✔ All ${checks.length} checks PASS`)
     + (ocultos ? ` · ${ocultos} hidden before ${rep.corte}` : '') + (rep.acked ? ` · ${rep.acked} acknowledged` : '')));
+}
+
+// ── botón Fix: arreglos a mano (server: /archive/fix; se guardan en el servidor y la pasada diaria los vuelve a aplicar) ──
+async function arFixCall(params) {
+  const r = await syncFetch('/archive/fix?' + params);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
+}
+
+function arFixBox(title) {
+  let box = document.getElementById('ar-fix');
+  if (!box) { box = arEl('div', ''); box.id = 'ar-fix'; document.body.appendChild(box); }
+  box.innerHTML = '';
+  box.style.display = 'block';
+  const head = arEl('div', 'fx-head');
+  head.appendChild(arEl('span', '', title));
+  const x = arEl('button', 'ctrl-btn', '✕');
+  x.onclick = () => { box.style.display = 'none'; };
+  head.appendChild(x);
+  box.appendChild(head);
+  return box;
+}
+
+// el formulario de una partida: qué arreglar, el valor, una nota; y los arreglos que ya tiene, para deshacerlos
+async function arFixOpen(gid, onDone) {
+  const box = arFixBox('Fix');
+  box.appendChild(arEl('div', 'fv-note', 'Loading…'));
+  let d;
+  try { d = await arFixCall('partida=' + encodeURIComponent(gid)); } catch (e) { box.lastChild.textContent = 'KO: ' + e.message; return; }
+  box.removeChild(box.lastChild);
+  const g = d.game;
+  box.appendChild(arEl('div', 'fx-g', `${g.date || '—'} · ${g.black || '?'} – ${g.white || '?'} · ${g.result || 'no result'}`));
+  box.appendChild(arEl('div', 'fv-note', `${g.torneo} ${g.edicion_label || g.edicion} · ${g.seccion || 'no phase'} · ${g.has_sgf ? 'SGF' : 'no SGF'}${g.visible ? '' : ' · hidden'}`));
+  for (const a of d.arreglos.filter(x => x.activo)) {
+    const row = arEl('div', 'fx-a');
+    row.appendChild(arEl('span', '', `✓ ${a.fecha} ${d.tipos[a.tipo] || a.tipo}${a.valor ? ': ' + a.valor : ''}${a.nota ? ' «' + a.nota + '»' : ''}`));
+    const u = arEl('button', 'ctrl-btn', 'Undo');
+    u.onclick = async () => { try { await arFixCall('deshacer=' + a.n); arFixOpen(gid, onDone); if (onDone) onDone(); } catch (e) { alert('KO: ' + e.message); } };
+    row.appendChild(u);
+    box.appendChild(row);
+  }
+  const sel = arEl('select', '');
+  for (const [k, v] of Object.entries(d.tipos)) if (k !== 'unir') { const o = arEl('option', '', v); o.value = k; sel.appendChild(o); }
+  box.appendChild(sel);
+  const val = arEl('div', 'fx-val');
+  box.appendChild(val);
+  let input = null;
+  const pinta = () => {
+    val.innerHTML = '';
+    const t = sel.value;
+    if (t === 'fase' || t === 'edicion') {
+      input = arEl('select', '');
+      for (const o of (t === 'fase' ? d.fases : d.ediciones)) { const op = arEl('option', '', o.name); op.value = o.id; input.appendChild(op); }
+      if (t === 'fase' && !d.fases.length) { val.appendChild(arEl('div', 'fv-note', 'This tournament is not configured: no phases to choose')); input = null; return; }
+    } else if (t === 'resultado' || t === 'negras' || t === 'blancas') {
+      input = arEl('input', '');
+      input.placeholder = t === 'resultado' ? 'B+R, W+1.5, B+T, Void, Jigo…' : 'exact name of an existing player';
+      input.value = t === 'resultado' ? (g.result || '') : t === 'negras' ? (g.black || '') : (g.white || '');
+    } else input = null;
+    if (input) val.appendChild(input);
+  };
+  sel.onchange = pinta; pinta();
+  const nota = arEl('input', 'fx-nota'); nota.placeholder = 'note (optional)';
+  box.appendChild(nota);
+  const ok = arEl('button', 'ctrl-btn', 'Apply');
+  const msg = arEl('div', 'fv-note', '');
+  ok.onclick = async () => {
+    try {
+      const r = await arFixCall(`partida=${encodeURIComponent(gid)}&tipo=${sel.value}&valor=${encodeURIComponent(input ? input.value : '')}&nota=${encodeURIComponent(nota.value)}`);
+      if (sel.value === 'sin_sgf') { try { (await caches.open(AR_CACHE)).delete('/archive/sgf?id=' + gid); } catch (e) { /* sin caché */ } }
+      msg.textContent = r.al_momento ? 'Saved and applied.' : 'Saved: it will show after the next rebuild (archivo_diario.sh --solo-catalogo).';
+      if (onDone) onDone();
+      setTimeout(() => arFixOpen(gid, onDone), 1200);
+    } catch (e) { msg.textContent = 'KO: ' + e.message; }
+  };
+  box.appendChild(ok);
+  box.appendChild(msg);
+}
+
+// todos los arreglos, con «Undo»
+async function arFixList(onDone) {
+  const box = arFixBox('Fixes');
+  let d;
+  try { d = await arFixCall('lista=1'); } catch (e) { box.appendChild(arEl('div', 'fv-note', 'KO: ' + e.message)); return; }
+  const act = d.arreglos.filter(a => a.activo).reverse();
+  if (!act.length) box.appendChild(arEl('div', 'fv-note', 'No fixes yet'));
+  for (const a of act) {
+    const row = arEl('div', 'fx-a');
+    row.appendChild(arEl('span', '', `${a.fecha} · ${d.tipos[a.tipo] || a.tipo}${a.valor ? ': ' + a.valor : ''} · ${a.que || ''}${a.nota ? ' «' + a.nota + '»' : ''}`));
+    const u = arEl('button', 'ctrl-btn', 'Undo');
+    u.onclick = async () => { try { await arFixCall('deshacer=' + a.n); arFixList(onDone); if (onDone) onDone(); } catch (e) { alert('KO: ' + e.message); } };
+    row.appendChild(u);
+    box.appendChild(row);
+  }
 }
 
 // un aviso para leer: su JSON sin las claves internas (_key, _nota, _fecha)
@@ -1536,6 +1635,22 @@ async function arAuditDetail(c, det, again) {
     for (const e of ex) {
       const line = arEl('div', 'au-exl');
       line.appendChild(arEl('code', '', arAuditText(e)));
+      for (const gid of [e.id, ...String(e.ids || '').split(',')].filter(x => /^[0-9a-f]{32}$/.test(x || ''))) {
+        const f = arEl('button', 'ctrl-btn', 'Fix');
+        f.title = 'Fix game ' + gid;
+        f.onclick = () => arFixOpen(gid, again);
+        line.appendChild(f);
+      }
+      const k10 = c.id === 'K10' && /^(.+?) \(\d+ partidas\) ¿es (.+)\?$/.exec(e.detail || '');
+      if (k10) {
+        const f = arEl('button', 'ctrl-btn', 'Same player');
+        f.onclick = async () => {
+          if (!confirm(`«${k10[1]}» is «${k10[2]}»? Their games go to «${k10[2]}» after the next rebuild.`)) return;
+          try { await arFixCall(`tipo=unir&valor=${encodeURIComponent(k10[2] + ' = ' + k10[1])}`); alert('Saved: it will show after the next rebuild (archivo_diario.sh --solo-catalogo).'); }
+          catch (err) { alert('KO: ' + err.message); }
+        };
+        line.appendChild(f);
+      }
       if (ackable && e._key) {
         const b = arEl('button', 'ctrl-btn', 'Ack');
         b.onclick = () => {
@@ -1571,6 +1686,8 @@ function arApplyResults() {
 }
 
 function arInit() {
+  const fixBtn = document.getElementById('ar-btn-fix');
+  if (fixBtn) fixBtn.onclick = () => { if (arLast && arLast.id) arFixOpen(arLast.id); };
   bsApply('archive');   // estilo del tablero del archivo (⚙ de la app, «Apply to: Archive»); js/board_style.js
   arLoadState();
   gmInitControls();

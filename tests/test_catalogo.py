@@ -367,6 +367,23 @@ check("correcciones: la que aún no existe no avisa, se devuelve y luego se apli
 check("GtE: temporada del título de la página", [catalogo.TEMPORADA.search(x).group(1) if catalogo.TEMPORADA.search(x) else None for x in
       ("<h2>2007 Korean Baduk League</h2>", "<h2 class='t'> 2025-2026 Korea Baduk League</h2>", "<h2>5th Korea Baduk League</h2>")] == ["2007", "2025-2026", None])
 
+# botón Fix: arreglos.json → correcciones (resultado, sin_sgf al final), fases y alias
+import json as _json, arreglos
+_af = os.path.join(tempfile.mkdtemp(), "arreglos.json")
+_json.dump({"arreglos": [{"n": 1, "tipo": "resultado", "partida": "A" * 32, "valor": "W+R", "activo": True},
+                         {"n": 2, "tipo": "sin_sgf", "partida": "b" * 32, "valor": "", "activo": True},
+                         {"n": 3, "tipo": "ocultar", "partida": "c" * 32, "valor": "", "activo": False},
+                         {"n": 4, "tipo": "fase", "partida": "d" * 32, "valor": "r8", "activo": True},
+                         {"n": 5, "tipo": "edicion", "partida": "e" * 32, "valor": "kisei/50", "activo": True}]}, open(_af, "w"))
+_l = arreglos.leer(_af)
+check("arreglos: solo los activos; correcciones con las ops de siempre y las nuevas; fases aparte",
+      arreglos.correcciones(_l) == {"a" * 32: [("resultado", "W+R")], "b" * 32: [("sin_sgf", "")], "e" * 32: [("->", "kisei/50")]}
+      and arreglos.fases(_l) == {"d" * 32: "r8"}, arreglos.correcciones(_l))
+cf = sqlite3.connect(":memory:"); cf.executescript(kb.SCHEMA)
+cf.execute("INSERT INTO ar_games (id, result, has_sgf, visible, first_seen) VALUES (?, 'B+R', 1, 1, 'x'), (?, 'B+R', 1, 1, 'x')", ("a" * 32, "b" * 32))
+catalogo.aplicar_finales(cf, arreglos.correcciones(_l))
+check("arreglos: resultado y sin_sgf al final de la pasada", cf.execute("SELECT result, has_sgf FROM ar_games ORDER BY id").fetchall() == [("W+R", 1), ("B+R", 0)])
+
 # jugadores_iguales.txt
 def juntos(sgf1, sgf2, fecha2="2025-06-01", res2="B+R"):
     c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)
