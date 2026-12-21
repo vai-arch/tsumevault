@@ -12,7 +12,8 @@
 #   marcados, audit_corte.json del año de corte, fotos/ de las fichas de jugadores): archivo_manual_AAAA-MM-DD.tar.gz, misma rotación. Si no hay, nada.
 # - Las páginas semanales de ratings de goratings (kifudata/goratings/): no se pueden volver a bajar las de semanas
 #   pasadas. goratings_AAAA-MM-DD.tar.gz, misma rotación. Si aún no existe la carpeta, nada.
-# Variables (solo para pruebas): TSUMEVAULT_DB, TSUMEVAULT_PLAYER_STATE, TSUMEVAULT_ARCHIVE_DIR, TSUMEVAULT_KIFUDATA, TSUMEVAULT_BACKUP_DIR,
+# - La biblioteca de vídeos (videos/videos.db): videos_AAAA-MM-DD.db.gz, misma copia en caliente, comprobación y rotación. Si no existe, nada.
+# Variables (solo para pruebas): TSUMEVAULT_VIDEOS_DIR, TSUMEVAULT_DB, TSUMEVAULT_PLAYER_STATE, TSUMEVAULT_ARCHIVE_DIR, TSUMEVAULT_KIFUDATA, TSUMEVAULT_BACKUP_DIR,
 # BACKUP_DATE (AAAA-MM-DD).
 set -euo pipefail
 
@@ -20,6 +21,7 @@ DB="${TSUMEVAULT_DB:-/opt/tsumevault/tsumeVault.db}"
 PSTATE="${TSUMEVAULT_PLAYER_STATE:-/opt/tsumevault/player_state.json}"
 ARCH="${TSUMEVAULT_ARCHIVE_DIR:-/opt/tsumevault/archive}"
 KDATA="${TSUMEVAULT_KIFUDATA:-/opt/tsumevault/kifudata}"
+VDB="${TSUMEVAULT_VIDEOS_DIR:-/opt/tsumevault/videos}/videos.db"
 DIR="${TSUMEVAULT_BACKUP_DIR:-/opt/tsumevault/backups}"
 DAY="${BACKUP_DATE:-$(date -u +%Y-%m-%d)}"
 KEEP_DAILY=7
@@ -38,7 +40,9 @@ ANAME="archivo_manual_${DAY}.tar.gz"
 TMPAR="$DIR/.tmp_${DAY}.tar.gz"
 GNAME="goratings_${DAY}.tar.gz"
 TMPGR="$DIR/.tmp_gr_${DAY}.tar.gz"
-trap 'rm -f "$TMP" "$TMPGZ" "$TMPPS" "$TMPAR" "$TMPGR"' EXIT
+VNAME="videos_${DAY}.db.gz"
+TMPV="$DIR/.tmp_v_${DAY}.db"
+trap 'rm -f "$TMP" "$TMPGZ" "$TMPPS" "$TMPAR" "$TMPGR" "$TMPV" "$TMPV.gz"' EXIT
 
 sqlite3 "$DB" ".backup '$TMP'"
 CHECK="$(sqlite3 "$TMP" 'PRAGMA integrity_check;' 2>&1 || true)"
@@ -75,7 +79,19 @@ if [ -d "$KDATA/goratings" ]; then
   GR_MSG=" + $GNAME"
 fi
 
-for F in "$NAME" "$PNAME" "$ANAME" "$GNAME"; do
+# La de los problemas ya está a salvo: si esta falla, se avisa y se sigue
+V_MSG=""
+if [ -f "$VDB" ]; then
+  if sqlite3 "$VDB" ".backup '$TMPV'" && [ "$(sqlite3 "$TMPV" 'PRAGMA integrity_check;' 2>&1)" = "ok" ]; then
+    gzip -c "$TMPV" > "$TMPV.gz"
+    mv -f "$TMPV.gz" "$DIR/daily/$VNAME"
+    V_MSG=" + $VNAME"
+  else
+    log "AVISO: la copia de $VDB ha fallado o no pasa integrity_check (se conservan las anteriores)"
+  fi
+fi
+
+for F in "$NAME" "$PNAME" "$ANAME" "$GNAME" "$VNAME"; do
   [ -f "$DIR/daily/$F" ] || continue
   if [ "$(date -u -d "$DAY" +%u)" = "7" ]; then ln -f "$DIR/daily/$F" "$DIR/weekly/$F"; fi
   if [ "$(date -u -d "$DAY" +%d)" = "01" ]; then ln -f "$DIR/daily/$F" "$DIR/monthly/$F"; fi
@@ -84,10 +100,10 @@ done
 prune() {  # $1 = carpeta, $2 = cuántas conservar, $3 = patrón (los nombres llevan la fecha: orden = antigüedad)
   find "$1" -maxdepth 1 -name "$3" | sort -r | tail -n +"$(( $2 + 1 ))" | xargs -r rm -f
 }
-for P in 'tsumeVault_*.db.gz' 'player_state_*.json.gz' 'archivo_manual_*.tar.gz' 'goratings_*.tar.gz'; do
+for P in 'tsumeVault_*.db.gz' 'player_state_*.json.gz' 'archivo_manual_*.tar.gz' 'goratings_*.tar.gz' 'videos_*.db.gz'; do
   prune "$DIR/daily" "$KEEP_DAILY" "$P"
   prune "$DIR/weekly" "$KEEP_WEEKLY" "$P"
   prune "$DIR/monthly" "$KEEP_MONTHLY" "$P"
 done
 
-log "OK $NAME ($(stat -c %s "$DIR/daily/$NAME") bytes)$PS_MSG$AR_MSG$GR_MSG"
+log "OK $NAME ($(stat -c %s "$DIR/daily/$NAME") bytes)$PS_MSG$AR_MSG$GR_MSG$V_MSG"

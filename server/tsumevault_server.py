@@ -72,6 +72,7 @@ Endpoints:
     POST /ai/mistake_best {rules, komi, handicap_stones, moves, mistakes: [nº]} -> {best: {nº: vértice}} solo de la caché
     GET  /server/status -> estado del servidor para ⚙ (ST1)
 
+    VS3 (biblioteca de vídeos, con su propia BD videos/videos.db, SIN DB_LOCK): GET y POST /videos/* en videos_api.py
     AR2 (archivo de partidas; solo lectura de archive/archive.db, en archive_api.py, SIN DB_LOCK):
     GET  /archive/tree | /archive/games?… | /archive/players?q= | /archive/game?id= | /archive/sgf?id=
     POST /ai/analyze {rules, komi, handicap_stones, moves, to_play, visits?, played?}
@@ -3947,6 +3948,7 @@ def handle_server_status(qs):
         "archivo": _archive_daily_status(),
         "fox": fox,
         "pc": pc,
+        "videos": _videos_status(),   # VS5
         "ai": AI_SERVICE.server_status() if AI_SERVICE is not None else {"available": False, "engine_reason": "ai_engines.py no cargado"},
     }
 
@@ -3976,6 +3978,24 @@ try:
 except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
     logging.getLogger("tsumevault").exception("[fox] fox_api no disponible")
     FOX_GET_ROUTES = {}
+
+# VS3: biblioteca de vídeos (videos_api.py), con su propia BD. Si falla al cargar, sin rutas y lo demás sigue igual.
+try:
+    import videos_api
+    VIDEOS_GET_ROUTES, VIDEOS_POST_ROUTES = videos_api.GET_ROUTES, videos_api.POST_ROUTES
+except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
+    logging.getLogger("tsumevault").exception("[videos] videos_api no disponible")
+    videos_api, VIDEOS_GET_ROUTES, VIDEOS_POST_ROUTES = None, {}, {}
+
+
+def _videos_status():
+    """Un fallo en los vídeos no puede dejar sin estado del servidor."""
+    try:
+        return videos_api.server_status() if videos_api is not None else None
+    except Exception:  # noqa: BLE001
+        logging.getLogger("tsumevault").exception("[videos] estado")
+        return None
+
 
 # IA1: estas rutas se despachan SIN DB_LOCK (no tocan la BD y una jugada tarda
 # segundos: bajo el candado, cualquier sync esperaria a que la IA piense).
@@ -4144,7 +4164,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        ai_handler = AI_GET_ROUTES.get(parsed.path) or ARCHIVE_GET_ROUTES.get(parsed.path) or FOX_GET_ROUTES.get(parsed.path)  # IA1, AR2, FX1: sin DB_LOCK
+        ai_handler = AI_GET_ROUTES.get(parsed.path) or ARCHIVE_GET_ROUTES.get(parsed.path) or FOX_GET_ROUTES.get(parsed.path) or VIDEOS_GET_ROUTES.get(parsed.path)  # IA1, AR2, FX1, VS3: sin DB_LOCK
         handler = ai_handler or GET_ROUTES.get(parsed.path)
         if not handler:
             self._respond(404, {"error": "not found"})
@@ -4156,7 +4176,7 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch(handler, qs, db_lock=ai_handler is None)
 
     def do_POST(self):
-        self._handle_write(POST_ROUTES, {**AI_POST_ROUTES, **FOX_POST_ROUTES})   # IA1, FP: sin DB_LOCK
+        self._handle_write(POST_ROUTES, {**AI_POST_ROUTES, **FOX_POST_ROUTES, **VIDEOS_POST_ROUTES})   # IA1, FP, VS3: sin DB_LOCK
 
     def do_PUT(self):
         self._handle_write(PUT_ROUTES)
@@ -4252,6 +4272,9 @@ if __name__ == "__main__":
     if FOX_IMPORTER is not None and fox_api.DAILY_AT != "off":   # FP3
         threading.Thread(target=fox_daily_loop, args=(float(os.environ.get("TSUMEVAULT_FOX_TICK") or 60),),
                          name="fox-daily", daemon=True).start()
+    if videos_api is not None:   # VS4
+        threading.Thread(target=videos_api.daily_loop, args=(float(os.environ.get("TSUMEVAULT_VIDEOS_TICK") or 60),),
+                         name="videos-daily", daemon=True).start()
 
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.daemon_threads = True

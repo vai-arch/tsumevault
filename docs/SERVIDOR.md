@@ -15,11 +15,14 @@ cron…), actualiza este documento en la misma rama que el cambio.
 | Cron | `/etc/cron.d/tsumevault-backup`; crontab de root (healthcheck) | git `server/tsumevault-backup.cron`, `server/root.crontab` | Se instala a mano (sección 3.6) |
 | Versión desplegada | `/opt/tsumevault/server_version.txt` | La genera `_subir_servidor.bat` desde git | Se ve en ⚙ → Estado del servidor |
 | Bajada diaria de Fox | Hilo del propio servidor, 04:30 UTC (`TSUMEVAULT_FOX_DAILY`, `off` la apaga) | git `server/fox_api.py` | Nada que instalar; última bajada en ⚙ → Estado del servidor |
+| Biblioteca de vídeos | `/opt/tsumevault/videos/videos.db` | Solo el servidor | Backup nocturno (`videos_AAAA-MM-DD.db.gz`, misma rotación); `diario.bat` lo baja al PC |
+| Clave de YouTube | `/opt/tsumevault/videos/youtube_key.txt` | PC (`videos\youtube_key.txt`, fuera de git) | La sube `_subir_servidor.bat` si está en el PC; se puede volver a sacar de Google Cloud |
+| Revisión diaria de los vídeos | Hilo del propio servidor, 05:05 UTC (`TSUMEVAULT_VIDEOS_DAILY`, `off` la apaga) | git `server/videos_api.py`, `videos_yt.py` | Nada que instalar; última revisión en ⚙ → Estado del servidor |
 | Lecciones (9,4 GB) | `/opt/tsumevault/player/` | PC de Victor (`player\`) | Discos externos; se suben con `_subir_lecciones.bat` |
 | Archivo de partidas (92 MB) | `/opt/tsumevault/archive/` (`archive.db` + `sgf/`) | PC (`kifumaster\data\archive.db`, `archive\sgf\`) | Discos externos; se suben con `_subir_archivo.bat` |
 | Motores y modelos (~950 MB) | `/opt/KataGo`, `/opt/katago-models`, `/opt/pachi`, `/opt/fuego` | Reproducibles (sección 3.5) | Comprimido `motores\motores_AAAAMMDD.tgz` en el repo del PC (ignorado por git) y en los discos externos |
 
-El servidor solo **escribe** `tsumeVault.db` y `player_state.json`. `all_lessons.json`, `recorded.json` y
+El servidor solo **escribe** `tsumeVault.db`, `videos/videos.db` y `player_state.json`. `all_lessons.json`, `recorded.json` y
 `archive.db` solo los lee: su original está en el PC.
 
 ## 2. El sistema
@@ -142,6 +145,7 @@ ssh root@IP "chmod 644 /etc/cron.d/tsumevault-backup && crontab /tmp/root.cronta
    sqlite3 /opt/tsumevault/tsumeVault.db 'PRAGMA integrity_check;'    # debe decir ok
    systemctl start tsumevault
    ```
+   La biblioteca de vídeos, igual y con el servicio parado: `gunzip -c videos_AAAA-MM-DD.db.gz > /opt/tsumevault/videos/videos.db`.
    Si no hay ningún backup: `subir_BD_a_Hetzner.bat` con la última BD bajada con `bajar_BD_de_Hetzner.bat`.
 2. **Lecciones**: `.\_subir_lecciones.bat` (varios GB; si se corta, se relanza).
 3. **Archivo de partidas**: `.\_subir_archivo.bat`.

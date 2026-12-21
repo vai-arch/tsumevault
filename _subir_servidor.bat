@@ -9,6 +9,14 @@ scp "%~dp0server\archive_api.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\archive_follow.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\archive_players.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\fox_api.py" root@46.225.97.185:/opt/tsumevault/
+scp "%~dp0server\videos_api.py" root@46.225.97.185:/opt/tsumevault/
+scp "%~dp0server\videos_yt.py" root@46.225.97.185:/opt/tsumevault/
+rem VS6: la clave de YouTube (videos\youtube_key.txt, fuera de git) va tal cual al servidor; en un PC que no la tenga, no se toca la que haya
+if exist "%~dp0videos\youtube_key.txt" (
+    ssh -n root@46.225.97.185 "mkdir -p /opt/tsumevault/videos"
+    scp "%~dp0videos\youtube_key.txt" root@46.225.97.185:/opt/tsumevault/videos/
+    ssh -n root@46.225.97.185 "chmod 600 /opt/tsumevault/videos/youtube_key.txt"
+)
 rem Version del servidor (la ensena la app en Estado del servidor): fecha y commit del ultimo cambio de server\, con "+" si hay cambios sin commit
 set "VERF=%TEMP%\tsumevault_server_version.txt"
 set "VERS="
