@@ -297,3 +297,4 @@ competición configurada lo decide su fase).
 - Audit del 21-dic: P2 ya no cuenta las anuladas («Void») ni las tablas, que se repiten el mismo día; `no_es` en el fichero de una
   competición para los nombres de otras fuentes que ya se miraron y no son ella (K6); Chen Haojin = Chen Haoxin; Women's Meijin 17
   con su partida 3; una partida de kifubara repetida en la liga china femenina.
+- Las correcciones de partidas que trae competiciones (finales de kifubara) se aplican después de competiciones (Honinbo 81: la partida 3 dos veces; Fukuoka 3–2).

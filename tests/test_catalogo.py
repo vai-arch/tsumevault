@@ -353,6 +353,16 @@ def de_quien(nombre):
         os.remove(al); open(kb_tsv, "w", encoding="utf-8").write(antes_tsv)
 check("un alias no se lleva las partidas de quien se llama justo así", (de_quien("Otake Yu"), de_quien("Kono Rin")) == ([(2,)], [(1,)]), (de_quien("Otake Yu"), de_quien("Kono Rin")))
 
+# correcciones de una partida que aún no existe: se devuelven para pasarlas después (competiciones trae finales de kifubara)
+cc = sqlite3.connect(":memory:"); cc.executescript(kb.SCHEMA)
+cc.execute("INSERT INTO ar_players (id, name) VALUES (1, 'Kono Rin'), (2, 'Otake Yu')")
+av_ = []
+faltan_ = catalogo.apply_corrections(cc, {"f" * 32: [("ocultar", "")]}, set(), av_.append, diferir=True)
+cc.execute("INSERT INTO ar_games (id, date, black_id, white_id, result, edition_id, has_sgf, visible, first_seen, fuente) VALUES (?, '2026-01-01', 1, 2, 'B+R', 1, 0, 1, 'x', 'kifubara')", ("f" * 32,))
+catalogo.apply_corrections(cc, faltan_, set(), av_.append)
+check("correcciones: la que aún no existe no avisa, se devuelve y luego se aplica", av_ == [] and faltan_ == {"f" * 32: [("ocultar", "")]}
+      and cc.execute("SELECT visible FROM ar_games").fetchone() == (0,), (av_, faltan_))
+
 # jugadores_iguales.txt
 def juntos(sgf1, sgf2, fecha2="2025-06-01", res2="B+R"):
     c = sqlite3.connect(":memory:"); c.executescript(kb.SCHEMA)

@@ -767,9 +767,11 @@ def results_from_text(con, stats):
         stats["resultados_texto"] += 1
 
 
-def apply_corrections(con, corr, kifumaster_ids, warn):
+def apply_corrections(con, corr, kifumaster_ids, warn, diferir=False):
     """La parte de correcciones.txt que va después de ampliar: el nivel (de cualquier partida) y, para las partidas que
-    creó este módulo (GtE, kifubara), ocultar y cambiar jugador. Mover de edición solo vale para las de kifumaster."""
+    creó este módulo (GtE, kifubara), ocultar y cambiar jugador. Mover de edición solo vale para las de kifumaster.
+    Devuelve las que aún no existen: competiciones puede traerlas después (una final de kifubara), y entonces se vuelven a pasar."""
+    faltan = {}
     def pid(name):
         row = con.execute("SELECT player_id FROM ar_player_aliases WHERE alias = ?", (name,)).fetchone() or \
             con.execute("SELECT id FROM ar_players WHERE name = ?", (name,)).fetchone()
@@ -780,7 +782,9 @@ def apply_corrections(con, corr, kifumaster_ids, warn):
         return p
     for gid, ops in corr.items():
         if not con.execute("SELECT 1 FROM ar_games WHERE id = ?", (gid,)).fetchone():
-            warn(f"correcciones.txt: {gid} no está en el catálogo; se ignora")
+            if not diferir:
+                warn(f"correcciones.txt: {gid} no está en el catálogo; se ignora")
+            faltan[gid] = ops
             continue
         mine = gid not in kifumaster_ids
         for op, val in ops:
@@ -794,6 +798,7 @@ def apply_corrections(con, corr, kifumaster_ids, warn):
                 con.execute(f"UPDATE ar_games SET {'black_id' if op == 'negras' else 'white_id'} = ? WHERE id = ?", (pid(val), gid))
             elif op == "->":
                 warn(f"correcciones.txt: {gid} es del catálogo v2 (GtE/kifubara): no se puede mover de edición")
+    return faltan
 
 
 UNTIL = re.compile(r"\s*\(until (\d{4}-\d{2}-\d{2})\)\s*$", re.I)

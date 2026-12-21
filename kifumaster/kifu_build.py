@@ -634,10 +634,11 @@ def main():
     v2 = {}
     catalogo.juntar_jugadores(con, warn=warn)                    # los que kifumaster tiene en dos fichas (jugadores_iguales.txt)
     cat = catalogo.ampliar(con, DATA, LISTS, warn, info=v2)
-    catalogo.apply_corrections(con, corr, set(games), warn)        # las de correcciones.txt que tocan al catálogo v2 o al nivel
+    corr_faltan = catalogo.apply_corrections(con, corr, set(games), warn, diferir=True)   # las de correcciones.txt que tocan al catálogo v2 o al nivel
     catalogo.results_from_sgf(con, LISTS, DATA, cat)             # resultados que faltan, del propio SGF
     catalogo.results_from_text(con, cat)                         # y si tampoco, del texto largo de kifumaster
     comp = competiciones.aplicar(con, DATA, warn, v2, catalogo.read_kb_torneos())   # fases, nombres y ficha de las configuradas
+    catalogo.apply_corrections(con, corr_faltan, set(games), warn)   # las que aún no estaban: competiciones también trae partidas de kifubara
     # sgf_since también para las partidas que ha añadido el catálogo (GtE, kifubara): se insertan allí, sin él
     for (gid,) in con.execute("SELECT id FROM ar_games WHERE has_sgf = 1 AND sgf_since IS NULL").fetchall():
         v = sgf_since(gid, True)
