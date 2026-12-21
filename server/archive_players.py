@@ -5,8 +5,8 @@
         perdidas de las competiciones seguidas, con nuestro campeón), estadísticas con nuestras partidas y rivales.
     /archive/ratings[?date=AAAA-MM-DD]
         la lista de goratings de esa semana entera, con el cambio de Elo y el enlace a nuestro jugador.
-        La foto solo si Victor la pone en archive/fotos/ (junto a archive.db): <Q de Wikidata>.jpg o <Nombre>.jpg
-        (o .png, .webp). Se sirve con el token, como todo el archivo: /archive/foto?id=<n> (base64 en JSON).
+        La foto solo si Victor la pone en archive/fotos/ (junto a archive.db) como <clave>.jpg (o .png, .webp): la clave
+        de cada jugador («fujisawa-shuko») la da kifu_build, se guarda en ar_photo_keys y no cambia nunca; la ficha la enseña. Se sirve con el token, como todo el archivo: /archive/foto?id=<n> (base64 en JSON).
 
 Se registra solo en archive_api.GET_ROUTES al importarlo (archive_api lo importa).
 """
@@ -31,22 +31,28 @@ def _fotos_dir():
     return os.path.join(os.path.dirname(aa.db_path()), "fotos")
 
 
-def foto_nombres(nombre, q):
-    """Nombres de fichero que busca la ficha, en orden: el Q de Wikidata (no cambia nunca) y el nombre del jugador."""
-    out = [q] if q and re.fullmatch(r"Q\d+", q) else []
-    if nombre and not re.search(r"[\\/\x00]", nombre) and nombre.strip(". ") == nombre and ".." not in nombre:
-        out.append(nombre)
-    return out
+def clave_foto(con, pid):
+    """La clave fija del fichero de la foto de este jugador (ar_photo_keys, de kifu_build), o None."""
+    if not _tiene(con, "ar_photo_keys"):
+        return None
+    r = con.execute("SELECT key FROM ar_photo_keys WHERE player_id = ?", (pid,)).fetchone()
+    return r[0] if r else None
 
 
-def foto_fichero(nombre, q):
-    """Ruta de la foto que Victor ha puesto en archive/fotos/ (<Q>.jpg o <Nombre>.jpg, también .png/.webp), o None."""
+def foto_fichero(key):
+    """fotos/<clave>.jpg (o .jpeg, .png, .webp; la extensión en mayúsculas también vale), o None."""
+    if not key or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key):
+        return None
     d = _fotos_dir()
-    for base in foto_nombres(nombre, q):
-        for ext in FOTO_EXT:
-            p = os.path.join(d, base + ext)
-            if os.path.isfile(p) and os.path.dirname(os.path.realpath(p)) == os.path.realpath(d):
-                return p
+    try:
+        ficheros = sorted(os.listdir(d))
+    except OSError:
+        return None
+    for f in ficheros:
+        base, ext = os.path.splitext(f)
+        p = os.path.join(d, f)
+        if base == key and ext.lower() in FOTO_EXT and os.path.isfile(p) and not os.path.islink(p):
+            return p
     return None
 
 
@@ -157,9 +163,9 @@ def handle_player(qs):
                 i["goratings_url"] = f"https://www.goratings.org/en/players/{i['goratings']}.html" if i.get("goratings") else None
                 d["info"] = i
             d["ratings"] = [list(x) for x in con.execute("SELECT date, elo, rank FROM ar_player_ratings WHERE player_id = ? ORDER BY date", (pid,))]
-        q = (d["info"] or {}).get("wikidata")
-        d["photo"] = foto_fichero(p["name"], q) is not None
-        d["photo_names"] = [n + ".jpg" for n in foto_nombres(p["name"], q)]
+        key = clave_foto(con, pid)
+        d["photo"] = foto_fichero(key) is not None
+        d["photo_names"] = [key + ".jpg"] if key else []
         d["stats"], d["opponents"] = estadisticas(con, pid)
         pal = palmares(con).get(pid) or {"titulos": [], "finales": []}
         d["titles"] = sorted(pal["titulos"], key=lambda x: (x["year"] or "", x["tournament"]), reverse=True)
@@ -202,16 +208,12 @@ def handle_foto(qs):
         raise ValueError("falta id")
     con = aa._connect()
     try:
-        p = con.execute("SELECT name FROM ar_players WHERE id = ?", (int(pid),)).fetchone()
-        if p is None:
+        if con.execute("SELECT 1 FROM ar_players WHERE id = ?", (int(pid),)).fetchone() is None:
             return {"error": "not found"}, 404
-        q = None
-        if _tiene(con, "ar_player_info"):
-            r = con.execute("SELECT wikidata FROM ar_player_info WHERE player_id = ?", (int(pid),)).fetchone()
-            q = r[0] if r else None
+        key = clave_foto(con, int(pid))
     finally:
         con.close()
-    f = foto_fichero(p["name"], q)
+    f = foto_fichero(key)
     if not f:
         return {"error": "no photo"}, 404
     if os.path.getsize(f) > FOTO_MAX:

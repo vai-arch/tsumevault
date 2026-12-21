@@ -24,10 +24,12 @@ biografía y palmarés. Fotos no: hay un hueco para que Victor ponga las suyas a
   Sin iconos 👤.
 - **Ratings**: botón «Ratings» en Following → la lista de goratings de la semana entera (`ar_ratings`, `/archive/ratings`),
   con cambio de Elo, partidas nuestras, filtros de país, sexo y nombre, y semanas anteriores.
-- **Fotos** (decisión de Victor, 21-dic): las pone él en `/opt/tsumevault/archive/fotos/`, con el nombre `<Q de Wikidata>.jpg`
-  (no cambia nunca) o `<Nombre exacto>.jpg` (también .png, .webp; máx. 3 MB). No `<id>`: el número del jugador cambia en cada
-  reconstrucción. Se sirven solo con el token (`/archive/foto?id=`, base64 en JSON). Sin foto, la ficha enseña un recuadro
-  que dice (y copia) el nombre de fichero que espera. Van en el backup (`archivo_manual_*.tar.gz`).
+- **Fotos** (decisiones de Victor, 21-dic): las pone él en `/opt/tsumevault/archive/fotos/` como `<clave>.jpg` (o .png, .webp;
+  máx. 3 MB). La clave sale del nombre («fujisawa-shuko»: sin acentos, minúsculas, a-z 0-9 y guiones), se guarda en
+  `ar_photo_keys` y **no cambia nunca**: kifu_build la copia de la archive.db anterior; si el jugador se renombra (su nombre viejo
+  queda como alias) hereda la suya; la de quien desaparece se guarda sin jugador y se le devuelve si vuelve. Ni el id del jugador
+  (cambia en cada reconstrucción) ni el Q. Se sirven solo con el token (`/archive/foto?id=`, base64 en JSON). Sin foto, la ficha
+  enseña un recuadro que dice (y copia) el nombre del fichero. Van en el backup (`archivo_manual_*.tar.gz`).
 - **Auditoría**: J1 (top 100 de goratings sin ficha), J2 (Wikidata sin enlazar), J3 (jugadores_ids.txt), J4 (lista vieja).
 
 ## Pendiente

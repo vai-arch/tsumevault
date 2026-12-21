@@ -48,6 +48,12 @@ CREATE TABLE IF NOT EXISTS ar_player_ratings (
   player_id INTEGER NOT NULL REFERENCES ar_players(id), date TEXT NOT NULL, rank INTEGER, elo INTEGER,
   PRIMARY KEY (player_id, date)
 );
+CREATE TABLE IF NOT EXISTS ar_photo_keys (                         -- nombre del fichero de la foto de cada jugador (sin extensión)
+  key TEXT PRIMARY KEY,                                            -- «fujisawa-shuko»: solo a-z, 0-9 y guiones. No cambia nunca
+  name TEXT NOT NULL,                                              -- el nombre del jugador cuando se le dio
+  player_id INTEGER,                                               -- el de esta reconstrucción; NULL si ya no está (la clave se guarda)
+  since TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS ar_ratings (                            -- las listas de goratings enteras (también quien no es nuestro)
   date TEXT NOT NULL, gid TEXT NOT NULL, rank INTEGER, name TEXT, sex TEXT, cc TEXT, elo INTEGER,
   player_id INTEGER,                                               -- el nuestro, si está enlazado
@@ -204,6 +210,71 @@ def leer_ids(warn=print, ruta=None):
                 else:
                     warn(f"jugadores_ids.txt:{n}: no entiendo {v!r} (Q123, goratings:1313, - o goratings:-)")
     return out
+
+
+# ── fotos: nombre de fichero fijo ──
+def clave_foto(nombre):
+    """«Fujisawa Shūko» → «fujisawa-shuko»: sin acentos, en minúsculas, solo a-z, 0-9 y guiones (igual en Windows y Linux)."""
+    s = unicodedata.normalize("NFKD", nombre or "")
+    return re.sub(r"[^a-z0-9]+", "-", "".join(c for c in s if not unicodedata.combining(c)).lower()).strip("-") or "jugador"
+
+
+def claves_foto(con, anterior=None, hoy=None):
+    """Da a cada jugador una clave para el fichero de su foto (fotos/<clave>.jpg) y la conserva para siempre: se lee de la
+    archive.db anterior y se copia tal cual. Un jugador nuevo la recibe de su nombre; si su nombre (o un alias suyo) es el de
+    un jugador que ya la tenía (porque se ha unificado o renombrado), hereda esa. Las de jugadores que ya no están se guardan
+    sin jugador, para que nadie más use su foto y para devolvérsela si vuelven. Devuelve cuántas se han creado."""
+    import datetime
+    hoy = hoy or datetime.date.today().isoformat()
+    con.executescript(SCHEMA)
+    con.execute("DELETE FROM ar_photo_keys")
+    viejas = []                                        # (key, name, since)
+    if anterior and os.path.exists(anterior):
+        import sqlite3
+        old = None
+        try:
+            old = sqlite3.connect(f"file:{anterior}?mode=ro", uri=True)
+            viejas = old.execute("SELECT key, name, since FROM ar_photo_keys").fetchall()
+        except sqlite3.Error:
+            viejas = []
+        finally:
+            if old is not None:
+                old.close()
+    jugadores = con.execute("SELECT id, name FROM ar_players ORDER BY id").fetchall()
+    alias = {}
+    for a, pid in con.execute("SELECT alias, player_id FROM ar_player_aliases"):
+        alias.setdefault(pid, set()).add(a)
+    por_nombre = {n: pid for pid, n in jugadores}
+    dueño = {}                                         # key → player_id
+    usadas = set()
+    for key, name, since in viejas:
+        usadas.add(key)
+        pid = por_nombre.get(name)
+        dueño[key] = pid
+    tiene = {pid for pid in dueño.values() if pid is not None}
+    # renombrados: la clave vieja sin dueño cuyo nombre es ahora un alias de un jugador que aún no tiene clave
+    for key, name, since in viejas:
+        if dueño[key] is None:
+            pid = next((p for p, als in alias.items() if name in als and p not in tiene), None)
+            if pid is not None:
+                dueño[key] = pid
+                tiene.add(pid)
+    nuevas = 0
+    filas = {key: (name, since) for key, name, since in viejas}
+    for pid, n in jugadores:
+        if pid in tiene:
+            continue
+        base = clave_foto(n)
+        key, k = base, 1
+        while key in usadas:
+            k += 1
+            key = f"{base}-{k}"
+        usadas.add(key)
+        dueño[key] = pid
+        filas[key] = (n, hoy)
+        nuevas += 1
+    con.executemany("INSERT INTO ar_photo_keys VALUES (?,?,?,?)", [(k, filas[k][0], dueño.get(k), filas[k][1]) for k in filas])
+    return nuevas
 
 
 # ── enlazar ──

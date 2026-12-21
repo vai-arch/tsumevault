@@ -685,6 +685,13 @@ def main():
         jugadores.aplicar(con, DATA, warn)
     except Exception as e:
         warn(f"fichas de jugadores: {type(e).__name__}: {e} (el catálogo sigue sin ellas)")
+    try:                                                         # nombre fijo del fichero de la foto de cada jugador (no cambia nunca)
+        import jugadores
+        n = jugadores.claves_foto(con, DB)
+        if n:
+            print(f"  fotos: {n} jugadores con clave nueva")
+    except Exception as e:
+        warn(f"claves de las fotos: {type(e).__name__}: {e}")
 
     # recuentos reales por torneo/edición (los de kifumaster se guardan aparte en game_count de seo/t)
     con.commit()

@@ -98,6 +98,36 @@ check("resumen", res["con_wikidata"] == 2 and res["con_goratings"] == 3 and res[
 res2 = jugadores.aplicar(con, DATA, avisos.append)
 check("se puede rehacer (borra y vuelve a llenar)", con.execute("SELECT COUNT(*) FROM ar_player_info").fetchone()[0] == len(info))
 
+# ── claves de las fotos: fijas para siempre ──
+check("clave de foto: sencilla", jugadores.clave_foto("Fujisawa Shūko") == "fujisawa-shuko" and jugadores.clave_foto("Wang Lei (2)") == "wang-lei-2"
+      and jugadores.clave_foto("井山裕太") == "jugador")
+import shutil
+con.commit()
+KDB, VIEJA, VIEJA2 = (os.path.join(TMP, x) for x in ("claves.db", "vieja.db", "vieja2.db"))
+shutil.copy(DB, KDB)
+kc = sqlite3.connect(KDB)
+n = jugadores.claves_foto(kc, None, "2026-12-21"); kc.commit()
+k1 = dict(kc.execute("SELECT player_id, key FROM ar_photo_keys"))
+check("claves: una por jugador, sin repetir", n == 7 and k1[1] == "shin-jinseo" and k1[3] == "wang-lei" and k1[4] == "wang-lei-2"
+      and len(set(k1.values())) == 7, k1)
+kc.close(); shutil.copy(KDB, VIEJA); kc = sqlite3.connect(KDB)
+# reconstrucción: los ids cambian, Shin Jinseo pasa a llamarse «Shin Jin-seo» (con el nombre viejo como alias), «Sin Partidas»
+# desaparece y aparece un jugador nuevo
+kc.executescript("""DELETE FROM ar_players; DELETE FROM ar_player_aliases;
+INSERT INTO ar_players VALUES (11, 'Wang Lei (2)', 'CN'), (12, 'Wang Lei', 'CN'), (13, 'Shin Jin-seo', 'KR'), (14, 'Iyama Yuta', 'JP'), (15, 'Nuevo Jugador', 'CN');
+INSERT INTO ar_player_aliases VALUES ('Shin Jinseo', 13, 'latin');""")
+n = jugadores.claves_foto(kc, VIEJA, "2026-12-28"); kc.commit()
+k2 = {r[0]: r[1:] for r in kc.execute("SELECT key, player_id, name, since FROM ar_photo_keys")}
+check("claves: se conservan aunque cambien los ids", k2["wang-lei"][0] == 12 and k2["wang-lei-2"][0] == 11 and k2["iyama-yuta"][0] == 14)
+check("claves: renombrado (el nombre viejo es ahora un alias) → hereda la suya", k2["shin-jinseo"][0] == 13 and "shin-jin-seo" not in k2, k2)
+check("claves: la de quien ya no está se guarda sin jugador (nadie más la usa)", k2["sin-partidas"][0] is None and k2["sin-partidas"][1] == "Sin Partidas")
+check("claves: el nuevo recibe la suya con fecha", n == 1 and k2["nuevo-jugador"] == (15, "Nuevo Jugador", "2026-12-28"), (n, k2.get("nuevo-jugador")))
+kc.close(); shutil.copy(KDB, VIEJA2); kc = sqlite3.connect(KDB)
+kc.executescript("INSERT INTO ar_players VALUES (16, 'Sin Partidas', 'JP');")
+n = jugadores.claves_foto(kc, VIEJA2, "2027-01-04")
+check("claves: si vuelve, recupera la suya", n == 0 and kc.execute("SELECT player_id FROM ar_photo_keys WHERE key = 'sin-partidas'").fetchone()[0] == 16)
+kc.close()
+
 # ── jugadores_bajar, sin red ──
 pedidas = []
 def falso_get(url, accept="text/html", data=None, timeout=90):
