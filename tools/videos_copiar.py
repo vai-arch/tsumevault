@@ -8,7 +8,8 @@
 
 Pregunta al servidor qué vídeos quieren copia y no la tienen, los descarga con yt-dlp de uno en uno (720p como mucho, en AV1
 si existe, y siempre con el sonido original), comprueba cada uno, lo guarda en <carpeta>/<canal>/<fecha> <título> [id].mkv y
-avisa al servidor. No convierte nada y no borra nunca una copia. Si se corta, la próxima vez sigue.
+avisa al servidor. No convierte nada y no borra nunca una copia. Si las comprimes con otro programa, en el mismo sitio y con el
+mismo nombre (.mkv), la siguiente pasada apunta el tamaño y el códec nuevos. Si se corta, la próxima vez sigue.
 Configuración de cada PC en videos/videos_copiar.ini. Solo usa la biblioteca estándar, más yt-dlp y ffmpeg instalados."""
 import argparse
 import configparser
@@ -130,8 +131,8 @@ def en_disco(carpeta):
     return out
 
 
-def preparar_carpeta(cfg):
-    """Comprueba que la carpeta es la de siempre y dice al servidor qué copias ya no están."""
+def preparar_carpeta(cfg, prog):
+    """Comprueba que la carpeta es la de siempre y dice al servidor qué copias ya no están o se han comprimido con otro programa."""
     c, marca = cfg["carpeta"], os.path.join(cfg["carpeta"], MARCA)
     suyas = pedir(cfg, "/videos/copies?view=pc&pc=" + urllib.request.quote(PC))["copies"]
     if not os.path.exists(marca):
@@ -144,12 +145,31 @@ def preparar_carpeta(cfg):
                 f.write("Copias de los vídeos de TsumeVault. No borres este fichero: videos_copiar.bat lo usa para saber que el disco está conectado.\n")
         except OSError as e:
             raise Fallo(f"No puedo escribir en {c}: {e}")
-    faltan = [k for k in suyas if not os.path.isfile(os.path.join(c, k["file"])) or os.path.getsize(os.path.join(c, k["file"])) != k["size"]]
+    faltan, otras = [], []
+    for k in suyas:
+        f = os.path.join(c, k["file"])
+        if not os.path.isfile(f):
+            faltan.append(k)
+        elif os.path.getsize(f) != k["size"]:
+            otras.append((k, f))
+    for k, f in otras:                            # mismo nombre y otro tamaño: si sigue siendo ese vídeo entero, se apunta cómo es ahora
+        size = os.path.getsize(f)
+        try:
+            datos = comprobar(prog, f, pedir(cfg, "/videos/video?id=" + k["id"]))
+        except Mal as e:
+            if time.time() - os.path.getmtime(f) < 3600:
+                print(f"  Lo está cambiando otro programa; lo miro en la próxima pasada: {k['file']}")
+            else:
+                print(f"⚠ Ha cambiado y ya no vale ({e}): {k['file']}")
+                faltan.append(k)
+            continue
+        pedir(cfg, "/videos/copy", {"id": k["id"], "status": "ok", "converted": True, "file": k["file"], "size": size, "pc": PC, **datos})
+        print(f"Comprimido: {k['file']} · {gb(k['size'])} → {gb(size)}")
     if len(faltan) > max(5, len(suyas) // 2):
         raise Fallo(f"Faltan {len(faltan)} de las {len(suyas)} copias de {c}. Son demasiadas para seguir: míralo antes.")
     for k in faltan:
         pedir(cfg, "/videos/copy", {"id": k["id"], "status": "lost"})
-        print(f"⚠ Ya no está o ha cambiado: {k['file']}. Si el vídeo sigue en la biblioteca, se vuelve a copiar.")
+        print(f"⚠ No está o no vale: {k['file']}. Si el vídeo sigue en la biblioteca, se vuelve a copiar.")
 
 
 def hoy_llevo(suma=0, parar=None):
@@ -302,7 +322,7 @@ def pasada(cfg, tope, auto):
         raise Fallo("Ya se están copiando vídeos en este PC")
     try:
         prog = programas()
-        preparar_carpeta(cfg)
+        preparar_carpeta(cfg, prog)
         os.makedirs(TEMP, exist_ok=True)
         for f in glob.glob(os.path.join(glob.escape(TEMP), "*")):         # restos de descargas que no se retomaron
             if time.time() - os.path.getmtime(f) > 7 * 86400:

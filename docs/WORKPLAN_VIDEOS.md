@@ -1,6 +1,6 @@
 # WORKPLAN_VIDEOS — Biblioteca de vídeos de Go
 
-Estado: **entregas 1, 2 y 3 programadas y probadas la noche del 21 al 22-dic-2026, sin desplegar. Falta que Victor las despliegue (rama `videos-copias`, que lleva las tres) y las pruebe.**
+Estado: **entregas 1, 2 y 3 desplegadas el 22-dic-2026. Servidor y app, dados por buenos por Victor; falta que pruebe las copias. Resolución de las copias: 720p, confirmada.**
 Base revisada: `main` en `5d121b8` (21-dic-2026). Requisito en Notion: TVREQ-103.
 Sustituye a la especificación 1.7 que hizo otra IA.
 
@@ -185,6 +185,7 @@ Si se corta, sigue la próxima vez y se pierde como mucho el vídeo que estaba a
 - Ajustes en `videos\videos_copiar.ini`, que se crea solo la primera vez. La clave del servidor sale de `mejorar_analisis.ini` si ahí está puesta.
 - La carpeta lleva un fichero `.tsumevault_copias`: si falta (disco sin conectar, ruta cambiada), no toca nada.
 - Una copia borrada a mano se repone; una hecha cuyo aviso no llegó al servidor no se descarga otra vez.
+- Las copias se pueden comprimir con otro programa: mismo sitio, mismo nombre y `.mkv`. La siguiente pasada comprueba cada archivo, apunta el tamaño y el códec nuevos y recuerda los de la descarga. Si quedó mal, se vuelve a descargar.
 - `--ver` enseña lo que falta y cuánto ocuparía, sin descargar.
 
 **Por decidir:** en qué PC y en qué disco van las copias.

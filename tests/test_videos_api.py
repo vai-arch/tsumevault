@@ -287,6 +287,9 @@ try:
     req("/videos/copy", dict(ok, id="a020", size=60 * 1048576, vcodec="av1", converted=True))
     x = next(v for v in req("/videos/copies")[1]["videos"] if v["id"] == "a020")["copy_info"]
     check("al convertir: MB/min nuevo y se guarda lo de antes", (x["mb_per_min"], x["old_size"], x["old_vcodec"]) == (2.0, 300 * 1048576, "h264"), x)
+    req("/videos/copy", {k: v for k, v in dict(ok, id="a020", size=30 * 1048576, vcodec="av1", converted=True).items() if k != "language"})
+    x = next(v for v in req("/videos/copies")[1]["videos"] if v["id"] == "a020")["copy_info"]
+    check("si se comprime otra vez, se recuerda la descarga original y el idioma", (x["mb_per_min"], x["old_size"], x["old_vcodec"], x["language"]) == (1.0, 300 * 1048576, "h264", "en-US"), x)
     check("la biblioteca sabe qué tiene copia", next(v for v in req("/videos/library")[1]["videos"] if v["id"] == "a010")["cp"] == "ok")
     req("/videos/select", {"remove": ["a010"]})
     L = req("/videos/copies?show=extra")

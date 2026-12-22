@@ -193,7 +193,7 @@ try:
     x = api("/videos/copies")["videos"][0]
     os.remove(os.path.join(DEST, x["copy_info"]["file"]))
     c, o = run()
-    check("copia borrada a mano: avisa y la repone", "Ya no está" in o and [i[0] for i in calls()] == [x["id"]] and os.path.isfile(os.path.join(DEST, x["copy_info"]["file"])), o)
+    check("copia borrada a mano: avisa y la repone", "No está o no vale" in o and [i[0] for i in calls()] == [x["id"]] and os.path.isfile(os.path.join(DEST, x["copy_info"]["file"])), o)
     total = api("/videos/copies")["sum"]["n"]
     os.rename(DEST, DEST + " fuera"); os.makedirs(DEST)
     api("/videos/select", {"remove": [IDS[0]]}); api("/videos/select", {"add": [IDS[0]]})
@@ -203,6 +203,26 @@ try:
     c, o = run()
     check("carpeta casi vacía: tampoco", c == 1 and "demasiadas" in o and api("/videos/copies")["sum"]["n"] == total, o)
     shutil.rmtree(DEST); os.rename(DEST + " fuera", DEST)
+    # ── comprimir con otro programa, en el mismo sitio y con el mismo nombre ──
+    antes = {v["id"]: v["copy_info"] for v in api("/videos/copies?limit=200")["videos"]}
+    api("/videos/select", {"remove": [IDS[2]]})        # una sobrante también cuenta
+    for k in antes.values():
+        f = os.path.join(DEST, k["file"])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f, "-c:v", "libx265", "-x265-params", "log-level=error", "-crf", "40", "-c:a", "copy", f + ".tmp.mkv"], check=True); os.replace(f + ".tmp.mkv", f)
+    c, o = run()
+    ahora = {v["id"]: v["copy_info"] for v in api("/videos/copies?limit=200")["videos"]}
+    check("comprimir toda la biblioteca: se apunta lo nuevo y no se descarga nada", c == 0 and calls() == [] and set(ahora) == set(antes) and o.count("Comprimido:") == len(antes)
+          and all(k["vcodec"] == "hevc" and k["old_vcodec"] == "h264" and k["old_size"] == antes[i]["size"] and k["size"] == os.path.getsize(os.path.join(DEST, k["file"])) and k["language"] == antes[i]["language"] for i, k in ahora.items()), (o, ahora))
+    c, o = run()
+    check("y en la siguiente pasada ya no hay nada que decir", c == 0 and "Comprimido" not in o and calls() == [], o)
+    f = os.path.join(DEST, ahora[IDS[3]]["file"])
+    shutil.copy(f, os.path.join(TMP, "bueno.mkv")); shutil.copy(os.path.join(TMP, "corto.mkv"), f)
+    c, o = run()
+    check("a medio comprimir: no se toca", "otro programa" in o and calls() == [] and row(IDS[3])["cp"] == "ok", o)
+    os.utime(f, (time.time() - 7200,) * 2)
+    c, o = run()
+    check("si quedó mal comprimido, se vuelve a descargar", "ya no vale" in o and [x[0] for x in calls()] == [IDS[3]] and vc.comprobar({"ffprobe": "ffprobe", "ffmpeg": "ffmpeg"}, f, {"dur": 12}), o)
+    api("/videos/select", {"add": [IDS[2]]})
     # ── disco, dos a la vez, corte ──
     api("/videos/channel", {"id": A, "refresh": True})
     con.execute("DELETE FROM copies WHERE video_id=?", (IDS[1],)); con.commit()

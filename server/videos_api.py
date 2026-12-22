@@ -730,11 +730,12 @@ def handle_copy(body):
             size, dur = int(body["size"]), float(body["duration_s"])
             if size <= 0 or dur <= 0 or not str(body.get("file") or ""):
                 raise ValueError("copy")
-            old = (k["size"], k["vcodec"]) if k and k["status"] == "ok" and body.get("converted") else (None, None)
+            conv = k is not None and k["status"] == "ok" and bool(body.get("converted"))      # comprimida con otro programa: se recuerda cómo se descargó
+            old = (k["old_size"] or k["size"], k["old_vcodec"] or k["vcodec"]) if conv else (None, None)
             con.execute("INSERT OR REPLACE INTO copies (video_id, status, file, size, duration_s, vcodec, acodec, width, height, language, pc, copied_at, old_size, old_vcodec)"
                         " VALUES (?,'ok',?,?,?,?,?,?,?,?,?,?,?,?)",
                         (i, str(body["file"])[:500], size, dur, body.get("vcodec"), body.get("acodec"), body.get("width"), body.get("height"),
-                         body.get("language"), str(body.get("pc") or "")[:60], t) + old)
+                         k["language"] if conv else body.get("language"), str(body.get("pc") or "")[:60], t) + old)
         elif st == "error":
             tries = (k["tries"] if k and k["status"] == "retry" else 0) + 1
             final = "impossible" if body.get("impossible") else "failed" if tries >= COPY_TRIES else "retry"
