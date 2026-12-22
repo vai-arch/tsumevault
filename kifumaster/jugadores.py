@@ -319,6 +319,32 @@ def fotos_puestas(fotos_dir):
     return claves_de(e.name for e in os.scandir(fotos_dir) if e.is_file(follow_symlinks=False))
 
 
+FOTO_MAX = 3 * 1024 * 1024          # lo mismo que server/archive_players.py: una mayor no se enseña
+
+
+def fotos_por_subir(con, carpeta, puestas):
+    """([ruta], [aviso]) de las fotos de una carpeta del PC que faltan en el servidor. Solo las que se llaman como la clave de un
+    jugador; las que no valen se avisan. puestas: {clave} de las que ya están allí."""
+    claves = {k for (k,) in con.execute("SELECT key FROM ar_photo_keys")}
+    rutas, avisos, vistas = [], [], set(puestas)
+    for e in sorted(os.scandir(carpeta), key=lambda e: e.name):
+        key, ext = os.path.splitext(e.name)
+        if not e.is_file() or e.name.lower() in ("thumbs.db", "desktop.ini"):
+            continue
+        if ext.lower() not in FOTO_EXT:
+            avisos.append(f"{e.name}: no es .jpg, .jpeg, .png ni .webp")
+        elif key not in claves:
+            avisos.append(f"{e.name}: ningún jugador tiene ese nombre de fichero")
+        elif key in vistas:
+            continue
+        elif not 0 < e.stat().st_size <= FOTO_MAX:
+            avisos.append(f"{e.name}: está vacía o pasa de 3 MB")
+        else:
+            vistas.add(key)
+            rutas.append(e.path)
+    return rutas, avisos
+
+
 def escribir_fotos_faltan(con, puestas, ruta):
     """CSV (con «;» y BOM, para Excel) de los jugadores con dirección de foto que aún no la tienen en la carpeta: el nombre que
     hay que ponerle y la dirección, por orden de ranking. puestas: {clave} de las que ya están. Devuelve cuántas faltan."""

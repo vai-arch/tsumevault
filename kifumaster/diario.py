@@ -23,6 +23,7 @@ En el servidor:
   y deja data/estado_diario.json (lo enseña la app en el estado del servidor).
 En el PC:
   1. bajar             del servidor: SGF nuevos, archive.db, estado de GtE e índice de kifubara, copias de seguridad
+     subir_fotos       las fotos de jugadores de data/fotos que el servidor aún no tiene
      fotos_faltan      data/fotos_faltan.csv: nombre y dirección de las fotos de jugadores que aún no están en el servidor
   2. colecciones       lo que falta y ya está en GoGoD o Brouwer, en este PC
   3. kifubara_cruce    qué falta todavía y está en kifubara (kifubara.txt)
@@ -70,10 +71,38 @@ def steps_servidor(solo_catalogo=False):
             ("publicar", publicar, False, True)]
 
 
+def _fotos_servidor():
+    """{clave} de las fotos que hay ahora mismo en el servidor."""
+    import jugadores, kifu_upload as up
+    return jugadores.claves_de(up.ssh(f"mkdir -p {up.REMOTE}/fotos && ls -1 {up.REMOTE}/fotos").splitlines())
+
+
+def subir_fotos(log):
+    """data/fotos (en el PC) → archive/fotos del servidor: solo las que faltan, sin tocar las que ya están. Llegan primero a
+    una carpeta aparte y se pasan de golpe: una subida cortada no deja una foto a medias."""
+    import jugadores, kifu_upload as up
+    carpeta = os.path.join(DATA, "fotos")
+    os.makedirs(carpeta, exist_ok=True)
+    con = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    try:
+        rutas, avisos = jugadores.fotos_por_subir(con, carpeta, _fotos_servidor())
+    finally:
+        con.close()
+    for a in avisos:
+        log(f"  no se sube {a}")
+    tmp = f"{up.REMOTE}/fotos.subiendo"
+    for i in range(0, len(rutas), 50):                     # por tandas: la línea de órdenes de Windows tiene un máximo
+        up.ssh(f"rm -rf {tmp} && mkdir -p {tmp}")
+        up.scp(rutas[i:i + 50], f"{tmp}/")
+        up.ssh(f"mv -n {tmp}/* {up.REMOTE}/fotos/ && rm -rf {tmp}")
+    log(f"fotos de jugadores: {len(rutas)} subidas desde {carpeta}")
+    return 0
+
+
 def fotos_faltan(log):
     """data/fotos_faltan.csv, con el archive.db recién bajado y lo que hay ahora mismo en la carpeta de fotos del servidor."""
-    import jugadores, kifu_upload as up
-    puestas = jugadores.claves_de(up.ssh(f"mkdir -p {up.REMOTE}/fotos && ls -1 {up.REMOTE}/fotos").splitlines())
+    import jugadores
+    puestas = _fotos_servidor()
     ruta = os.path.join(DATA, "fotos_faltan.csv")
     con = sqlite3.connect(os.path.join(DATA, "archive.db"))
     try:
@@ -89,11 +118,13 @@ def fotos_faltan(log):
 
 def steps_pc(upload=True):
     import kifu_sync
-    s = [("bajar", kifu_sync.bajar, True, False),
-         ("fotos_faltan", fotos_faltan, False, True),
-         ("colecciones", script("colecciones.py"), False, True),      # antes que kifubara: lo que ya es tuyo no se le pide
-         ("kifubara_cruce", script("kifubara_cruce.py", "--todas"), False, True),
-         ("kifubara_bajar", script("kifubara_bajar.py"), False, True)]
+    s = [("bajar", kifu_sync.bajar, True, False)]
+    if upload:
+        s.append(("subir_fotos", subir_fotos, False, True))
+    s += [("fotos_faltan", fotos_faltan, False, True),
+          ("colecciones", script("colecciones.py"), False, True),      # antes que kifubara: lo que ya es tuyo no se le pide
+          ("kifubara_cruce", script("kifubara_cruce.py", "--todas"), False, True),
+          ("kifubara_bajar", script("kifubara_bajar.py"), False, True)]
     if upload:
         def marcar(log):
             kifu_sync.marcar({"kifubara_hoy": _kifubara_today()})

@@ -193,6 +193,31 @@ cod, filas_f = faltan("")
 check("fotos_faltan: nombre y dirección, por ranking, con la extensión de la foto; sin foto en la web no sale", cod == 0 and filas_f[1:] == [
     ["shin-jinseo.jpg", BASE + "SinJinS.jpg", "Shin Jinseo", "1", FICHA], ["choi-jeong.png", BASE + "ChoiJ.png", "Choi Jeong", "4", ""]], filas_f)
 check("fotos_faltan: la que ya está en el servidor no sale", [r[0] for r in faltan("shin-jinseo.JPG\nnotas.txt\n")[1][1:]] == ["choi-jeong.png"])
+# subir_fotos: de data/fotos a un «servidor» que es otra carpeta (las órdenes de shell se ejecutan de verdad)
+import subprocess
+REM, PCF = os.path.join(TMP, "remoto"), os.path.join(DATA, "fotos")
+os.makedirs(os.path.join(REM, "fotos")); os.makedirs(PCF)
+_scp, _rem = kifu_upload.scp, kifu_upload.REMOTE
+kifu_upload.REMOTE = REM
+kifu_upload.ssh = lambda cmd, **k: subprocess.run(["sh", "-c", cmd], check=True, capture_output=True, text=True).stdout
+kifu_upload.scp = lambda fs, dest, **k: [shutil.copy(f, dest) for f in fs]
+def pon(d, f, t="nueva"):
+    with open(os.path.join(d, f), "w") as h:
+        h.write(t)
+pon(os.path.join(REM, "fotos"), "iyama-yuta.jpg", "la de antes")
+for f in ("shin-jinseo.jpg", "iyama-yuta.png", "SinJinS.jpg", "ke-jie.gif", "Thumbs.db"):
+    pon(PCF, f)
+pon(PCF, "choi-jeong.jpg", "x" * (jugadores.FOTO_MAX + 1)); pon(PCF, "ke-jie.jpg", "")
+ls = []
+cod = diario.subir_fotos(ls.append)
+check("subir_fotos: sube solo la que falta y vale; no toca la que ya estaba", cod == 0 and sorted(os.listdir(os.path.join(REM, "fotos"))) == [
+    "iyama-yuta.jpg", "shin-jinseo.jpg"] and open(os.path.join(REM, "fotos", "iyama-yuta.jpg")).read() == "la de antes"
+    and os.listdir(REM) == ["fotos"], (os.listdir(REM), os.listdir(os.path.join(REM, "fotos"))))
+check("subir_fotos: avisa de nombre desconocido, extensión, tamaño y vacía", sum("no se sube" in x for x in ls) == 4
+      and all(any(f in x for x in ls) for f in ("SinJinS.jpg", "ke-jie.gif", "choi-jeong.jpg", "ke-jie.jpg")), ls)
+ls.clear(); diario.subir_fotos(ls.append)
+check("subir_fotos: la segunda vez no sube nada", "0 subidas" in ls[-1], ls)
+kifu_upload.scp, kifu_upload.REMOTE = _scp, _rem
 kifu_upload.ssh, diario.DATA = _ssh, _data
 
 # has_photo: si la foto está en la carpeta

@@ -37,7 +37,8 @@ biografía y palmarés. Fotos no: hay un hueco para que Victor ponga las suyas a
   (cambia en cada reconstrucción) ni el Q. Se sirven solo con el token (`/archive/foto?id=`, base64 en JSON). Sin foto, la ficha
   enseña un recuadro que dice (y copia) el nombre del fichero. Van en el backup (`archivo_manual_*.tar.gz`).
   `ar_photo_keys.has_photo` = 1 si la foto está en la carpeta; se mira en cada reconstrucción del catálogo.
-  `diario.bat` deja en el PC `kifumaster/data/fotos_faltan.csv` (nombre que hay que ponerle y dirección) con las que faltan en la
+  `diario.bat` sube las de `kifumaster/data/fotos` (en el PC) que falten en el servidor (nunca sustituye una que ya está; avisa de
+  las que no tienen el nombre de un jugador o pasan de 3 MB) y deja en el PC `kifumaster/data/fotos_faltan.csv` (nombre que hay que ponerle y dirección) con las que faltan en la
   carpeta del servidor en ese momento.
 - **Auditoría**: J1 (top 100 de goratings sin ficha), J2 (Wikidata sin enlazar), J3 (jugadores_ids.txt), J4 (lista vieja).
 
