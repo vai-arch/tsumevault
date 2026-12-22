@@ -17,9 +17,9 @@ Cuidados:
   - Se para en seco ante un 429, 403 o error del servidor, ante algo que no sea un SGF (sesión caducada) o tras
     3 fallos seguidos.
   - Nunca sobrescribe un SGF que ya esté en la carpeta, y lo que ya se bajó o falló no se vuelve a pedir.
-  - No pide partidas de antes de 1965: en kifubara vienen de GoGoD y, a petición de sus autores, solo se puede bajar
-    una al día (responde con una página de «Daily download limit reached»). Victor tiene GoGoD: salen de ahí
-    (kifu_gogod.py). Si aun así llega esa página, se apunta «límite gogod» y se sigue con la siguiente.
+  - Las que en kifubara vienen de GoGoD (las de antes de 1965 y algunas recientes) solo se pueden bajar de una en una al
+    día, a petición de sus autores. Victor tiene GoGoD y salen de ahí (colecciones.py). Para las que falten, la pasada pide UNA
+    al día, la última; si kifubara avisa del límite, se apunta «límite gogod» y se sigue con las demás.
 """
 import argparse, sqlite3, datetime, os, random, re, sys, time
 
@@ -33,7 +33,8 @@ DAILY_MAX = 100                                   # lo pactado con kifubara: no 
 DELAY = (15.0, 30.0)
 MAX_FAILS_IN_ROW = 3
 LINE = re.compile(r"^([0-9a-f]{32})\s+(\S+/games/([0-9a-f-]{36}))\b(.*)$", re.I)
-PERMANENT = {"http 400", "http 404", "http 410", "límite gogod"}   # no está, o es de GoGoD: no volver a pedirla (salvo --reintentar)
+LIMITE = "límite gogod"
+PERMANENT = {"http 400", "http 404", "http 410", LIMITE}   # no está: no volver a pedirla (salvo --reintentar). La limitada, a su ritmo: una al día
 SGF = re.compile(rb"^\s*\(\s*;")
 GOGOD_YEAR = 1965                                  # antes de este año, kifubara solo deja 1 al día (partidas de GoGoD)
 GOGOD_LIMIT = re.compile(rb"Daily download limit|GoGoD collection", re.I)
@@ -169,20 +170,31 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
     old = [p for p in todo if years.get(p[1], 9999) < GOGOD_YEAR]
     if old:
         todo = [p for p in todo if years.get(p[1], 9999) >= GOGOD_YEAR]
-        log(f"({len(old)} son de antes de {GOGOD_YEAR}: en kifubara son de GoGoD y solo deja 1 al día; no se piden, "
-            f"salen de tu GoGoD)")
+        log(f"({len(old)} son de antes de {GOGOD_YEAR}: en kifubara son de GoGoD y solo deja 1 al día)")
+    # las que kifubara limita (vienen de GoGoD): UNA al día, la última de la pasada, si hoy no se ha gastado ya. Por turno: la que
+    # hace más que no se pide
+    limite = {r[1]: r[0][:10] for r in rows if r[3] == LIMITE}  # id → último día que la rechazó
+    conocidas = set(limite) | {p[1] for p in old}
+    una = [] if retry else [p for p in pending(lists) if p[1] in conocidas and p[1] not in done and p[1] not in playgo
+                            and not os.path.exists(os.path.join(p[0], p[1] + ".sgf"))]
+    una.sort(key=lambda p: (limite.get(p[1], ""), p[1]))
+    gastada = any(r[0][:10] == today and (r[3] == LIMITE or r[3] == "ok" and r[1] in conocidas) for r in rows)
+    if una:
+        log(f"(limitadas a 1 al día por ser de GoGoD: {len(una)}" + ("; la de hoy ya está gastada)" if gastada else ")"))
     rank = priorities()
     todo.sort(key=lambda p: rank.get(p[1], (9, "")))            # sort estable: sin catálogo, el orden de carpetas
     budget = max(0, min(max_now, DAILY_MAX - used))
     log(f"Pendientes en kifubara.txt: {len(todo)}. Hoy ya se han pedido {used} de {DAILY_MAX}; "
         f"en esta pasada, como mucho {budget}.")
     if simulate:
-        for d, gid, uuid, desc in todo[:budget]:
+        for d, gid, uuid, desc in (todo + ([] if gastada else una[:1]))[:budget]:
             log(f"  bajaría {os.path.relpath(d, lists)}\\{gid}.sgf  {desc}")
         return 0
     saved, fails = 0, 0
     try:
-        for i, (d, gid, uuid, desc) in enumerate(todo[:budget]):
+        for i, (d, gid, uuid, desc) in enumerate((todo + una[:1])[:budget]):
+            if i >= len(todo) and gastada:
+                break
             if i:
                 sleep(random.uniform(*DELAY))
             url = f"{BASE}/games/{uuid}/sgf"
@@ -193,7 +205,8 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
                 append_ledger([stamp, gid, uuid, "error"], ledger)
                 raise Stop(f"no se pudo pedir {url}: {first_line(e)}. Puede ser un corte de red; prueba más tarde y, si se repite, déjalo")
             if status in (403, 429) and b"gogod" in (body or b"").lower():   # tiene que nombrar GoGoD: un «Daily download limit» a secas es el nuestro
-                append_ledger([stamp, gid, uuid, "límite gogod"], ledger)   # el límite es de esa partida: se sigue con las demás
+                append_ledger([stamp, gid, uuid, LIMITE], ledger)   # el límite es de esa partida: se sigue con las demás
+                gastada = True
                 log(f"  {gid}: es de GoGoD (kifubara solo deja 1 al día), se salta")
                 fails += 1
                 if fails >= MAX_FAILS_IN_ROW:                 # varias seguidas con aviso: por si acaso, no se insiste
@@ -216,7 +229,8 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
                 fails += 1
                 log(f"  {gid}: HTTP {status}, se salta")
             elif not SGF.match(body or b"") and GOGOD_LIMIT.search(body or b""):
-                append_ledger([stamp, gid, uuid, "límite gogod"], ledger)   # partida de GoGoD: 1 al día; no es la sesión
+                append_ledger([stamp, gid, uuid, LIMITE], ledger)   # partida de GoGoD: 1 al día; no es la sesión
+                gastada = True
                 log(f"  {gid}: es de GoGoD (kifubara solo deja 1 al día), se salta")
             elif not SGF.match(body or b""):
                 append_ledger([stamp, gid, uuid, "no es SGF"], ledger)
@@ -235,7 +249,7 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
         log(f"Parado: {e}")
         if estado is not None:
             estado["parado"] = str(e)
-    left = len(todo) - saved
+    left = len(todo) + len(una) - saved
     log(f"\nGuardados {saved} SGF. Quedan {left} en los kifubara.txt.")
     if saved:
         log("Cuando quieras: kifu_build.bat y luego _subir_archivo.bat.")

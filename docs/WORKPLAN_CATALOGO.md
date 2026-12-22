@@ -303,7 +303,9 @@ los alias. Pendientes en kifubara tras rellenar: 53.
 **Dudosas y nombres (rama `gogod-dudosas`, 22-dic):** de esas 53, 24 son de noviembre y diciembre de 2026 (GoGoD llega a enero de 2026) y de
 las 29 antiguas, 24 tienen alguna candidata en GoGoD. Si los mismos dos juegan dos veces el mismo día, ahora decide la que coincide en
 colores y resultado exacto; las «VAR» de GoGoD no compiten. Alias nuevos: Tatsumi Akane = Ishii Akane, Xia Chenkun = Xia Jiankun.
-Kifubara marca como «GoGoD» también partidas recientes (vista una de 2024), así que su límite puede no ser solo para las de antes de 1965.
+**Comprobado el 22-dic:** kifubara limita a una al día todas las que marca como de GoGoD, también las recientes; el resto baja con normalidad en
+la misma pasada. Antes, una de esas paraba la pasada entera. Ahora se salta y, al final de cada pasada, se pide UNA de las limitadas, por
+turno (rama `gogod-una-al-dia`).
 Por mirar, posibles repetidas en el catálogo: Nongshim 19, Fan Tingyu – Shin Minjun (18 y 19-sep-2017), y Tianyuan 31, Lian Xiao –
 Chen Yaoye (10 y 11-abr-2017).
 

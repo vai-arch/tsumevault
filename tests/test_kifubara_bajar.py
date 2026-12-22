@@ -169,7 +169,7 @@ gc.commit(); gc.close()
 check("años desde el catálogo", kb.game_years() == {gid(21): 1962, gid(22): 1965, gid(23): 1990}, kb.game_years())
 reset(); write_lists({"old-meijin/1st": [21], "x/y": [22, 23]})
 f = Fake(); n, out, _ = go(f)
-check("antes de 1965 no se pide (es de GoGoD) y lo dice", n == 2 and not any(uid(21) in u for u in f.calls) and "antes de 1965" in out, out)
+check("antes de 1965 (de GoGoD): la última y una sola", n == 3 and uid(21) in f.calls[-1] and "antes de 1965" in out, out)
 LIMIT = b"<html><h1>Daily download limit reached</h1>Historical games (before 1965) from the GoGoD collection are limited...</html>"
 reset(); write_lists({"x/y": [22, 23]})
 f = Fake({22: (200, LIMIT)}); n, out, _ = go(f)
@@ -178,6 +178,20 @@ check("la página de límite de GoGoD no para la pasada ni se toma por sesión c
 reset(); write_lists({"x/y": [23]})
 f = Fake({23: (200, b"<html>login</html>")}); n, out, _ = go(f)
 check("otra página que no es SGF sí para (sesión caducada)", n == 0 and "Parado" in out, out)
+
+# ── las limitadas: una al día, por turno y al final ──
+D = lambda k: datetime.date(2026, 12, 12 + k)
+reset(); write_lists({"x/y": [22, 23, 24, 25]}); L = {22: (429, LIMIT), 23: (429, LIMIT)}
+f = Fake(L); n, out, _ = go(f, day=D(0)); check("día 0: se saltan dos y bajan las demás; no insiste con ninguna", n == 2 and len(f.calls) == 4 and "Quedan 2" in out, (f.calls, out))
+f = Fake(); n, out, _ = go(f, day=D(0)); check("el mismo día no se piden más", f.calls == [] and "ya está gastada" in out, out)
+f = Fake(); n, out, _ = go(f, day=D(1)); check("día 1: una sola", n == 1 and len(f.calls) == 1 and "Quedan 1" in out, (f.calls, out))
+f = Fake(); n, out, _ = go(f, day=D(1)); check("día 1, otra pasada: ninguna", f.calls == [], out)
+f = Fake(); n, out, _ = go(f, day=D(2)); check("día 2: la otra, y ya no queda ninguna", n == 1 and "Quedan 0" in out, out)
+reset(); write_lists({"x/y": [22, 23]}); go(Fake({22: (429, LIMIT), 23: (429, LIMIT)}), day=D(0))
+f = Fake(L); go(f, day=D(1)); a = f.calls; f = Fake(L); go(f, day=D(2)); check("si la rechaza, al día siguiente le toca a la otra", len(a) == len(f.calls) == 1 and a != f.calls, (a, f.calls))
+reset(); write_lists({"x/y": [22]}); go(Fake({22: (429, LIMIT)}), day=D(0)); write_lists({"x/y": [22, 24, 25]})
+f = Fake({24: (429, LIMIT)}); n, out, _ = go(f, day=D(1)); check("si la del día ya la gastó una nueva, no se pide la vieja", len(f.calls) == 2 and not any(uid(22) in u for u in f.calls), f.calls)
+f = Fake(); n, out, _ = go(f, day=D(2), max_now=0); check("sin cupo no se pide", f.calls == [], out)
 
 # ── 429: de la partida (GoGoD) o general ──
 reset(); write_lists({"x/y": [22, 23]})
