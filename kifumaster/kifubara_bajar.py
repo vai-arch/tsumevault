@@ -39,6 +39,20 @@ GOGOD_YEAR = 1965                                  # antes de este año, kifubar
 GOGOD_LIMIT = re.compile(rb"Daily download limit|GoGoD collection", re.I)
 
 
+PAUSA = 3                                          # código de salida: kifubara pide parar (429). No es una avería: sigue mañana
+
+
+def texto(body):
+    """Lo que dice una página de kifubara, sin etiquetas y corto, para el registro de la pasada."""
+    t = re.sub(r"(?is)<(script|style|head)\b.*?</\1>|<[^>]+>", " ", (body or b"")[:200000].decode("utf-8", "replace"))
+    return re.sub(r"\s+", " ", t).strip()[:300]
+
+
+def pausada(rows, today):
+    """¿Ha contestado hoy kifubara «demasiadas peticiones»? Entonces no se le pregunta más hasta mañana."""
+    return any(r[0][:10] == today and r[3] == "http 429" for r in rows)
+
+
 def first_line(e):
     """Solo la primera línea del error: el «Call log» de Playwright incluye las cookies de la sesión."""
     return (str(e).strip().splitlines() or [type(e).__name__])[0][:200]
@@ -138,6 +152,11 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
     today = now().date().isoformat()
     rows = read_ledger(ledger)
     used = sum(1 for r in rows if r[0][:10] == today)
+    if pausada(rows, today) and not simulate:
+        log("En pausa: kifubara ya ha pedido parar hoy (429). Sigue mañana.")
+        if estado is not None:
+            estado["pausa"] = True
+        return 0
     done = {r[1] for r in rows if r[3] == "ok"}
     failed = {r[1] for r in rows if r[3] in PERMANENT}  # un 429, la sesión caducada… no cuentan como fallo de la partida
     playgo = _playgo_covered()                                 # las bajará PlayGo: el cupo de kifubara, para Japón
@@ -173,10 +192,24 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
             except Exception as e:                                       # red caída, Chrome cerrado…
                 append_ledger([stamp, gid, uuid, "error"], ledger)
                 raise Stop(f"no se pudo pedir {url}: {first_line(e)}. Puede ser un corte de red; prueba más tarde y, si se repite, déjalo")
-            if status in (403, 429) or status >= 500:
+            if status in (403, 429) and b"gogod" in (body or b"").lower():   # tiene que nombrar GoGoD: un «Daily download limit» a secas es el nuestro
+                append_ledger([stamp, gid, uuid, "límite gogod"], ledger)   # el límite es de esa partida: se sigue con las demás
+                log(f"  {gid}: es de GoGoD (kifubara solo deja 1 al día), se salta")
+                fails += 1
+                if fails >= MAX_FAILS_IN_ROW:                 # varias seguidas con aviso: por si acaso, no se insiste
+                    if estado is not None:
+                        estado["pausa"] = True
+                    raise Stop(f"{fails} partidas seguidas con el límite de GoGoD: sigue mañana")
+                continue
+            if status == 429:
+                append_ledger([stamp, gid, uuid, "http 429"], ledger)
+                if estado is not None:
+                    estado["pausa"] = True
+                raise Stop(f"kifubara respondió 429 (demasiadas peticiones): sigue mañana. Partida: {url[:-4]}. Dice: {texto(body) or '(nada)'}")
+            if status == 403 or status >= 500:
                 append_ledger([stamp, gid, uuid, f"http {status}"], ledger)
                 hint = (" ¿Has iniciado sesión en el Chrome de kifubara_chrome.bat?" if status == 403 else
-                        " Mejor no insistir hoy." if status == 429 else " Prueba más tarde.")
+                        " Prueba más tarde.")
                 raise Stop(f"kifubara respondió {status}.{hint}")
             if status != 200:
                 append_ledger([stamp, gid, uuid, f"http {status}"], ledger)
@@ -289,7 +322,7 @@ def main(argv=None):
     finally:
         if "pw" in conn:
             conn["pw"].stop()           # suelta la conexión; el Chrome sigue abierto
-    return 1 if estado.get("parado") else 0
+    return PAUSA if estado.get("pausa") else 1 if estado.get("parado") else 0
 
 
 if __name__ == "__main__":

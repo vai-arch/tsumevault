@@ -179,11 +179,24 @@ reset(); write_lists({"x/y": [23]})
 f = Fake({23: (200, b"<html>login</html>")}); n, out, _ = go(f)
 check("otra página que no es SGF sí para (sesión caducada)", n == 0 and "Parado" in out, out)
 
+# ── 429: de la partida (GoGoD) o general ──
+reset(); write_lists({"x/y": [22, 23]})
+f = Fake({22: (429, LIMIT)}); n, out, _ = go(f)
+check("429 que nombra GoGoD: se salta esa y sigue", n == 1 and "Parado" not in out and [r[3] for r in ledger()] == ["límite gogod", "ok"], (out, ledger()))
+reset(); write_lists({"t/e": [31, 32, 33, 34, 35]}); est = {}
+f = Fake({i: (429, LIMIT) for i in range(31, 36)}); n, out, _ = go(f, estado=est)
+check("tres de GoGoD seguidas: para hasta mañana", len(f.calls) == 3 and est.get("pausa"), (f.calls, out))
+reset(); write_lists({"t/e": [31, 32]}); est = {}
+f = Fake({31: (429, b"<html><head><title>x</title></head><body><h1>Daily download limit reached</h1><script>a()</script>Try again later</body></html>")}); n, out, _ = go(f, estado=est)
+check("429 general: para, y el registro dice qué partida y qué contestó", len(f.calls) == 1 and est.get("pausa") and "Daily download limit reached Try again later" in out and uid(31) in out and "a()" not in out, out)
+f = Fake(); est = {}; n, out, _ = go(f, estado=est); check("el mismo día no se le vuelve a preguntar", f.calls == [] and est.get("pausa") and "En pausa" in out, out)
+f = Fake(); n, out, _ = go(f, day=datetime.date(2026, 12, 13)); check("al día siguiente, sí", len(f.calls) == 2, out)
+
 shutil.rmtree(TMP, ignore_errors=True)
 # TC: si kifubara se para, el programa acaba con error (antes daba 0 y la tarea parecía correcta)
 kb.LISTS, kb.LEDGER = LISTS, LEDGER
 kb.run.__kwdefaults__.update(lists=LISTS, ledger=LEDGER, sleep=lambda s: None)
-for name, over, want in (("todo bien", {}, 0), ("corte de red en la primera", {1: OSError("cortada")}, 1)):
+for name, over, want in (("todo bien", {}, 0), ("corte de red en la primera", {1: OSError("cortada")}, 1), ("kifubara pide parar", {1: (429, b"")}, kb.PAUSA)):
     if os.path.exists(LEDGER): os.remove(LEDGER)
     write_lists({"honinbo/80": [1, 2]})
     kb.chrome_fetcher = lambda o=over: (Fake(o), type("P", (), {"stop": lambda self: None})())

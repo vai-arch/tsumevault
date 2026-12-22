@@ -44,6 +44,7 @@ El portátil es de la empresa: lo importante vive en el PC de casa y el portáti
 ## 4. Arreglos que van con esto
 
 - **kifubara daba por buena una pasada parada.** El programa acababa con 0 aunque se parara en la primera partida; así estuvo del 18 al 21-dic en el portátil sin que se notara. Ahora acaba con error.
+- **Si kifubara pide parar (429), no se le pregunta más hasta el día siguiente** y sale en 🟡. Si el aviso es de una partida de GoGoD, se salta esa y sigue. El registro guarda qué contestó.
 - **Unos 100 SGF iban y venían cada día:** el servidor apartaba los repetidos en `sgf_sobrantes/` y el PC se los volvía a subir. Ya no los sube.
 - **Tareas de Windows:** se lanzan también con batería, no se cortan al desenchufar y esperan a tener red.
 

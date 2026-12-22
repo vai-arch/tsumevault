@@ -156,6 +156,12 @@ try:
     check("diario bien: copias, partidas y kifubara", c == 0 and t["state"] == "ok" and t["summary"] == "4 copias nuevas, 3 partidas del servidor, kifubara 12 (quedan 88)", (c, t))
     diario.steps_pc = pasos(False); c = diario.main([]); t = tareas()["diario"]
     check("kifubara se para: rojo, con el motivo", c == 1 and t["state"] == "bad" and t["summary"] == "falló: kifubara_bajar" and "no se pudo pedir" in t["detail"] and "4 copias" in t["detail"], (c, t))
+    def en_pausa(log):
+        log("Parado: kifubara respondió 429 (demasiadas peticiones): sigue mañana. Dice: x\n\nGuardados 5 SGF. Quedan 48 en los kifubara.txt.")
+        return diario.PAUSA
+    diario.steps_pc = lambda upload=True: pasos(True)()[:1] + [("kifubara_bajar", en_pausa, False, True)]; c = diario.main([]); t = tareas()["diario"]
+    check("kifubara pide parar: amarillo, no rojo, y la pasada cuenta como buena", c == 0 and t["state"] == "warn" and t["summary"] == "kifubara pidió parar, sigue mañana" and "Dice: x" in t["detail"] and "kifubara 5 (quedan 48)" in t["detail"], (c, t))
+    diario.steps_pc = pasos(False); diario.main([])
     diario.steps_bajar = lambda: pasos(True)()[:1]; c = diario.main(["--solo-bajar", "--auto"]); t = tareas()["copias"]
     check("el ordenador de apoyo: otra tarea, solo bajar", c == 0 and t["state"] == "ok" and t["summary"] == "4 copias nuevas, 3 partidas del servidor", (c, t))
     check("el candado se suelta", not os.path.exists(os.path.join(DATA, "diario.lock")))

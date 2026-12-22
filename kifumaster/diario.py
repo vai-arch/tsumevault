@@ -91,6 +91,13 @@ def steps_bajar():
     return [("bajar", kifu_sync.bajar, True, False)]
 
 
+PAUSA = 3          # kifubara_bajar: kifubara pide parar hasta mañana; no es un fallo
+
+
+def bien(name, code):
+    return code in (0, None) or name == "kifubara_bajar" and code == PAUSA
+
+
 def informa(inf, res, lineas):
     """TC: resume la pasada del PC para el cuadro de tareas de la app. lineas: {paso: [lo que escribió]}."""
     def num(paso, patron):
@@ -101,9 +108,12 @@ def informa(inf, res, lineas):
     col = num("colecciones", r"^Colecciones: (\d+) partidas copiadas")
     quedan = num("kifubara_bajar", r"^Guardados .*Quedan (\d+)")
     resumen = ", ".join(t for t in (copias is not None and f"{copias} copias nuevas", sgf and f"{sgf} partidas del servidor", col and f"{col} de tus colecciones", kb is not None and f"kifubara {kb}" + (f" (quedan {quedan})" if quedan else "")) if t)
-    malos = [n for n, c, _ in res if c not in (0, None)]
+    malos = [n for n, c, _ in res if not bien(n, c)]
     if not malos:
-        inf.bien(resumen)
+        if any(c == PAUSA for _, c, _ in res):
+            inf.aviso("kifubara pidió parar, sigue mañana", "\n".join([resumen, *(x.strip() for x in lineas.get("kifubara_bajar", []) if x.startswith(("Parado", "En pausa")))]))
+        else:
+            inf.bien(resumen)
         return
     detalle = []
     for n in malos:
@@ -267,7 +277,8 @@ def _kifubara_budget_left():
     try:
         import kifubara_bajar as kb
         today = datetime.date.today().isoformat()
-        return sum(1 for r in kb.read_ledger() if r[0][:10] == today) < kb.DAILY_MAX
+        rows = kb.read_ledger()
+        return sum(1 for r in rows if r[0][:10] == today) < kb.DAILY_MAX and not kb.pausada(rows, today)
     except Exception:
         return True
 
@@ -345,10 +356,10 @@ def _pasada(a, plan, log, before, path, inf, lineas):
         write_estado(res, started)
     log("\n===== resumen =====")
     for name, code, secs in res:
-        st = "no se hizo" if code is None else "ok" if code == 0 else f"FALLO ({code})"
+        st = "no se hizo" if code is None else "ok" if code == 0 else "en pausa" if bien(name, code) else f"FALLO ({code})"
         log(f"  {name:16} {st:12} {secs:6.0f} s")
     log(f"Registro: {path}")
-    return 0 if all(c in (0, None) for _, c, _ in res) else 1
+    return 0 if all(bien(n, c) for n, c, _ in res) else 1
 
 
 if __name__ == "__main__":
