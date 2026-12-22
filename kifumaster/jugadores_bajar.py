@@ -11,6 +11,8 @@ Qué baja y cada cuánto:
     volver a bajar: se guardan todas (van al backup del servidor y al PC).
   - goratings, la página de cada jugador de la lista (/en/players/<id>.html): solo para guardar su enlace a su ficha de la
     asociación coreana (baduk.or.kr; jugadores.ENLACES_DOMINIOS) en goratings/enlaces.tsv. Hasta 200 al día, una vez por jugador y al año otra.
+  - baduk.or.kr, la ficha de cada jugador con enlace: solo para apuntar la dirección de su foto en goratings/fotos_url.tsv
+    (la foto no se baja). Todas las que falten, una por segundo; una vez por jugador y al año otra.
   - Wikidata (query.wikidata.org: la lista de jugadores de Go y sus datos en lotes de 150): una vez por semana →
     wikidata/jugadores_AAAA-MM-DD.json. Se quedan las 4 últimas. Sin fotos (no se pide la imagen).
   - Wikipedia en inglés (API REST, /page/summary/): el resumen del artículo de los jugadores enlazados con al menos 10
@@ -178,6 +180,43 @@ def bajar_goratings_fichas(data_dir, hoy, simular=False, log=print, maximo=GR_FI
     return n
 
 
+def bajar_fotos_url(data_dir, hoy, simular=False, log=print):
+    """De cada ficha de baduk.or.kr que hay en enlaces.tsv, la dirección de la foto → goratings/fotos_url.tsv. Solo se lee la
+    página; la foto no se pide. Una vez, y al año otra. Una página que no se entiende no se apunta (se repite mañana)."""
+    fichas = list(dict.fromkeys(u for _, us in jugadores.leer_enlaces(data_dir).values() for u in us if jugadores.es_ficha_baduk(u)))
+    hechas = jugadores.leer_fotos_url(data_dir)
+    falta = [u for u in fichas if u not in hechas or _toca(hechas[u][0], GR_FICHAS_DIAS, hoy)]
+    log(f"baduk.or.kr (dirección de la foto): {len(fichas)} fichas, faltan {len(falta)}")
+    if simular or not falta:
+        return 0
+    p = os.path.join(data_dir, "goratings", jugadores.FOTOS_URL_TSV)
+    nuevo = not os.path.exists(p)
+    n = con_foto = 0
+    with open(p, "a", encoding="utf-8") as out:
+        if nuevo:
+            out.write("ficha\tfecha\tfoto\n")
+        for u in falta:
+            try:
+                b = get(u)
+                try:
+                    t = b.decode("utf-8")
+                except UnicodeDecodeError:
+                    t = b.decode("cp949", "replace")
+                foto = jugadores.url_foto(t, u)
+            except urllib.error.HTTPError as e:
+                log(f"  {u}: HTTP {e.code}")
+            except ValueError as e:
+                log(f"  {u}: {e}")
+            else:
+                out.write(f"{u}\t{hoy}\t{foto or ''}\n")
+                out.flush()
+                n += 1
+                con_foto += bool(foto)
+            time.sleep(PAUSA)
+    log(f"baduk.or.kr (dirección de la foto): {n} fichas leídas, {con_foto} con foto")
+    return n
+
+
 def _v(b, k):
     return (b.get(k) or {}).get("value") or None
 
@@ -286,12 +325,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--forzar", action="store_true")
     ap.add_argument("--simular", action="store_true")
-    ap.add_argument("--solo", choices=("goratings", "fichas", "wikidata", "wikipedia"))
+    ap.add_argument("--solo", choices=("goratings", "fichas", "fotos_url", "wikidata", "wikipedia"))
     a = ap.parse_args(argv)
     hoy = _hoy()
     fallos = 0
     for nombre, f in (("goratings", lambda: bajar_goratings(DATA, hoy, a.forzar, a.simular)),
                       ("fichas", lambda: bajar_goratings_fichas(DATA, hoy, simular=a.simular)),
+                      ("fotos_url", lambda: bajar_fotos_url(DATA, hoy, simular=a.simular)),
                       ("wikidata", lambda: bajar_wikidata(DATA, hoy, a.forzar, a.simular)),
                       ("wikipedia", lambda: bajar_wikipedia(DATA, hoy, simular=a.simular))):
         if a.solo and a.solo != nombre:

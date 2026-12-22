@@ -11,6 +11,9 @@ biografía y palmarés. Fotos no: hay un hueco para que Victor ponga las suyas a
   - goratings, página de cada jugador de la lista (decisión de Victor, 21-dic): solo para guardar su enlace a la ficha de la
     asociación coreana (baduk.or.kr; más dominios en `jugadores.ENLACES_DOMINIOS`) en `kifudata/goratings/enlaces.tsv`. 200 al día, una vez
     por jugador y al año otra. La ficha los enseña con el nombre de la asociación.
+  - baduk.or.kr, la ficha de cada jugador con enlace (decisión de Victor, 22-dic): solo para apuntar la dirección de su foto en
+    `kifudata/goratings/fotos_url.tsv` y de ahí en `ar_player_info.photo_url`. La foto no se baja. Sin tope al día, una por
+    segundo; una vez por jugador y al año otra.
   - Wikidata: una consulta SPARQL semanal de los jugadores de Go → `kifudata/wikidata/jugadores_AAAA-MM-DD.json`
     (las 4 últimas). Sin imágenes. El id de goratings de Wikidata se busca por la etiqueta de la propiedad.
   - Wikipedia en inglés: resumen (`/page/summary/`) de los enlazados con ≥10 partidas, renovado a los 180 días, 300/día

@@ -4,6 +4,7 @@
 Lo baja jugadores_bajar.py (en el servidor, una vez por semana) a kifudata:
     goratings/lista_AAAA-MM-DD.html     la lista de ratings de esa semana (no se puede volver a bajar: va al backup)
     goratings/descargas.tsv             registro de lo bajado
+    goratings/fotos_url.tsv             dirección de la foto en cada ficha de baduk.or.kr (solo el texto, no la foto)
     wikidata/jugadores_AAAA-MM-DD.json  jugadores de Go de Wikidata (una consulta SPARQL)
     wikipedia/Q<n>.json                 resumen de su artículo de la Wikipedia en inglés (texto, sin imágenes)
 
@@ -19,7 +20,7 @@ Cómo se enlaza (en este orden):
      (sin importar el orden ni guiones: «Yuta Iyama» = «Iyama Yuta», «Shin Jin-seo» = «Shin Jinseo»). Si sale más de un
      candidato, no se enlaza (queda pendiente).
   3. goratings: por su id en Wikidata si lo tiene; si no, por el nombre latino, y la bandera para desempatar.
-Nada de fotos: Victor puede poner las suyas en fotos_jugadores.txt (en el servidor, junto a arreglos.json).
+No se baja ninguna foto (solo se apunta su dirección, photo_url): Victor puede poner las suyas en fotos_jugadores.txt (en el servidor, junto a arreglos.json).
 """
 import glob
 import html
@@ -28,6 +29,7 @@ import json
 import os
 import re
 import unicodedata
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IDS_FILE = os.environ.get("KIFU_JUGADORES_IDS", os.path.join(HERE, "jugadores_ids.txt"))
@@ -43,6 +45,7 @@ CREATE TABLE IF NOT EXISTS ar_player_info (
   wiki_title TEXT, wiki_url TEXT, bio TEXT, bio_date TEXT,         -- resumen de la Wikipedia en inglés (CC BY-SA)
   rank INTEGER, elo INTEGER, rating_date TEXT,                     -- de la última lista de goratings en la que sale
   links TEXT,                                                      -- JSON: enlaces de su página de goratings a otras webs (baduk.or.kr…)
+  photo_url TEXT,                                                  -- dirección de su foto en su ficha de baduk.or.kr (la foto no se baja)
   manual INTEGER NOT NULL DEFAULT 0                                -- 1 = enlazado a mano (jugadores_ids.txt)
 );
 CREATE TABLE IF NOT EXISTS ar_player_ratings (
@@ -185,6 +188,47 @@ def leer_enlaces(data_dir):
                     out[c[0]] = (c[1], json.loads(c[2]))
                 except ValueError:
                     pass
+    return out
+
+
+# ── dirección de la foto en la ficha de baduk.or.kr ──
+FOTOS_URL_TSV = "fotos_url.tsv"
+FICHA_TITULO = "기사정보 상세"            # la cabecera de los datos del jugador: su foto va justo después
+FICHA_PARTIDAS = ("최근뉴스", "최근대국", "최근기보")   # lo que viene detrás; ahí salen también las fotos de sus rivales
+FOTO_RE = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*["']([^"']*/FileUpDown/player/[^"']*)["']""", re.I)
+
+
+def es_ficha_baduk(url):
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return host == "baduk.or.kr" or host.endswith(".baduk.or.kr")
+
+
+def url_foto(texto, pagina):
+    """La dirección completa de la foto del jugador en su ficha de baduk.or.kr; None si no tiene. ValueError si la página no
+    es una ficha (mantenimiento, cambio de diseño…): así no se apunta como «sin foto»."""
+    t = re.sub(r"<!--.*?-->", "", texto or "", flags=re.S)
+    m = FOTO_RE.search(t)
+    ini = t.rfind(FICHA_TITULO, 0, m.start() if m else len(t))
+    if ini < 0:
+        raise ValueError("no parece una ficha de jugador")
+    if not m or any(x in t[ini:m.start()] for x in FICHA_PARTIDAS):
+        return None                       # la primera foto ya es de la lista de partidas: él no tiene
+    u = urllib.parse.urlsplit(urllib.parse.urljoin(pagina, html.unescape(m.group(1)).strip()))
+    if u.path.endswith("/"):              # sin foto, la web deja la carpeta sola
+        return None
+    return urllib.parse.urlunsplit(u._replace(path=urllib.parse.quote(u.path, safe="/%()")))
+
+
+def leer_fotos_url(data_dir):
+    """{url de la ficha: (fecha, url de la foto o None)} de goratings/fotos_url.tsv (lo último de cada una)."""
+    p = os.path.join(data_dir, "goratings", FOTOS_URL_TSV)
+    out = {}
+    if os.path.exists(p):
+        with open(p, encoding="utf-8") as f:
+            for linea in f:
+                c = linea.rstrip("\n").split("\t")
+                if len(c) == 3 and c[0] != "ficha":
+                    out[c[0]] = (c[1], c[2] or None)
     return out
 
 
@@ -460,19 +504,21 @@ def aplicar(con, data_dir, warn=print):
                 if pid is not None:
                     con.execute("INSERT OR REPLACE INTO ar_player_ratings VALUES (?,?,?,?)", (pid, fecha, f["rank"], f["elo"]))
     enlaces = leer_enlaces(data_dir)
+    fotos = leer_fotos_url(data_dir)
     # goratings guarda a quien ya no juega con su id de siempre: si no está en la última lista, el de su última aparición
     for pid in set(wd_de) | set(gr_de):
         j, g = wd_de.get(pid) or {}, gr_de.get(pid)
         wp = leer_wikipedia(data_dir, j["q"]) if j else None
         gid = g["id"] if g else j.get("goratings")
         con.execute("""INSERT INTO ar_player_info (player_id, wikidata, goratings, name_en, native, birth, death, birthplace, citizenship, sex,
-                       wiki_title, wiki_url, bio, bio_date, rank, elo, rating_date, manual, links) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       wiki_title, wiki_url, bio, bio_date, rank, elo, rating_date, manual, links, photo_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (pid, j.get("q"), gid, j.get("en") or (g or {}).get("name"), "|".join(j.get("natives") or []) or None,
                      j.get("birth"), j.get("death"), j.get("birthplace"), j.get("citizenship"), j.get("sex") or (g or {}).get("sex"),
                      j.get("wiki"), (wp or {}).get("url") or (f"https://en.wikipedia.org/wiki/{j['wiki'].replace(' ', '_')}" if j.get("wiki") else None),
                      (wp or {}).get("extract"), (wp or {}).get("fetched"), g["rank"] if g else None, g["elo"] if g else None,
                      ult if g else None, int(pid in manual),
-                     json.dumps(enlaces[gid][1]) if gid in enlaces and enlaces[gid][1] else None))
+                     json.dumps(enlaces[gid][1]) if gid in enlaces and enlaces[gid][1] else None,
+                     next((fotos[u][1] for u in (enlaces[gid][1] if gid in enlaces else []) if u in fotos and fotos[u][1]), None)))
     for p in pend:
         con.execute("INSERT INTO ar_player_pending VALUES (?,?,?,?,?,?,?)",
                     (p["fuente"], p["nombre"], p.get("ref"), p["motivo"], p.get("candidatos"), p.get("rank"),

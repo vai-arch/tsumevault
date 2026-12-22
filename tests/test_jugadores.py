@@ -113,6 +113,41 @@ jugadores.aplicar(con, DATA, avisos.append)
 lk = con.execute("SELECT links FROM ar_player_info WHERE player_id = 1").fetchone()[0]
 check("enlaces: van a la ficha del jugador", json.loads(lk) == ["https://www.baduk.or.kr/record/player_view.asp?pkey=10000735"], lk)
 
+# ── dirección de la foto en la ficha de baduk.or.kr ──
+FICHA = "https://www.baduk.or.kr/record/player_view.asp?pkey=10000735"
+IMG = '<img src="/FileUpDown/player/{}">'
+def ficha(propia, rivales=("AnSungJ.jpg",)):
+    return ('<html><li>기사정보</li><li>최근대국</li><img src="/FileUpDown/homepage/banner/x.png"><h3>기사정보 상세</h3>' + propia
+            + "<p>신진서 9단</p><h4>최근뉴스</h4><h4>최근대국</h4>" + "".join(IMG.format(r) for r in rivales) + "</html>")
+BASE = "https://www.baduk.or.kr/FileUpDown/player/"
+check("foto: la suya, con la dirección completa", jugadores.url_foto(ficha(IMG.format("SinJinS.jpg")), FICHA) == BASE + "SinJinS.jpg")
+check("foto: espacios y coreano, codificados", jugadores.url_foto(ficha(IMG.format("신 a.jpg")), FICHA) == BASE + "%EC%8B%A0%20a.jpg")
+check("foto: sin la suya no coge la de un rival", jugadores.url_foto(ficha(""), FICHA) is None)
+check("foto: la carpeta sola es que no tiene", jugadores.url_foto(ficha(IMG.format("")), FICHA) is None)
+check("foto: una ficha sin ninguna foto", jugadores.url_foto(ficha("", ()), FICHA) is None)
+try:
+    jugadores.url_foto("<html>점검중</html>", FICHA); ok = False
+except ValueError:
+    ok = True
+check("foto: una página que no es una ficha da error", ok)
+_get, pedidas_f, resp = jb.get, [], {FICHA: "<html>점검중</html>".encode()}
+def get_foto(url, *a, **k):
+    pedidas_f.append(url)
+    return resp[url]
+jb.get = get_foto
+nada = lambda *a: None
+check("fotos_url: lo que no se entiende no se apunta", jb.bajar_fotos_url(DATA, "2026-12-21", log=nada) == 0 and jugadores.leer_fotos_url(DATA) == {})
+resp[FICHA] = ficha(IMG.format("SinJinS.jpg")).encode("cp949")
+check("fotos_url: al día siguiente se repite (y lee cp949)", jb.bajar_fotos_url(DATA, "2026-12-22", log=nada) == 1
+      and jugadores.leer_fotos_url(DATA) == {FICHA: ("2026-12-22", BASE + "SinJinS.jpg")}, jugadores.leer_fotos_url(DATA))
+check("fotos_url: ya apuntada no se pide; al año, sí", jb.bajar_fotos_url(DATA, "2026-12-23", log=nada) == 0 and len(pedidas_f) == 2
+      and jb.bajar_fotos_url(DATA, "2027-12-23", log=nada) == 1)
+check("fotos_url: solo se piden fichas, nunca la foto", set(pedidas_f) == {FICHA}, pedidas_f)
+jb.get = _get
+jugadores.aplicar(con, DATA, avisos.append)
+fu = dict(con.execute("SELECT player_id, photo_url FROM ar_player_info"))
+check("fotos_url: va a la base de datos; sin enlace, vacío", fu[1] == BASE + "SinJinS.jpg" and fu[2] is None, fu)
+
 # ── claves de las fotos: fijas para siempre ──
 check("clave de foto: sencilla", jugadores.clave_foto("Fujisawa Shūko") == "fujisawa-shuko" and jugadores.clave_foto("Wang Lei (2)") == "wang-lei-2"
       and jugadores.clave_foto("井山裕太") == "jugador")
