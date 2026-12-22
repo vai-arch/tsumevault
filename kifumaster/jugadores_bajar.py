@@ -10,7 +10,7 @@ Qué baja y cada cuánto:
     línea en goratings/descargas.tsv. Una sola página; su robots.txt lo permite todo. Las listas viejas no se pueden
     volver a bajar: se guardan todas (van al backup del servidor y al PC).
   - goratings, la página de cada jugador de la lista (/en/players/<id>.html): solo para guardar su enlace a su ficha de la
-    asociación coreana (baduk.or.kr; jugadores.ENLACES_DOMINIOS) en goratings/enlaces.tsv. Hasta 200 al día, una vez por jugador y al año otra.
+    asociación coreana (baduk.or.kr; jugadores.ENLACES_DOMINIOS) en goratings/enlaces.tsv. Hasta 500 al día, una vez por jugador y al año otra.
   - baduk.or.kr, la ficha de cada jugador con enlace: solo para apuntar la dirección de su foto en goratings/fotos_url.tsv
     (la foto no se baja). Todas las que falten, una por segundo; una vez por jugador y al año otra.
   - Wikidata (query.wikidata.org: la lista de jugadores de Go y sus datos en lotes de 150): una vez por semana →
@@ -35,7 +35,7 @@ WIKI_API = os.environ.get("WIKIPEDIA_API", "https://en.wikipedia.org/api/rest_v1
 SEMANA = 7
 BIO_DIAS = 180
 BIO_MAX = 300
-GR_FICHAS_MAX = 200          # páginas de jugador de goratings al día (para sus enlaces a baduk.or.kr y demás)
+GR_FICHAS_MAX = 500          # páginas de jugador de goratings al día (para sus enlaces a baduk.or.kr y demás)
 GR_FICHAS_DIAS = 365         # se vuelven a mirar al año
 GR_PLAYER = os.environ.get("GORATINGS_PLAYER", "https://www.goratings.org/en/players/{}.html")
 WD_GUARDAR = 4

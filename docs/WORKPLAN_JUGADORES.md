@@ -9,7 +9,7 @@ biografía y palmarés. Fotos no: hay un hueco para que Victor ponga las suyas a
     robots.txt lo permite todo; no hay condiciones de uso publicadas. Las listas pasadas no se pueden volver a bajar:
     se guardan todas, van al backup diario del servidor (`goratings_*.tar.gz`) y al PC (`kifu_sync bajar`).
   - goratings, página de cada jugador de la lista (decisión de Victor, 21-dic): solo para guardar su enlace a la ficha de la
-    asociación coreana (baduk.or.kr; más dominios en `jugadores.ENLACES_DOMINIOS`) en `kifudata/goratings/enlaces.tsv`. 200 al día, una vez
+    asociación coreana (baduk.or.kr; más dominios en `jugadores.ENLACES_DOMINIOS`) en `kifudata/goratings/enlaces.tsv`. 500 al día, una vez
     por jugador y al año otra. La ficha los enseña con el nombre de la asociación.
   - baduk.or.kr, la ficha de cada jugador con enlace (decisión de Victor, 22-dic): solo para apuntar la dirección de su foto en
     `kifudata/goratings/fotos_url.tsv` y de ahí en `ar_player_info.photo_url`. La foto no se baja. Sin tope al día, una por
