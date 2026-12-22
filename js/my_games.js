@@ -332,10 +332,15 @@ function foxImportText(s) {
   const n = s.new === 1 ? '1 partida nueva' : s.new ? `${s.new} partidas nuevas` : 'Sin partidas nuevas';
   return (s.error ? `⚠ ${s.error} · ` : '') + n + (s.skipped ? ` · ${s.skipped} que no se pudieron leer` : '');
 }
+// Mi rango y mis resultados en él (foxSummary), o null si aún no se han consultado.
+function foxCurrent() {
+  const d = foxSt.data;
+  return d && String(d.uid) === foxAccount().account ? foxSummary(d) : null;
+}
 function foxRankLine() {
   const uid = foxAccount().account;
   const fl = psEl('div', 'font-family:var(--mono);font-size:11px;color:var(--text);display:flex;flex-wrap:wrap;gap:8px;align-items:center;cursor:default;flex:1;');
-  const fd = foxSt.data && String(foxSt.data.uid) === uid ? foxSt.data : null, fs = fd ? foxSummary(fd) : null;
+  const fd = foxSt.data, fs = foxCurrent();
   if (!uid) { fl.appendChild(psEl('span', 'color:var(--dim);', 'Pon tu UID de Fox para bajar tus partidas')); return fl; }
   if (!fs) {
     fl.appendChild(psEl('span', 'color:var(--dim);', foxSt.inflight ? 'Fox: consultando…' : 'Fox: sin datos'));
@@ -384,7 +389,7 @@ function renderFoxStats() {
   const games = acc.account ? localMyGames('fox', acc.account) : [];
   const cards = games.map(mgCardServer);
   const entries = gsFromServer(games, localMetrics());
-  if (cards.length) gsRender(body, entries, cards, true);   // ES3
+  if (cards.length) gsRender(body, entries, cards, true, (foxCurrent() || {}).rank);   // ES3
   mgRenderHistory(body, cards, (id) => { localMyGameDelete(id); scheduleSaveDB(); tryAutoSync(true).catch(() => { }); renderPlayStats(); }, entries, true);
   if (typing != null) uIn.focus();
   body.scrollTop = scroll;

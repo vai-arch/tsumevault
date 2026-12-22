@@ -294,16 +294,17 @@ La Accuracy y el resto, contra la propia función de KaTrain con los mismos dato
 | Partidas ya decididas: se pierden puntos sin importancia | Entran. Si distorsionan, se pueden excluir después sin repetir análisis |
 | Rivales de nivel distinto | Cada servidor va aparte; la IA mezcla niveles. Se revisa con los datos delante |
 
-### 10.6 Nivel por fase (pedido por Victor el 17-dic)
+### 10.6 Lo normal en mi rango (pedido por Victor el 17-dic; rehecho el 22-dic)
 
-En la página de Fox, bajo las medias: a qué rango de Fox se parecen los puntos que pierdo, en toda la partida y en cada fase por separado (puedo ser 12k en apertura y 14k en el final).
+En la página de Fox, la tabla de medias lleva una columna con mi rango actual (p. ej. **14k**): los puntos que pierde de media un jugador de ese rango, en toda la partida y en cada fase.
 
-- **Referencia:** GoRankData, copiada en `docs/REFERENCIA_NIVELES.md` con su método y sus límites. La copia no se actualiza sola.
-- **Cálculo:** mediana de mis últimas 10 partidas de 100 jugadas o más, buscada en la tabla de medianas por rango de esa fase, interpolando entre rangos.
-- **Margen:** un error típico de la mediana a cada lado. Entre 10k y 1k las pérdidas cambian poco, así que el margen es ancho. Con menos de 5 partidas no se dice nivel.
-- **Para comparar lo mismo:** fases 1–60, 61–150 y 151 en adelante, y tope de 30 puntos por jugada. Sube `METRICS_VERSION` a 2: el servidor rehace los números al arrancar, sin analizar nada otra vez.
-- **La Accuracy no tiene nivel:** la de GoRankData se calcula de otra forma y no es comparable con la de KaTrain.
-- **Contra la IA no sale:** elijo yo el rival y muchas partidas están decididas pronto, así que saldría un nivel demasiado bueno.
+- **Antes se decía un nivel por fase** («Final: 2d»). Se quitó porque no era creíble: perder pocos puntos depende también del rival y de la partida, «final» es solo de la 151 en adelante, en la apertura los rangos están muy juntos y con 10 partidas el margen era muy ancho.
+- **Referencia:** GoRankData, copiada en `docs/REFERENCIA_NIVELES.md` con su método y sus límites. La copia no se actualiza sola. Se usa la tabla de medias, porque las mías también lo son.
+- **Sin colores ni veredicto.** El tooltip explica de dónde sale y que perder menos no es tener más nivel.
+- **Rango:** el que da Fox al abrir la página. Si no se conoce o está fuera de 15k–9d, no hay columna.
+- **Para comparar lo mismo:** fases 1–60, 61–150 y 151 en adelante, y tope de 30 puntos por jugada (`METRICS_VERSION` 2).
+- **La Accuracy no tiene referencia:** la de GoRankData se calcula de otra forma y no es comparable con la de KaTrain.
+- **Contra la IA no sale:** elijo yo el rival y muchas partidas están decididas pronto.
 
 ### 10.7 Despistes y filtros (pedido por Victor el 17-dic, al ver sus primeros números)
 

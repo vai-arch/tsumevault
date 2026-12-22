@@ -7,16 +7,15 @@ const GS_KEY = 'play_stats_rend';   // { view: 'avg'|'chart', metric, filter, cl
 const GS_N = 10;                    // partidas de cada media
 const GS_MIN_MOVES = 50;            // las más cortas no cuentan
 const GS_MIN_PHASE = 10;            // jugadas mías para que una fase cuente en una partida
-// Nivel parecido: mediana de los puntos perdidos por jugada en las partidas de cada rango de Fox, de 15k a 9d,
-// profesional y profesional de élite. Fuente, método y tablas completas en docs/REFERENCIA_NIVELES.md.
-const GS_RANKS = [...Array.from({ length: 15 }, (_, i) => `${15 - i}k`), ...Array.from({ length: 9 }, (_, i) => `${i + 1}d`), 'pro', 'élite'];
-const GS_REF = {
-  la: [4.25, 3.96, 3.85, 3.62, 3.62, 3.435, 3.27, 3.18, 3.17, 3.11, 2.97, 2.97, 2.84, 2.79, 2.75, 2.53, 2.36, 2.12, 1.99, 1.76, 1.58, 1.45, 1.09, 0.8, 0.575, 0.47],
-  l0: [2.37, 2.18, 2, 1.85, 1.83, 1.75, 1.69, 1.61, 1.53, 1.5, 1.41, 1.355, 1.33, 1.27, 1.21, 1.09, 1.02, 0.92, 0.83, 0.74, 0.64, 0.56, 0.41, 0.29, 0.25, 0.2],
-  l1: [4.92, 4.62, 4.56, 4.14, 4.14, 3.99, 3.73, 3.65, 3.545, 3.48, 3.37, 3.37, 3.19, 3.17, 3.055, 2.9, 2.62, 2.44, 2.18, 1.92, 1.74, 1.63, 1.28, 0.96, 0.76, 0.61],
-  l2: [4.75, 4.63, 4.39, 4.39, 4.03, 4.03, 4.03, 3.79, 3.75, 3.74, 3.68, 3.635, 3.415, 3.415, 3.415, 3.13, 2.98, 2.705, 2.565, 2.21, 2.03, 2.03, 1.48, 0.95, 0.48, 0.43],
+// Lo normal en cada rango de Fox, de 15k a 9d: media de los puntos perdidos por jugada en sus partidas. Fuente,
+// método y tablas completas en docs/REFERENCIA_NIVELES.md.
+const GS_RANKS = [...Array.from({ length: 15 }, (_, i) => `${15 - i}k`), ...Array.from({ length: 9 }, (_, i) => `${i + 1}d`)];
+const GS_NORMAL = {
+  la: [4.64, 4.44, 4.36, 4.07, 4.04, 3.87, 3.8, 3.66, 3.57, 3.53, 3.43, 3.44, 3.23, 3.2, 3.13, 2.86, 2.71, 2.41, 2.23, 1.98, 1.79, 1.69, 1.31, 0.98],
+  l0: [2.49, 2.31, 2.18, 2.03, 2, 1.89, 1.83, 1.74, 1.67, 1.62, 1.52, 1.48, 1.49, 1.41, 1.31, 1.2, 1.14, 1.01, 0.92, 0.82, 0.73, 0.63, 0.48, 0.36],
+  l1: [5.46, 5.1, 5.07, 4.61, 4.74, 4.4, 4.26, 4.18, 4.09, 3.97, 3.82, 3.94, 3.71, 3.62, 3.42, 3.34, 3, 2.85, 2.55, 2.26, 2, 1.87, 1.5, 1.15],
+  l2: [5.49, 5.59, 5.43, 5.31, 4.91, 5.02, 4.88, 4.62, 4.51, 4.51, 4.58, 4.43, 4.06, 4.14, 4.26, 3.69, 3.69, 3.11, 3.01, 2.69, 2.55, 2.55, 2, 1.44],
 };
-const GS_REF_MOVES = 100;           // la referencia solo usa partidas así de largas o más
 const GS_MIN_CLEAR = 5;             // partidas en cada lado para decir si un cambio es claro
 // better: 1 = mejor cuanto más alto, -1 = cuanto más bajo, 0 = ni una cosa ni la otra (sin color).
 const GS_METRICS = [
@@ -98,24 +97,6 @@ function gsAverages(entries) {
 function gsGameRows(e, avg, shared) {
   return GS_GAME_METRICS.filter(m => e[m.id] != null).map(m => ({ label: gsLabel(m, shared), value: gsFmt(e[m.id], m.dec), avg: gsFmt(avg[m.id], m.avgDec ?? m.dec), tip: gsTip(m, shared) }));
 }
-// Posición de una pérdida en GS_REF (0 = 15k), con decimales; en un tramo plano, su centro. Fuera de la tabla, -1 o GS_RANKS.length.
-function gsRankPos(id, x) {
-  const c = GS_REF[id], n = c.length;
-  if (x > c[0]) return -1;
-  if (x < c[n - 1]) return n;
-  const a = c.findIndex(v => v <= x), b = c.findLastIndex(v => v >= x);   // a <= b solo si x está en la tabla
-  return a <= b ? (a + b) / 2 : b + (c[b] - x) / (c[b] - c[a]);
-}
-function gsRankName(p) { return p < 0 ? 'menos de 15k' : p >= GS_RANKS.length ? 'élite' : GS_RANKS[Math.round(p)]; }
-// A qué rango de Fox se parece lo que pierdo: mediana de mis últimas GS_N partidas largas frente a la de cada rango.
-// lo/hi: el margen, un error típico de la mediana a cada lado. null con menos de GS_MIN_CLEAR partidas.
-function gsLevel(list, id) {
-  const v = list.filter(e => e.moves >= GS_REF_MOVES && e.la != null && e[id] != null).map(e => e[id]).slice(-GS_N), n = v.length;
-  if (n < GS_MIN_CLEAR) return { n, name: null };
-  const s = [...v].sort((a, b) => a - b), med = (s[(n - 1) >> 1] + s[n >> 1]) / 2, m = gsMean(v);
-  const se = 1.2533 * Math.sqrt(v.reduce((t, y) => t + (y - m) ** 2, 0) / (n - 1) / n);
-  return { n, name: gsRankName(gsRankPos(id, med)), lo: gsRankName(gsRankPos(id, med + se)), hi: gsRankName(gsRankPos(id, med - se)) };
-}
 // Puntos de la gráfica: {e, v, avg}; avg = media de las últimas GS_N hasta ahí (desde la quinta).
 function gsSeries(list, id) {
   const p = list.filter(e => e[id] != null).map(e => ({ e, v: e[id], avg: null }));
@@ -168,8 +149,9 @@ async function gsRefresh() {
 }
 
 // ── Pintura ──
-// entries: gsFromAi / gsFromServer; cards: fichas del histórico (para abrir una partida); shared: los segundos son de los dos.
-function gsRender(body, entries, cards, shared) {
+// entries: gsFromAi / gsFromServer; cards: fichas del histórico (para abrir una partida); shared: los segundos son de los dos;
+// rank: mi rango en ese servidor ('14k'), para la columna con lo normal en él. Contra la IA no se pasa: el rival lo elijo yo y no es comparable.
+function gsRender(body, entries, cards, shared, rank) {
   const box = psEl('details', 'margin-top:16px;'); box.id = 'gs-box'; box.open = !gsPrefs().closed;
   box.appendChild(psEl('summary', 'cursor:pointer;font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);user-select:none;', 'Rendimiento'));
   box.addEventListener('toggle', () => { if (gsPrefs().closed === box.open) gsSetPrefs({ closed: !box.open }); if (box.open) paint(); });   // al abrirlo ya tiene ancho: la gráfica se ajusta
@@ -185,7 +167,7 @@ function gsRender(body, entries, cards, shared) {
     const v = psEl('button', null, p.view === 'avg' ? 'Gráfica' : 'Medias'); v.className = 'ctrl-btn'; v.id = 'gs-view'; v.title = p.view === 'avg' ? 'Ver la evolución en una gráfica' : 'Ver las medias';
     v.addEventListener('click', () => set({ view: p.view === 'avg' ? 'chart' : 'avg' })); bar.appendChild(v);
     inner.appendChild(bar);
-    if (p.view === 'avg') { gsPaintAvg(inner, list, shared, (id) => set({ view: 'chart', metric: id })); if (shared) gsPaintLevels(inner, list); }
+    if (p.view === 'avg') gsPaintAvg(inner, list, shared, rank, (id) => set({ view: 'chart', metric: id }));
     else gsPaintChart(inner, list, shared, p.metric, sel, (id) => set({ metric: id }), (e) => { sel = e.id; paint(); }, (id) => { const c = cards.find(x => x.id === id); if (c) mgReview(c); });
     const pc = list.filter(e => e.pc).length, short = entries.filter(e => e.moves < GS_MIN_MOVES).length;
     inner.appendChild(psEl('div', 'margin-top:6px;font-size:10px;line-height:1.5;color:var(--dim2);',
@@ -197,12 +179,13 @@ function gsRender(body, entries, cards, shared) {
 }
 const gsTip = (m, shared) => m.id === 's' ? (shared ? 'Duración de la partida entre todas las jugadas, las mías y las del rival: Fox no da más detalle' : 'Lo que pensé de media en cada jugada mía') : m.tip;
 const gsLabel = (m, shared) => m.id === 's' && shared ? 'Segundos (los dos)' : m.label;
-function gsPaintAvg(box, list, shared, onRow) {
+function gsPaintAvg(box, list, shared, rank, onRow) {
+  const ri = GS_RANKS.indexOf(rank), ref = `Lo normal en un ${rank} de Fox: la media de sus partidas. Perder menos no quiere decir tener más nivel: depende también del rival y de la partida`;
   const rows = GS_METRICS.map(m => [m, gsCompare(list, m.id)]), [wa, wb] = gsWindows(list);
   const tb = psEl('table', 'border-collapse:collapse;width:100%;font-size:11px;'), num = 'padding:5px 0 5px 8px;text-align:right;white-space:nowrap;', dates = [];
-  const hr = psEl('tr'); for (const [k, t] of ['', `Últimas ${GS_N}`, 'Antes', 'Cambio'].entries()) {
+  const hr = psEl('tr'); for (const [k, t] of ['', `Últimas ${GS_N}`, 'Antes', 'Cambio', ...(ri < 0 ? [] : [rank])].entries()) {
     const th = psEl('th', (k ? num : '') + 'font-weight:normal;font-size:10px;color:var(--dim2);vertical-align:top;', t); hr.appendChild(th);
-    const when = k === 1 ? gsDates(wa) : k === 2 ? gsDates(wb) : ''; if (!when) continue;   // cada filtro compara partidas de fechas distintas
+    const when = k === 1 ? gsDates(wa) : k === 2 ? gsDates(wb) : ''; if (k === 4) th.title = ref; if (!when) continue;   // cada filtro compara partidas de fechas distintas
     const d = psEl('div', 'font-size:9px;'); th.title = when; th.appendChild(d); dates.push([d, when]);
   }
   hr.style.cursor = 'pointer'; hr.addEventListener('click', () => { for (const [d, when] of dates) d.textContent = d.textContent ? '' : when; });   // en el móvil no hay tooltip: salen al tocar la cabecera
@@ -218,28 +201,13 @@ function gsPaintAvg(box, list, shared, onRow) {
     const d = psEl('td', num + `color:${good == null ? 'var(--dim2)' : good ? 'var(--ok-bright)' : 'var(--accent)'};`, diff == null ? '–' : zero ? '=' : (diff > 0 ? '+' : '−') + Math.abs(diff).toFixed(m.dec));
     d.title = c.diff == null ? 'Todavía no hay partidas anteriores con las que comparar' : good == null ? 'Dentro de lo que suelen variar tus partidas' : good ? 'Mejora clara' : 'Empeora claramente';
     if (c.diff != null && !m.better) d.title = '';
-    tr.appendChild(d); tb.appendChild(tr);
+    tr.appendChild(d);
+    if (ri >= 0) { const n = GS_NORMAL[m.id], t = psEl('td', num + 'color:var(--dim);', n ? gsFmt(n[ri], m.dec) : ''); if (n) t.title = ref; tr.appendChild(t); }
+    tb.appendChild(tr);
   }
   box.appendChild(tb);
   const n = list.some(e => e.pc) ? wa.length : 0;
   if (wb.length < GS_N || !n) box.appendChild(psEl('div', 'margin-top:6px;font-size:10px;line-height:1.5;color:var(--gold);', !n ? 'Aún no hay partidas analizadas en el PC' : `Todavía pocas partidas analizadas: ${n} frente a ${wb.length}`));
-}
-// Solo en los servidores: contra la IA, el nivel del rival lo elijo yo y la comparación no vale.
-function gsPaintLevels(box, list) {
-  const wrap = psEl('div', 'margin-top:14px;'); wrap.id = 'gs-levels';
-  wrap.appendChild(psEl('div', 'font-size:10px;color:var(--dim2);margin-bottom:2px;', 'Pierdes los puntos de un…'));
-  const tb = psEl('table', 'border-collapse:collapse;width:100%;font-size:11px;');
-  for (const [id, label] of [['la', 'Toda la partida'], ['l0', 'Apertura'], ['l1', 'Medio juego'], ['l2', 'Final']]) {
-    const r = gsLevel(list, id), tr = psEl('tr', 'border-top:1px solid var(--border);'); tr.dataset.gsLevel = id;
-    tr.appendChild(psEl('td', 'padding:5px 0;color:var(--dim);', label));
-    tr.appendChild(psEl('td', 'padding:5px 0 5px 8px;text-align:right;white-space:nowrap;', r.name || '–'));
-    tr.appendChild(psEl('td', 'padding:5px 0 5px 8px;text-align:right;white-space:nowrap;font-size:10px;color:var(--dim2);',
-      !r.name ? `faltan partidas (${r.n} de ${GS_MIN_CLEAR})` : r.lo === r.hi ? `${r.n} partidas` : `entre ${r.lo} y ${r.hi}`));
-    tb.appendChild(tr);
-  }
-  wrap.appendChild(tb);
-  wrap.appendChild(psEl('div', 'margin-top:4px;font-size:10px;line-height:1.5;color:var(--dim2);', `Frente a partidas de Fox de cada rango · tus últimas ${GS_N} de ${GS_REF_MOVES} jugadas o más`));
-  box.appendChild(wrap);
 }
 function gsPaintChart(box, list, shared, metric, sel, onMetric, onPoint, onOpen) {
   const m = GS_METRICS.find(x => x.id === metric), pts = gsSeries(list, metric);

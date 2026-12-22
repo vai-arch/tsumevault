@@ -1,6 +1,6 @@
 # Puntos perdidos por jugada según el rango (Fox)
 
-Copia de los datos que usa la columna «Nivel» de Rendimiento (docs/WORKPLAN_PARTIDAS.md, 10.6), por si la fuente desaparece.
+Copia de los datos que usa la columna de mi rango en Rendimiento (docs/WORKPLAN_PARTIDAS.md, 10.6), por si la fuente desaparece.
 
 - **Fuente:** https://github.com/JJLDonley/GoRankData (commit `e0fd710`; tablas del 2026-12-15, curvas del 2026-12-10). Es el proyecto de un particular, no un estudio revisado.
 - **Se actualiza:** sí, varias veces en diciembre de 2026. Esta copia no cambia sola.
@@ -10,7 +10,7 @@ Copia de los datos que usa la columna «Nivel» de Rendimiento (docs/WORKPLAN_PA
 - **Tope:** 30 puntos por jugada. No lo dicen; sale de recalcular las 108 medias de sus 14 partidas publicadas jugada a jugada (error máximo, 0,005).
 - **Su «Accuracy» no es la de KaTrain** ni la de nuestra app: mide las visitas de la jugada hecha frente a las de la mejor. No se puede comparar con la nuestra, y por eso no está aquí.
 
-## Mediana de las partidas de cada rango (la que usa la app)
+## Mediana de las partidas de cada rango
 
 | Rango | Toda la partida | Apertura (1–60) | Medio juego (61–150) | Final (151 y después) |
 |---|---|---|---|---|
@@ -42,6 +42,8 @@ Copia de los datos que usa la columna «Nivel» de Rendimiento (docs/WORKPLAN_PA
 | Top pro | 0,47 | 0,20 | 0,61 | 0,43 |
 
 ## Media
+
+La que usa la app, de 15k a 9d: mis números de Rendimiento también son medias.
 
 | Rango | Toda la partida | Apertura (1–60) | Medio juego (61–150) | Final (151 y después) | Partidas |
 |---|---|---|---|---|---|

@@ -196,6 +196,12 @@ class El {
   run('closePlayStats(); openPlayStats()'); check('al abrir de nuevo, sin marca y arriba', marks().length === 0 && els['ai-stats-body'].scrollTop === 0);
   run('closePlayStats(); gmCurrentGame = { name: "x" }; mgBackToList()'); check('partida de una colección: no hay vuelta', !run('playStatsOpen()') && run('gmActive = true, mgCanGoBack()') === false);
 
+  // ── mi rango llega a Rendimiento ──
+  const uid = run('foxAccount().account'), third = () => { run('openPlayStats()'); const t = els['ai-stats-body'].all().filter(e => e.tag === 'tr')[0]; return t ? t.children.map(e => e.textContent)[4] : 'sin tabla'; };
+  ctx.__u = uid; run("foxSt.data = { uid: __u, rank: '14k', seq: '-+', window: 12 }"); check('Rendimiento lleva la columna de mi rango de Fox', !!uid && third() === '14k', third());
+  run("foxSt.data = { uid: '1', rank: '9k' }"); check('el rango de otro usuario no vale', third() === undefined, third());
+  run('foxSt.data = null'); check('sin rango no hay columna', third() === undefined, third());
+
   console.log(`\n${fails.length ? 'FALLOS: ' + fails.length : 'RESULTADO MY_GAMES: TODO OK'}`);
   process.exit(fails.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

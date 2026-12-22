@@ -80,23 +80,14 @@ class El {
   const tk = (a, b) => J(run(`gsTicks(${a}, ${b})`));
   check('eje con números redondos que abarcan los datos', tk(37, 62) === '[30,40,50,60,70]' && tk(0.4, 2.3) === '[0,0.5,1,1.5,2,2.5]' && tk(5, 5) === '[4,4.5,5,5.5,6]' && tk(0, 4) === '[0,1,2,3,4]', [tk(37, 62), tk(0.4, 2.3), tk(5, 5), tk(0, 4)]);
 
-  // ── nivel parecido (docs/REFERENCIA_NIVELES.md) ──
-  const md = rd('docs/REFERENCIA_NIVELES.md').split('## Media\n')[0].split('\n').filter(l => /^\| (\d+[kd]|Pro|Top pro) /.test(l)).map(l => l.split('|').slice(2, 6).map(x => +x.trim().replace(',', '.')));
-  const ref = run('GS_REF'), K = ['la', 'l0', 'l1', 'l2'];
-  check('la tabla del código es la del documento, y siempre baja', md.length === 26 && run('GS_RANKS.length') === 26 && K.every((k, j) => ref[k].length === 26 && ref[k].every((v, i) => Math.abs(v - md[i][j]) < 0.0051 && (!i || v <= ref[k][i - 1]))));
-  const pos = (id, x) => run(`gsRankPos('${id}', ${x})`), nm = (id, x) => run(`gsRankName(gsRankPos('${id}', ${x}))`);
-  check('posición: exacta, entre dos, tramo plano por su centro y fuera', pos('l0', 2.37) === 0 && Math.abs(pos('l0', 2.275) - 0.5) < 1e-9 && pos('la', 3.62) === 3.5 && pos('la', 9) === -1 && pos('la', 0.1) === 26);
-  check('nombres', nm('l0', 1.85) === '12k' && nm('l2', 4.63) === '14k' && nm('la', 0.8) === '9d' && nm('la', 0.57) === 'pro' && nm('la', 9) === 'menos de 15k' && nm('la', 0.1) === 'élite', [nm('l0', 1.85), nm('l2', 4.63), nm('la', 0.8)]);
-  const lv = (v, o) => { ctx.__l = v.map((x, i) => E(i + 1, Object.assign({ l0: x }, o))); return run("gsLevel(__l, 'l0')"); };
-  check('mediana, no media: una partida desastrosa no hunde el nivel', lv([1.85, 1.85, 1.85, 1.85, 1.85, 1.85, 9]).name === '12k');
-  r = lv([1.5, 1.7, 1.85, 2.0, 2.2]); check('con su margen a cada lado', r.name === '12k' && r.lo === '13k' && r.hi === '9k' && r.n === 5, J(r));
-  check('menos de 5: no se dice', lv([1.85, 1.85, 1.85, 1.85]).name === null); check('las de menos de 100 jugadas no valen', lv(seq(8, () => 1.85), { moves: 99 }).n === 0);
-  check('números de antes del cambio de cortes: no se comparan', lv(seq(8, () => 1.85), { la: null }).n === 0);
-  r = lv([...seq(5, () => 2.37), ...seq(10, () => 1.21)]); check('solo las 10 últimas', r.n === 10 && r.name === '1k', J(r));
+  // ── lo normal en cada rango (docs/REFERENCIA_NIVELES.md) ──
+  const md = rd('docs/REFERENCIA_NIVELES.md').split('## Media\n')[1].split('\n').filter(l => /^\| \d+[kd] /.test(l)).map(l => l.split('|').slice(1, 6).map(x => x.trim().replace(',', '.')));
+  const ref = run('GS_NORMAL');
+  check('la tabla del código es la de medias del documento', md.length === 24 && J(run('GS_RANKS')) === J(md.map(r => r[0])) && ['la', 'l0', 'l1', 'l2'].every((k, j) => J(ref[k]) === J(md.map(r => +r[j + 1]))));
 
   // ── pintura ──
   const list = seq(24, i => E(i + 1, { acc: i < 14 ? 40 + i % 3 : 55 + i % 3, l0: i < 14 ? 1 + i % 2 / 10 : 2 + i % 2 / 10, l1: i % 5, s: i < 14 ? 5 + i % 2 / 10 : 9 + i % 2 / 10, kind: 'even' })); ctx.__list = list; ctx.__cards = list.map(e => ({ id: e.id }));
-  const paint = (shared = false, l = '__list') => { root = new El('div'); ctx.__root = root; run(`gsRender(__root, ${l}, __cards, ${shared})`); return root; };
+  const paint = (shared = false, l = '__list', rank) => { root = new El('div'); ctx.__root = root; run(`gsRender(__root, ${l}, __cards, ${shared}, ${J(rank)})`); return root; };
   const row = (id) => root.all(e => e.dataset.gsRow === id)[0], cell = (id, k) => row(id).children[k];
   paint();
   const head = () => root.all(e => e.tag === 'tr')[0];
@@ -109,10 +100,13 @@ class El {
   check('sin cambio: =', cell('l2', 3).textContent === '=');
   check('los segundos nunca llevan color', cell('s', 3).textContent === '+4.1' && cell('s', 3).style.cssText.includes('--dim2'), cell('s', 3).textContent);
   check('en Fox se avisa de que los segundos son de los dos', paint(true) && cell('s', 0).textContent === 'Segundos (los dos)' && row('s').title.includes('del rival'));
-  const LV = (id) => root.all(e => e.dataset.gsLevel === id)[0].children.map(c => c.textContent).join('|');
-  paint(false); check('contra la IA no sale el nivel', !root.all(e => e.id === 'gs-levels').length);
-  ctx.__lvl = seq(10, i => E(i + 1, { la: 3.4 + i / 20, l0: 1.85, l1: null, l2: i < 3 ? 4 : null })); paint(true, '__lvl');
-  check('nivel por fase, con margen o lo que falta', LV('la').startsWith('Toda la partida|12k|entre 1') && LV('l0') === 'Apertura|12k|10 partidas' && LV('l1') === 'Medio juego|–|faltan partidas (0 de 5)' && LV('l2') === 'Final|–|faltan partidas (3 de 5)', [LV('la'), LV('l0'), LV('l1'), LV('l2')].join(' // '));
+  const cols = () => root.all(e => e.tag === 'tr').map(t => t.children.length).join(), normal = () => ['acc', 'la', 'l0', 'l1', 'l2', 'bl', 'rp', 's'].map(k => cell(k, 4).textContent).join('|');
+  paint(true, '__list', '14k'); check('mi rango: lo normal en él, solo en los puntos perdidos', head().children[4].textContent === '14k' && normal() === '|4.44|2.31|5.10|5.59|||' && cols() === '5,5,5,5,5,5,5,5,5', [normal(), cols()]);
+  check('su tooltip dice de dónde sale y qué no significa; las celdas vacías no lo llevan', [head().children[4], cell('la', 4)].every(e => /14k de Fox/.test(e.title) && /no quiere decir/.test(e.title)) && !cell('acc', 4).title);
+  head().on.click(); check('tocar la cabecera no le pone fechas', head().children[4].textContent === '14k' && head().children[1].textContent.includes('nov'));
+  paint(true, '__list', '9d'); check('el último rango de la tabla', normal() === '|0.98|0.36|1.15|1.44|||', normal());
+  check('sin rango o fuera de la tabla: sin columna', [undefined, '18k', '?'].every(k => { paint(true, '__list', k); return cols() === '4,4,4,4,4,4,4,4,4'; }));
+  check('ya no se da un nivel', !/Pierdes los puntos|entre \d/.test(root.textContent));
   paint(true);
   row('l1').on.click();
   const pref = () => JSON.parse(store.play_stats_rend);
