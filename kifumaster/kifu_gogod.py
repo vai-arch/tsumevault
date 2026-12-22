@@ -236,8 +236,18 @@ def player_resolver(con, cands, aliases):
     return players
 
 
+def resultado(r):
+    """Resultado comparable («b+1.50» → «B+1.5»); None si no dice quién ganó."""
+    r = re.sub(r"\s+", "", r or "").upper()
+    if not winner(r):
+        return None
+    m = re.fullmatch(r"([BW]\+)(\d+(?:\.\d+)?)", r)
+    return m.group(1) + f"{float(m.group(2)):g}" if m else r
+
+
 def match(con, gd_games, cands, aliases):
-    """Devuelve (casadas {id_kifumaster: partida GoGoD}, informe)."""
+    """Devuelve (casadas {id_kifumaster: partida GoGoD}, informe). Si hay varias posibles (los mismos dos jugadores dos veces
+    el mismo día, una con los colores cambiados), decide la que coincide en colores y resultado exacto; si no hay UNA, dudosa."""
     players = player_resolver(con, cands, aliases)
     pname = dict(con.execute("SELECT id, name FROM ar_players"))
 
@@ -270,6 +280,10 @@ def match(con, gd_games, cands, aliases):
         pending.append((g, B, W))
     # Por pasadas: primero todas las de fecha exacta, luego ±1 día, luego ±2, sin reutilizar partidas de kifumaster
     # ya asignadas (si los mismos jugadores juegan varias veces en pocos días —una final—, cada una casa con la suya).
+    def clavada(g, B, W, gid):
+        k = kinfo[gid]
+        return k["b"] in B and k["w"] in W and resultado(g["re"]) is not None and resultado(g["re"]) == resultado(k["res"])
+
     matched, taken = {}, set()
     for k in DAY_SHIFTS:
         claims, still = collections.defaultdict(list), []
@@ -284,16 +298,25 @@ def match(con, gd_games, cands, aliases):
                 still.append((g, B, W))
                 continue
             if len(ids) > 1:
-                ambiguous_gd.append((g, sorted(ids)))
-                continue
+                buenas = [i for i in ids if clavada(g, B, W, i)]
+                buenas = buenas if len(buenas) < 2 else [i for i in buenas if kinfo[i]["visible"]]
+                if len(buenas) != 1:
+                    ambiguous_gd.append((g, sorted(ids)))
+                    continue
+                ids = set(buenas)
             gid = next(iter(ids))
             a, b = winner(kinfo[gid]["res"]), winner(g["re"])
             if a and b and a != b:
                 disagree.append((g, gid))
                 continue
-            claims[gid].append(g)
-        for gid, gs in claims.items():
+            claims[gid].append((g, B, W))
+        for gid, todas in claims.items():
             taken.add(gid)
+            gs = [g for g, _, _ in todas]
+            if len(gs) > 1:                                  # GoGoD guarda aparte las versiones dudosas de una partida («…VAR»)
+                gs = [g for g in gs if not g["fn"].upper().endswith("VAR")] or gs
+            if len(gs) > 1:
+                gs = [g for g, B, W in todas if g in gs and clavada(g, B, W, gid)] or gs
             if len(gs) == 1:
                 matched[gid] = gs[0]
             elif gs[0].get("moves") and all(g.get("moves") == gs[0]["moves"] for g in gs):

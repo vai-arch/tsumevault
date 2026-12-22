@@ -55,7 +55,7 @@ game(H("c"), "2025-10-05", 3, 4, "B+1.5", 2)    # Shin Jinseo vía variante; Par
 game(H("d"), "2025-10-06", 5, 6, "W+R", 2)      # Yuuki/Yuki y marca (Sr.)
 game(H("e"), "2025-10-07", 7, 3, "B+R", 2)      # Kim Junghyun solo con gogod_alias.txt
 game(H("f"), "2025-10-08", 1, 2, "B+R", 1)      # ganador distinto en GoGoD → no
-game(H("g"), "2025-10-09", 1, 2, "B+R", 1)      # dos el mismo día → ambiguas
+game(H("g"), "2025-10-09", 1, 2, "B+R", 1)      # dos el mismo día con los colores cambiados → se distinguen
 game(H("h"), "2025-10-09", 2, 1, "W+R", 1)
 game(H("i"), "2025-10-10", 8, 9, "B+R", 3, vis=0)   # oculta
 game(H("j"), "2025-10-11", 8, 9, "W+R", 1)      # ya tiene SGF a mano
@@ -106,11 +106,30 @@ def run(*a):
     return rc, out.getvalue()
 dst = lambda gid, t="meijin/50": os.path.join(DATA, "lists", *t.split("/"), gid + ".sgf")
 
+# ── dudosas (match a secas) ──
+check("resultado comparable", [kg.resultado(x) for x in ("b+1.50", "W + R", "B+3", "Void", "", None)] == ["B+1.5", "W+R", "B+3", None, None, None])
+mc = sqlite3.connect(":memory:")
+mc.executescript("CREATE TABLE ar_players (id INTEGER, name TEXT); CREATE TABLE ar_player_aliases (alias TEXT, player_id INTEGER, script TEXT);"
+                 "CREATE TABLE ar_games (id TEXT, date TEXT, black_id INTEGER, white_id INTEGER, result TEXT, visible INTEGER, sgf_path TEXT);"
+                 "INSERT INTO ar_players VALUES (1,'Won Sungjin'),(2,'Shin Jinseo');")
+def casa(km, gd):
+    mc.execute("DELETE FROM ar_games"); mc.executemany("INSERT INTO ar_games VALUES (?,'2024-01-18',?,?,?,?,'x')", km)
+    n = {1: "Won Sungjin", 2: "Shin Jinseo"}
+    m, rep = kg.match(mc, [{"fn": f, "pb": n[b], "pw": n[w], "date": "2024-01-18", "re": r} for f, b, w, r in gd], {}, [])
+    return {k: v["fn"] for k, v in m.items()}
+check("dos el mismo día en las dos fuentes: cada una con la suya", casa([("x", 1, 2, "W+R", 1), ("y", 2, 1, "B+R", 1)], [("1", 1, 2, "W+R"), ("2", 2, 1, "B+R")]) == {"x": "1", "y": "2"})
+check("mismos colores: decide el resultado exacto", casa([("x", 1, 2, "B+2.5", 1)], [("1", 1, 2, "B+R"), ("2", 1, 2, "B+2.5")]) == {"x": "2"})
+check("ninguna coincide del todo: sigue dudosa", casa([("x", 1, 2, "B+3.5", 1), ("y", 2, 1, "B+R", 1)], [("1", 2, 1, "B+2.5")]) == {})
+check("dos iguales: sigue dudosa", casa([("x", 1, 2, "B+R", 1), ("y", 1, 2, "B+R", 1)], [("1", 1, 2, "B+R")]) == {})
+check("dos iguales, una oculta: la visible", casa([("x", 1, 2, "B+R", 1), ("y", 1, 2, "B+R", 0)], [("1", 1, 2, "B+R")]) == {"x": "1"})
+check("la versión VAR de GoGoD no compite", casa([("x", 1, 2, "W+R", 1)], [("1", 1, 2, "W+R"), ("1VAR", 1, 2, "W+R")]) == {"x": "1"})
+check("sin resultado no se adivina", casa([("x", 1, 2, None, 1), ("y", 2, 1, None, 1)], [("1", 1, 2, "")]) == {})
+
 # ── simulación ──
 rc, out = run("--simular")
 check("simulación: termina bien y no copia nada", rc == 0 and not os.path.exists(dst(H("a"))) and not os.path.exists(os.path.join(DATA, "gogod_origen.txt")), out)
 check("simulación: deja informe", any(n.startswith("gogod_") for n in os.listdir(os.path.join(DATA, "logs"))))
-check("simulación: cuenta las que se copiarían (a, b, c, d, n)", "nuevas que se copiarían: 5" in out, out)
+check("simulación: cuenta las que se copiarían (a, b, c, d, g, n)", "nuevas que se copiarían: 6" in out, out)
 
 # ── de verdad ──
 rc, out = run()
@@ -121,7 +140,7 @@ check("nombres por el diccionario de GoGoD (variante y hangeul)", os.path.exists
 check("Yuuki/Yuki y marca (Sr.) → copiada", os.path.exists(dst(H("d"), "kbl/2025")))
 check("sin gogod_alias.txt, Kim Cheong-hyeon no casa", not os.path.exists(dst(H("e"), "kbl/2025")))
 check("ganador distinto → no se copia", not os.path.exists(dst(H("f"))))
-check("dos de kifumaster el mismo día → ambigua, no se copia", not os.path.exists(dst(H("g"))) and not os.path.exists(dst(H("h"))))
+check("dos de kifumaster el mismo día con los colores cambiados → la que coincide en colores y resultado", os.path.exists(dst(H("g"))) and not os.path.exists(dst(H("h"))))
 check("dos de GoGoD con la misma fecha para la misma → ambigua, no se copia", not os.path.exists(dst(H("m"))))
 check("una de GoGoD a fecha exacta y otra a un día para la misma → gana la exacta", os.path.exists(dst(H("n"))) and "2025-10-25b" in read(dst(H("n"))))
 check("partida oculta (otros) → nada", not any(H("i") in n for _, _, fs in os.walk(os.path.join(DATA, "lists")) for n in fs))
@@ -132,11 +151,11 @@ check("gogod_origen.txt con las copiadas y su partida de GoGoD", all(f"{H(c)}\t{
       and H("j") not in orig, orig)
 log = read(os.path.join(DATA, "logs", sorted(n for n in os.listdir(os.path.join(DATA, "logs")))[-1]))
 check("informe: jugadores sin equivalente, ganador distinto y ambiguas", "Kim Cheong-hyeon" in log and "Nadie Nadie" in log and "2025-10-08a" in log
-      and "2025-10-09a" in log and H("m") in log and "ya tenía SGF puesto a mano (no se toca): 1" in log, log[-1500:])
+      and H("m") in log and "ya tenía SGF puesto a mano (no se toca): 1" in log, log[-1500:])
 
 # ── segunda pasada: no repite nada ──
 rc, out2 = run()
-check("segunda pasada: nada nuevo y reconoce las ya copiadas", "nuevas copiadas: 0" in out2 and "ya copiada de GoGoD: 5" in out2, out2)
+check("segunda pasada: nada nuevo y reconoce las ya copiadas", "nuevas copiadas: 0" in out2 and "ya copiada de GoGoD: 6" in out2, out2)
 check("segunda pasada: gogod_origen.txt no duplica líneas", read(os.path.join(DATA, "gogod_origen.txt")).count(H("a")) == 1)
 
 # ── gogod_alias.txt ──
