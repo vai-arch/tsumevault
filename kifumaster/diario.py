@@ -23,8 +23,9 @@ En el servidor:
   y deja data/estado_diario.json (lo enseña la app en el estado del servidor).
 En el PC:
   1. bajar             del servidor: SGF nuevos, archive.db, estado de GtE e índice de kifubara, copias de seguridad
-     subir_fotos       las fotos de jugadores de data/fotos que el servidor aún no tiene
      fotos_faltan      data/fotos_faltan.csv: nombre y dirección de las fotos de jugadores que aún no están en el servidor
+     descargar_fotos   las de ese CSV, a data/fotos (script de Victor)
+     subir_fotos       las fotos de jugadores de data/fotos que el servidor aún no tiene
   2. colecciones       lo que falta y ya está en GoGoD o Brouwer, en este PC
   3. kifubara_cruce    qué falta todavía y está en kifubara (kifubara.txt)
   4. kifubara_bajar    hasta 100 SGF al día con tu sesión (abre el Chrome de kifubara_chrome.bat si no está)
@@ -67,10 +68,9 @@ def steps_servidor(solo_catalogo=False):
             ("gte_bajar", script("gte_bajar.py"), False, False),
             ("playgo_bajar", script("playgo_bajar.py"), False, False),
             ("jugadores_bajar", script("jugadores_bajar.py"), False, False),   # fichas: goratings y Wikidata una vez por semana
-            ("descargar_fotos", script("descargar_fotos.py"), False, False),
             ("kifu_build (2)", script("kifu_build.py"), True, False),
             ("publicar", publicar, False, True)]
-            
+
 
 def _fotos_servidor():
     """{clave} de las fotos que hay ahora mismo en el servidor."""
@@ -119,13 +119,12 @@ def fotos_faltan(log):
 
 def steps_pc(upload=True):
     import kifu_sync
-    s = [("bajar", kifu_sync.bajar, True, False)]
+    s = [("bajar", kifu_sync.bajar, True, False),
+         ("fotos_faltan", fotos_faltan, False, True)]
     if upload:
-        s.append(("fotos_faltan", fotos_faltan, False, True))
         s.append(("descargar_fotos", script("descargar_fotos.py"), False, True))
         s.append(("subir_fotos", subir_fotos, False, True))
-
-    s += [("colecciones", script("colecciones.py"), False, True),
+    s += [("colecciones", script("colecciones.py"), False, True),      # antes que kifubara: lo que ya es tuyo no se le pide
           ("kifubara_cruce", script("kifubara_cruce.py", "--todas"), False, True),
           ("kifubara_bajar", script("kifubara_bajar.py"), False, True)]
     if upload:

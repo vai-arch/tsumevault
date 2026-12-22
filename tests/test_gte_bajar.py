@@ -78,7 +78,7 @@ names = lambda plan: [st[0] for st in plan]
 check("diario servidor: pasos en orden", names(diario.steps_servidor()) == ["gte_leer", "playgo_leer", "kifubara_crawl", "kifu_build", "playgo_cruce",
                                                                      "gte_bajar", "playgo_bajar", "jugadores_bajar", "kifu_build (2)", "publicar"])
 check("diario servidor --solo-catalogo", names(diario.steps_servidor(True)) == ["kifu_build", "publicar"])
-check("diario PC: pasos en orden", names(diario.steps_pc()) == ["bajar", "subir_fotos", "fotos_faltan", "colecciones", "kifubara_cruce", "kifubara_bajar", "subir", "catálogo (servidor)", "marcar"])
+check("diario PC: pasos en orden", names(diario.steps_pc()) == ["bajar", "fotos_faltan", "descargar_fotos", "subir_fotos", "colecciones", "kifubara_cruce", "kifubara_bajar", "subir", "catálogo (servidor)", "marcar"])
 check("diario PC --sin-subir: solo bajar y kifubara", names(diario.steps_pc(upload=False)) == ["bajar", "fotos_faltan", "colecciones", "kifubara_cruce", "kifubara_bajar"])
 check("diario: todos los scripts existen", all(callable(st[1]) or os.path.exists(st[1][1]) for st in diario.steps_servidor() + diario.steps_pc()))
 ran = []
@@ -93,12 +93,12 @@ res = diario.run(plan, lambda m: None, runner=fake("kifu_build.py"))
 check("diario: si kifu_build falla no se publica", dict((n, c) for n, c, _ in res)["publicar"] is None and "publicar" not in ran)
 ran.clear()
 logs = []
-plan_pc = [("bajar", lambda log: (_ for _ in ()).throw(RuntimeError("sin red")), True, False)] + [st for st in diario.steps_pc()[4:6]] + \
+plan_pc = [("bajar", lambda log: (_ for _ in ()).throw(RuntimeError("sin red")), True, False)] + [st for st in diario.steps_pc()[5:7]] + \
           [("subir", lambda log: print("hola desde subir") or 0, False, False)]
 res = diario.run(plan_pc, lambda m: (logs.append(m), print(m, file=sys.__stdout__)), runner=fake("nada"))   # como el log de verdad
 check("diario PC: si bajar falla no se hace kifubara, pero sí se sube; los print de un paso van al registro",
       dict((n, c) for n, c, _ in res) == {"bajar": -1, "kifubara_cruce": None, "kifubara_bajar": None, "subir": 0} and "hola desde subir" in logs, (res, logs))
-res = diario.run([("bajar", lambda log: {"archive_db": True, "estado": 72}, True, False)] + [st for st in diario.steps_pc()[4:5]],
+res = diario.run([("bajar", lambda log: {"archive_db": True, "estado": 72}, True, False)] + [st for st in diario.steps_pc()[5:6]],
                  lambda m: None, runner=fake("nada"))
 check("diario PC: bajar devuelve un resumen (dict) → ok, y kifubara se hace", dict((n, c) for n, c, _ in res) == {"bajar": 0, "kifubara_cruce": 0}, res)
 # publicar: copia atómica
