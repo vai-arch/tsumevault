@@ -32,7 +32,6 @@ CDP = os.environ.get("KIFUBARA_CDP", "http://127.0.0.1:9222")
 DAILY_MAX = 100                                   # lo pactado con kifubara: no subir
 DELAY = (15.0, 30.0)
 MAX_FAILS_IN_ROW = 3
-MAX_LIMITE_SEGUIDAS = 10            # rechazadas por ser de GoGoD: van juntas (mismo torneo y época) y no es un fallo; el resto sí baja
 LINE = re.compile(r"^([0-9a-f]{32})\s+(\S+/games/([0-9a-f-]{36}))\b(.*)$", re.I)
 LIMITE = "límite gogod"
 PERMANENT = {"http 400", "http 404", "http 410", LIMITE}   # no está: no volver a pedirla (salvo --reintentar). La limitada, a su ritmo: una al día
@@ -191,7 +190,7 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
         for d, gid, uuid, desc in (todo + ([] if gastada else una[:1]))[:budget]:
             log(f"  bajaría {os.path.relpath(d, lists)}\\{gid}.sgf  {desc}")
         return 0
-    saved, fails, seguidas = 0, 0, 0
+    saved, fails = 0, 0
     try:
         for i, (d, gid, uuid, desc) in enumerate((todo + una[:1])[:budget]):
             if i >= len(todo) and gastada:
@@ -209,11 +208,6 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
                 append_ledger([stamp, gid, uuid, LIMITE], ledger)   # el límite es de esa partida: se sigue con las demás
                 gastada = True
                 log(f"  {gid}: es de GoGoD (kifubara solo deja 1 al día), se salta")
-                seguidas += 1
-                if seguidas >= MAX_LIMITE_SEGUIDAS:           # tantas seguidas ya no parece cosa de cada partida: no se insiste
-                    if estado is not None:
-                        estado["pausa"] = True
-                    raise Stop(f"{seguidas} partidas seguidas con el límite de GoGoD: sigue mañana")
                 continue
             if status == 429:
                 append_ledger([stamp, gid, uuid, "http 429"], ledger)
@@ -242,7 +236,7 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
                     with open(dst, "wb") as f:
                         f.write(body)
                 append_ledger([stamp, gid, uuid, "ok"], ledger)
-                saved, fails, seguidas = saved + 1, 0, 0
+                saved, fails = saved + 1, 0
                 log(f"  {saved:3d} {os.path.relpath(d, lists)}\\{gid}.sgf  {desc}")
             if fails >= MAX_FAILS_IN_ROW:
                 raise Stop(f"{fails} fallos seguidos; se para")

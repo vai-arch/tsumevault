@@ -200,9 +200,9 @@ check("429 que nombra GoGoD: se salta esa y sigue", n == 1 and "Parado" not in o
 reset(); write_lists({"t/e": list(range(31, 37))}); est = {}
 f = Fake({i: (429, LIMIT) for i in range(31, 36)}); n, out, _ = go(f, estado=est)
 check("cinco de GoGoD seguidas y una normal: baja la normal", n == 1 and len(f.calls) == 6 and "Parado" not in out and not est, (f.calls, out))
-reset(); write_lists({"t/e": list(range(31, 50))}); est = {}
+reset(); write_lists({"t/e": list(range(31, 51))}); est = {}
 f = Fake({i: (429, LIMIT) for i in range(31, 50)}); n, out, _ = go(f, estado=est)
-check("diez seguidas: para hasta mañana", len(f.calls) == 10 and est.get("pausa"), (f.calls, out))
+check("diecinueve de GoGoD seguidas: tampoco para", n == 1 and len(f.calls) == 20 and "Parado" not in out and not est, (len(f.calls), out))
 reset(); write_lists({"t/e": [31, 32]}); est = {}
 f = Fake({31: (429, b"<html><head><title>x</title></head><body><h1>Daily download limit reached</h1><script>a()</script>Try again later</body></html>")}); n, out, _ = go(f, estado=est)
 check("429 general: para, y el registro dice qué partida y qué contestó", len(f.calls) == 1 and est.get("pausa") and "Daily download limit reached Try again later" in out and uid(31) in out and "a()" not in out, out)
