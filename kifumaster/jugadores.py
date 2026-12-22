@@ -22,6 +22,7 @@ Cómo se enlaza (en este orden):
   3. goratings: por su id en Wikidata si lo tiene; si no, por el nombre latino, y la bandera para desempatar.
 No se baja ninguna foto (solo se apunta su dirección, photo_url): Victor puede poner las suyas en fotos_jugadores.txt (en el servidor, junto a arreglos.json).
 """
+import csv
 import glob
 import html
 import html.parser
@@ -306,12 +307,37 @@ def clave_foto(nombre):
 FOTO_EXT = (".jpg", ".jpeg", ".png", ".webp")          # las mismas que server/archive_players.py
 
 
+def claves_de(ficheros):
+    """{clave} de una lista de nombres de fichero: el nombre sin extensión de los que son una foto."""
+    return {b for b, ext in map(os.path.splitext, ficheros) if ext.lower() in FOTO_EXT}
+
+
 def fotos_puestas(fotos_dir):
     """{clave} de las fotos que hay en la carpeta (el nombre sin extensión); vacío si la carpeta no está."""
     if not fotos_dir or not os.path.isdir(fotos_dir):
         return set()
-    return {b for b, ext in map(os.path.splitext, os.listdir(fotos_dir)) if ext.lower() in FOTO_EXT
-            and os.path.isfile(os.path.join(fotos_dir, b + ext)) and not os.path.islink(os.path.join(fotos_dir, b + ext))}
+    return claves_de(e.name for e in os.scandir(fotos_dir) if e.is_file(follow_symlinks=False))
+
+
+def escribir_fotos_faltan(con, puestas, ruta):
+    """CSV (con «;» y BOM, para Excel) de los jugadores con dirección de foto que aún no la tienen en la carpeta: el nombre que
+    hay que ponerle y la dirección, por orden de ranking. puestas: {clave} de las que ya están. Devuelve cuántas faltan."""
+    filas = []
+    for key, url, ficha, nombre, puesto in con.execute("""SELECT k.key, i.photo_url, i.links, p.name, i.rank FROM ar_player_info i
+            JOIN ar_players p ON p.id = i.player_id JOIN ar_photo_keys k ON k.player_id = p.id
+            WHERE i.photo_url IS NOT NULL ORDER BY i.rank IS NULL, i.rank, p.name"""):
+        if key in puestas:
+            continue
+        ext = os.path.splitext(urllib.parse.urlsplit(url).path)[1].lower()
+        ficha = next((u for u in json.loads(ficha or "[]") if es_ficha_baduk(u)), "")
+        filas.append((key + (ext if ext in FOTO_EXT else ".jpg"), url, nombre, "" if puesto is None else puesto, ficha))
+    tmp = ruta + ".tmp"
+    with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f, delimiter=";")
+        w.writerow(("nombre_fichero", "url_foto", "jugador", "puesto", "ficha"))
+        w.writerows(filas)
+    os.replace(tmp, ruta)
+    return len(filas)
 
 
 def claves_foto(con, anterior=None, hoy=None, fotos_dir=None):

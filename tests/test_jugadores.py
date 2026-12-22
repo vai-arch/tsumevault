@@ -178,6 +178,23 @@ n = jugadores.claves_foto(kc, VIEJA2, "2027-01-04")
 check("claves: si vuelve, recupera la suya", n == 0 and kc.execute("SELECT player_id FROM ar_photo_keys WHERE key = 'sin-partidas'").fetchone()[0] == 16)
 kc.close()
 
+# fotos_faltan.csv, como lo hace diario.bat (sin ssh: se sustituye)
+import csv, diario, kifu_upload
+c = sqlite3.connect(DB)
+jugadores.claves_foto(c, None, "2026-12-21")
+c.execute("UPDATE ar_player_info SET photo_url = ? WHERE player_id = 5", (BASE + "ChoiJ.png",)); c.commit(); c.close()
+_ssh, _data, diario.DATA = kifu_upload.ssh, diario.DATA, DATA
+def faltan(ls):
+    kifu_upload.ssh = lambda cmd, **k: ls
+    cod = diario.fotos_faltan(lambda *a: None)
+    with open(os.path.join(DATA, "fotos_faltan.csv"), encoding="utf-8-sig", newline="") as f:
+        return cod, list(csv.reader(f, delimiter=";"))
+cod, filas_f = faltan("")
+check("fotos_faltan: nombre y dirección, por ranking, con la extensión de la foto; sin foto en la web no sale", cod == 0 and filas_f[1:] == [
+    ["shin-jinseo.jpg", BASE + "SinJinS.jpg", "Shin Jinseo", "1", FICHA], ["choi-jeong.png", BASE + "ChoiJ.png", "Choi Jeong", "4", ""]], filas_f)
+check("fotos_faltan: la que ya está en el servidor no sale", [r[0] for r in faltan("shin-jinseo.JPG\nnotas.txt\n")[1][1:]] == ["choi-jeong.png"])
+kifu_upload.ssh, diario.DATA = _ssh, _data
+
 # has_photo: si la foto está en la carpeta
 FD = os.path.join(TMP, "fotos"); os.makedirs(os.path.join(FD, "nuevo-jugador.jpg"))      # una carpeta no es una foto
 for f in ("shin-jin-seo.jpg", "shin-jinseo.JPG", "wang-lei-2.webp", "iyama-yuta.txt"):

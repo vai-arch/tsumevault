@@ -23,6 +23,7 @@ En el servidor:
   y deja data/estado_diario.json (lo enseña la app en el estado del servidor).
 En el PC:
   1. bajar             del servidor: SGF nuevos, archive.db, estado de GtE e índice de kifubara, copias de seguridad
+     fotos_faltan      data/fotos_faltan.csv: nombre y dirección de las fotos de jugadores que aún no están en el servidor
   2. colecciones       lo que falta y ya está en GoGoD o Brouwer, en este PC
   3. kifubara_cruce    qué falta todavía y está en kifubara (kifubara.txt)
   4. kifubara_bajar    hasta 100 SGF al día con tu sesión (abre el Chrome de kifubara_chrome.bat si no está)
@@ -32,7 +33,7 @@ En el PC:
 Si un paso falla se sigue con los demás; los que dependen de uno crítico que falló no se hacen. Registro en
 data/logs/diario_AAAA-MM-DD.log y resumen al final. No se lanzan dos a la vez (data/diario.lock).
 """
-import argparse, contextlib, datetime, json, os, re, shutil, subprocess, sys, time, urllib.request
+import argparse, contextlib, datetime, json, os, re, shutil, sqlite3, subprocess, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,9 +70,27 @@ def steps_servidor(solo_catalogo=False):
             ("publicar", publicar, False, True)]
 
 
+def fotos_faltan(log):
+    """data/fotos_faltan.csv, con el archive.db recién bajado y lo que hay ahora mismo en la carpeta de fotos del servidor."""
+    import jugadores, kifu_upload as up
+    puestas = jugadores.claves_de(up.ssh(f"mkdir -p {up.REMOTE}/fotos && ls -1 {up.REMOTE}/fotos").splitlines())
+    ruta = os.path.join(DATA, "fotos_faltan.csv")
+    con = sqlite3.connect(os.path.join(DATA, "archive.db"))
+    try:
+        n = jugadores.escribir_fotos_faltan(con, puestas, ruta)
+    except PermissionError:
+        log(f"No puedo escribir {ruta}: ciérralo en Excel y vuelve a lanzarlo.")
+        return 1
+    finally:
+        con.close()
+    log(f"fotos de jugadores: {len(puestas)} puestas, faltan {n} → {ruta}")
+    return 0
+
+
 def steps_pc(upload=True):
     import kifu_sync
     s = [("bajar", kifu_sync.bajar, True, False),
+         ("fotos_faltan", fotos_faltan, False, True),
          ("colecciones", script("colecciones.py"), False, True),      # antes que kifubara: lo que ya es tuyo no se le pide
          ("kifubara_cruce", script("kifubara_cruce.py", "--todas"), False, True),
          ("kifubara_bajar", script("kifubara_bajar.py"), False, True)]
