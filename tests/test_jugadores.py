@@ -178,6 +178,21 @@ n = jugadores.claves_foto(kc, VIEJA2, "2027-01-04")
 check("claves: si vuelve, recupera la suya", n == 0 and kc.execute("SELECT player_id FROM ar_photo_keys WHERE key = 'sin-partidas'").fetchone()[0] == 16)
 kc.close()
 
+# has_photo: si la foto está en la carpeta
+FD = os.path.join(TMP, "fotos"); os.makedirs(os.path.join(FD, "nuevo-jugador.jpg"))      # una carpeta no es una foto
+for f in ("shin-jin-seo.jpg", "shin-jinseo.JPG", "wang-lei-2.webp", "iyama-yuta.txt"):
+    open(os.path.join(FD, f), "w").close()
+def con_foto(d):
+    c = sqlite3.connect(KDB)
+    jugadores.claves_foto(c, VIEJA2, "2027-01-05", fotos_dir=d)
+    r = {k for (k,) in c.execute("SELECT key FROM ar_photo_keys WHERE has_photo = 1")}
+    c.close()
+    return r
+check("has_photo: solo las que están, con su nombre exacto y extensión válida", con_foto(FD) == {"shin-jinseo", "wang-lei-2"}, con_foto(FD))
+os.remove(os.path.join(FD, "wang-lei-2.webp"))
+check("has_photo: si se borra la foto, vuelve a 0", con_foto(FD) == {"shin-jinseo"})
+check("has_photo: sin carpeta, ninguna (y no falla)", con_foto(None) == set() and con_foto(os.path.join(TMP, "no")) == set())
+
 # ── jugadores_bajar, sin red ──
 pedidas = []
 def falso_get(url, accept="text/html", data=None, timeout=90):

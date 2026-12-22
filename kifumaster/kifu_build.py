@@ -687,7 +687,8 @@ def main():
         warn(f"fichas de jugadores: {type(e).__name__}: {e} (el catálogo sigue sin ellas)")
     try:                                                         # nombre fijo del fichero de la foto de cada jugador (no cambia nunca)
         import jugadores
-        n = jugadores.claves_foto(con, DB)
+        archivo = os.environ.get("TSUMEVAULT_ARCHIVE_DIR")       # solo en el servidor, donde están las fotos
+        n = jugadores.claves_foto(con, DB, fotos_dir=archivo and os.path.join(archivo, "fotos"))
         if n:
             print(f"  fotos: {n} jugadores con clave nueva")
     except Exception as e:

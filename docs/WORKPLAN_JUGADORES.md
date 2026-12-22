@@ -36,6 +36,7 @@ biografía y palmarés. Fotos no: hay un hueco para que Victor ponga las suyas a
   queda como alias) hereda la suya; la de quien desaparece se guarda sin jugador y se le devuelve si vuelve. Ni el id del jugador
   (cambia en cada reconstrucción) ni el Q. Se sirven solo con el token (`/archive/foto?id=`, base64 en JSON). Sin foto, la ficha
   enseña un recuadro que dice (y copia) el nombre del fichero. Van en el backup (`archivo_manual_*.tar.gz`).
+  `ar_photo_keys.has_photo` = 1 si la foto está en la carpeta; se mira en cada reconstrucción del catálogo.
 - **Auditoría**: J1 (top 100 de goratings sin ficha), J2 (Wikidata sin enlazar), J3 (jugadores_ids.txt), J4 (lista vieja).
 
 ## Pendiente

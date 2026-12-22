@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS ar_photo_keys (                         -- nombre del
   key TEXT PRIMARY KEY,                                            -- «fujisawa-shuko»: solo a-z, 0-9 y guiones. No cambia nunca
   name TEXT NOT NULL,                                              -- el nombre del jugador cuando se le dio
   player_id INTEGER,                                               -- el de esta reconstrucción; NULL si ya no está (la clave se guarda)
-  since TEXT NOT NULL
+  since TEXT NOT NULL,
+  has_photo INTEGER NOT NULL DEFAULT 0                             -- 1 = su foto está en archive/fotos (al reconstruir el catálogo)
 );
 CREATE TABLE IF NOT EXISTS ar_ratings (                            -- las listas de goratings enteras (también quien no es nuestro)
   date TEXT NOT NULL, gid TEXT NOT NULL, rank INTEGER, name TEXT, sex TEXT, cc TEXT, elo INTEGER,
@@ -302,11 +303,22 @@ def clave_foto(nombre):
     return re.sub(r"[^a-z0-9]+", "-", "".join(c for c in s if not unicodedata.combining(c)).lower()).strip("-") or "jugador"
 
 
-def claves_foto(con, anterior=None, hoy=None):
+FOTO_EXT = (".jpg", ".jpeg", ".png", ".webp")          # las mismas que server/archive_players.py
+
+
+def fotos_puestas(fotos_dir):
+    """{clave} de las fotos que hay en la carpeta (el nombre sin extensión); vacío si la carpeta no está."""
+    if not fotos_dir or not os.path.isdir(fotos_dir):
+        return set()
+    return {b for b, ext in map(os.path.splitext, os.listdir(fotos_dir)) if ext.lower() in FOTO_EXT
+            and os.path.isfile(os.path.join(fotos_dir, b + ext)) and not os.path.islink(os.path.join(fotos_dir, b + ext))}
+
+
+def claves_foto(con, anterior=None, hoy=None, fotos_dir=None):
     """Da a cada jugador una clave para el fichero de su foto (fotos/<clave>.jpg) y la conserva para siempre: se lee de la
     archive.db anterior y se copia tal cual. Un jugador nuevo la recibe de su nombre; si su nombre (o un alias suyo) es el de
     un jugador que ya la tenía (porque se ha unificado o renombrado), hereda esa. Las de jugadores que ya no están se guardan
-    sin jugador, para que nadie más use su foto y para devolvérsela si vuelven. Devuelve cuántas se han creado."""
+    sin jugador, para que nadie más use su foto y para devolvérsela si vuelven. has_photo dice si la foto está en fotos_dir. Devuelve cuántas se han creado."""
     import datetime
     hoy = hoy or datetime.date.today().isoformat()
     con.executescript(SCHEMA)
@@ -356,7 +368,9 @@ def claves_foto(con, anterior=None, hoy=None):
         dueño[key] = pid
         filas[key] = (n, hoy)
         nuevas += 1
-    con.executemany("INSERT INTO ar_photo_keys VALUES (?,?,?,?)", [(k, filas[k][0], dueño.get(k), filas[k][1]) for k in filas])
+    puestas = fotos_puestas(fotos_dir)
+    con.executemany("INSERT INTO ar_photo_keys (key, name, player_id, since, has_photo) VALUES (?,?,?,?,?)",
+                    [(k, filas[k][0], dueño.get(k), filas[k][1], int(k in puestas)) for k in filas])
     return nuevas
 
 
