@@ -65,9 +65,19 @@ check("bajar: no toca el registro de kifubara del PC", open(os.path.join(DATA, "
 check("bajar: copias de seguridad (también las semanales, que son enlaces)", r.get("backups") == 2
       and os.path.exists(os.path.join(DATA, "backups_servidor", "weekly", "tsumeVault_2026-12-15.db.gz")), r)
 logs.clear()
+import builtins
+_open, abiertos = builtins.open, []
+def espia(f, *a, **k):
+    if str(f).endswith(".sgf"):
+        abiertos.append(os.path.basename(str(f))[:-4])
+    return _open(f, *a, **k)
+builtins.open = espia
 r = ks.bajar(logs.append)
-check("bajar otra vez: nada nuevo", "sgf" not in r and "archive_db" not in r and "backups" not in r and "0 por bajar" in logs[0], (r, logs[:3]))
+check("bajar: no abre los SGF que ya tiene (en Windows eran minutos)", abiertos == [], abiertos)
+check("bajar otra vez: nada nuevo", "sgf" not in r and "archive_db" not in r and "backups" not in r and any("0 por bajar" in l for l in logs), (r, logs[:3]))
 code = ks.subir(logs.append)
+check("subir: solo abre los que va a subir", set(abiertos) == {C}, abiertos)
+builtins.open = _open
 check("subir: el SGF solo del PC va al servidor (y no mueve nada allí)", code == 0 and os.path.exists(os.path.join(ARCH, "sgf", "honinbo", "81", C + ".sgf"))
       and os.path.exists(os.path.join(ARCH, "sgf", "honinbo", "82", B + ".sgf")))
 check("subir: no sube archive.db (manda el servidor) y sí el registro de kifubara", open(os.path.join(ARCH, "archive.db")).read() == "base del servidor"

@@ -99,12 +99,13 @@ def _pull(base, rels, dest, log, overwrite=False):
 def bajar(log=print, simular=False):
     res = {}
     # 1) SGF
+    log("Comparando los SGF del PC con los del servidor…")
     remote = {}
     for rel in _remote_files(f"{ARCH}/sgf", "*.sgf"):
         gid = posixpath.basename(rel)[:-4].lower()
         if up._ID.match(gid) and rel.count("/") == 2:
             remote.setdefault(gid, rel)
-    local, _ = up.local_sgf()
+    local, _ = up.local_sgf(lambda gid: False)                  # por el nombre: aquí no hace falta abrirlos
     missing = [rel for gid, rel in remote.items() if gid not in local]
     moved = [(gid, rel) for gid, rel in remote.items() if gid in local and local[gid][1] != rel]
     log(f"SGF: {len(remote)} en el servidor, {len(local)} en el PC; {len(missing)} por bajar, {len(moved)} por mover aquí")

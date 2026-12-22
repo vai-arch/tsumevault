@@ -65,8 +65,9 @@ def scp(files, dest, simular=False):
         raise RuntimeError(f"scp falló ({p.returncode}) → {dest}\n{p.stderr.strip()}")
 
 
-def local_sgf():
-    """id → (ruta local, ruta relativa <torneo>/<edición>/<id>.sgf) de lists/; y los que no valen."""
+def local_sgf(abrir=lambda gid: True):
+    """id → (ruta local, ruta relativa <torneo>/<edición>/<id>.sgf) de lists/; y los que no valen. abrir(id): si hay que mirar
+    dentro que sea un SGF; con miles de partidas en Windows, abrirlas todas son minutos: solo las que se van a subir."""
     root = os.path.join(DATA, "lists")
     ok, bad = {}, []
     if not os.path.isdir(root):
@@ -80,11 +81,12 @@ def local_sgf():
             gid = n[:-4].lower()
             if not _ID.match(gid) or len(rel_parts) != 3:
                 bad.append((p, "no sigue lists/<torneo>/<edición>/<id>.sgf")); continue
-            with open(p, "rb") as f:
-                head = f.read(64).lstrip(b"\xef\xbb\xbf \t\r\n")
-            # '(' y ';' pueden ir separados por espacios o saltos de línea (GoGoD escribe "(\r\n;\r\nFF[4]…")
-            if not (head.startswith(b"(") and head[1:].lstrip(b" \t\r\n").startswith(b";")):
-                bad.append((p, "no parece un SGF")); continue
+            if abrir(gid):
+                with open(p, "rb") as f:
+                    head = f.read(64).lstrip(b"\xef\xbb\xbf \t\r\n")
+                # '(' y ';' pueden ir separados por espacios o saltos de línea (GoGoD escribe "(\r\n;\r\nFF[4]…")
+                if not (head.startswith(b"(") and head[1:].lstrip(b" \t\r\n").startswith(b";")):
+                    bad.append((p, "no parece un SGF")); continue
             if gid in ok:
                 bad.append((p, f"repetido (ya está en {ok[gid][1]}; ejecuta kifu_build)")); continue
             ok[gid] = (p, "/".join(rel_parts[:2] + [gid + ".sgf"]))
@@ -137,9 +139,6 @@ def main(argv=None):
     print(f"Servidor: {HOST}:{REMOTE}" + ("   [SIMULACIÓN]" if a.simular else ""))
 
     # 1. SGF
-    local, bad = local_sgf()
-    for p, why in bad:
-        print(f"  AVISO: se salta {p}: {why}")
     remote_txt = ssh(f"mkdir -p {REMOTE}/sgf && cd {REMOTE}/sgf && find . -type f -name '*.sgf'")
     remote = {}
     for l in remote_txt.splitlines():
@@ -151,6 +150,9 @@ def main(argv=None):
     if a.solo_sgf:          # TC: lo que el servidor apartó (repetidos, quitados a mano) no se le vuelve a subir cada día
         out = ssh(f"cd {KDATA}/sgf_sobrantes 2>/dev/null && find . -type f -name '*.sgf' || true")
         apartados = {l.strip().rsplit("/", 1)[-1][:-4].lower() for l in out.splitlines() if l.strip().endswith(".sgf")}
+    local, bad = local_sgf(lambda gid: gid not in remote and gid not in apartados)
+    for p, why in bad:
+        print(f"  AVISO: se salta {p}: {why}")
     new = sorted(g for g in local if g not in remote and g not in apartados)
     if apartados & set(local):
         print(f"  ({len(apartados & set(local))} los apartó el servidor por repetidos o quitados: no se suben)")
