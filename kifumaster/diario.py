@@ -23,11 +23,12 @@ En el servidor:
   y deja data/estado_diario.json (lo enseña la app en el estado del servidor).
 En el PC:
   1. bajar             del servidor: SGF nuevos, archive.db, estado de GtE e índice de kifubara, copias de seguridad
-  2. kifubara_cruce    qué falta y está en kifubara (kifubara.txt)
-  3. kifubara_bajar    hasta 100 SGF al día con tu sesión (abre el Chrome de kifubara_chrome.bat si no está)
-  4. subir             los SGF nuevos del PC y el registro de kifubara
-  5. catálogo          si se subió algo, el servidor rehace su catálogo
-  6. marcar            el servidor apunta cuándo sincronizó el PC
+  2. colecciones       lo que falta y ya está en GoGoD o Brouwer, en este PC
+  3. kifubara_cruce    qué falta todavía y está en kifubara (kifubara.txt)
+  4. kifubara_bajar    hasta 100 SGF al día con tu sesión (abre el Chrome de kifubara_chrome.bat si no está)
+  5. subir             los SGF nuevos del PC y el registro de kifubara
+  6. catálogo          si se subió algo, el servidor rehace su catálogo
+  7. marcar            el servidor apunta cuándo sincronizó el PC
 Si un paso falla se sigue con los demás; los que dependen de uno crítico que falló no se hacen. Registro en
 data/logs/diario_AAAA-MM-DD.log y resumen al final. No se lanzan dos a la vez (data/diario.lock).
 """
@@ -71,6 +72,7 @@ def steps_servidor(solo_catalogo=False):
 def steps_pc(upload=True):
     import kifu_sync
     s = [("bajar", kifu_sync.bajar, True, False),
+         ("colecciones", script("colecciones.py"), False, True),      # antes que kifubara: lo que ya es tuyo no se le pide
          ("kifubara_cruce", script("kifubara_cruce.py", "--todas"), False, True),
          ("kifubara_bajar", script("kifubara_bajar.py"), False, True)]
     if upload:
@@ -96,8 +98,9 @@ def informa(inf, res, lineas):
         m = [x for x in m if x]
         return int(m[-1].group(1)) if m else None
     copias, sgf, kb = num("bajar", r"^Copias de seguridad: .*?(\d+) nuevas"), num("bajar", r"^SGF: .*?(\d+) por bajar"), num("kifubara_bajar", r"^Guardados (\d+) SGF")
+    col = num("colecciones", r"^Colecciones: (\d+) partidas copiadas")
     quedan = num("kifubara_bajar", r"^Guardados .*Quedan (\d+)")
-    resumen = ", ".join(t for t in (copias is not None and f"{copias} copias nuevas", sgf and f"{sgf} partidas del servidor", kb is not None and f"kifubara {kb}" + (f" (quedan {quedan})" if quedan else "")) if t)
+    resumen = ", ".join(t for t in (copias is not None and f"{copias} copias nuevas", sgf and f"{sgf} partidas del servidor", col and f"{col} de tus colecciones", kb is not None and f"kifubara {kb}" + (f" (quedan {quedan})" if quedan else "")) if t)
     malos = [n for n, c, _ in res if c not in (0, None)]
     if not malos:
         inf.bien(resumen)

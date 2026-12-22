@@ -414,7 +414,7 @@ def main(argv=None):
     print("\n".join(lines[:22]))
     print(f"\nInforme completo: {log}")
     if not args.simular and todo:
-        print("Ahora: kifu_build.bat (marca las partidas con SGF) y _subir_archivo.bat.")
+        print("Ahora: _subir_archivo.bat (las sube y el servidor rehace el catálogo). La pasada diaria lo hace sola.")
     return 0
 
 

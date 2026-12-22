@@ -294,6 +294,12 @@ los huecos de torneos no seguidos que ya están en el archivo; ningún torneo nu
 
 **Permiso (15-dic):** el dueño de PlayGo autoriza ≤100 SGF/día a este ritmo → `PLAYGO_SGF_PERMITIDO = True`.
 
+**Colecciones propias antes que kifubara (rama `colecciones-primero`, 22-dic):** al reconocer las competiciones el 20-dic, unas
+mil partidas ocultas pasaron a visibles sin SGF y se le empezaron a pedir a kifubara; 1.177 estaban ya en GoGoD y Brouwer, que se
+habían importado saltándose las ocultas. La pasada del PC tiene ahora un paso «colecciones» (`colecciones.py`) entre «bajar» y
+«kifubara_cruce»: solo abre las colecciones si hay partidas de hace más de 180 días sin buscar todavía, o si cambian la colección o
+los alias. Pendientes en kifubara tras rellenar: 53.
+
 **Pasada diaria (rama `playgo-diario`):** en el servidor, playgo_leer (lista hasta 2025 y
 solo los torneos que cambian) → … kifu_build → playgo_cruce --pendientes → gte_bajar → playgo_bajar → kifu_build.
 PlayGo solo aporta SGF a partidas que ya están en el catálogo (no crea partidas ni torneos). Hasta el permiso,

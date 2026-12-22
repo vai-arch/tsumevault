@@ -1,6 +1,6 @@
 # WORKPLAN_TAREAS — Control de las tareas automáticas
 
-Estado: **hecho el 22-dic-2026 en la rama `tareas-control`, pendiente de desplegar.**
+Estado: **desplegado el 22-dic-2026. Pendiente: ver las primeras ejecuciones automáticas.**
 
 ## 1. Para qué
 
