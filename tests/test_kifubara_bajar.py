@@ -197,9 +197,12 @@ f = Fake(); n, out, _ = go(f, day=D(2), max_now=0); check("sin cupo no se pide",
 reset(); write_lists({"x/y": [22, 23]})
 f = Fake({22: (429, LIMIT)}); n, out, _ = go(f)
 check("429 que nombra GoGoD: se salta esa y sigue", n == 1 and "Parado" not in out and [r[3] for r in ledger()] == ["límite gogod", "ok"], (out, ledger()))
-reset(); write_lists({"t/e": [31, 32, 33, 34, 35]}); est = {}
+reset(); write_lists({"t/e": list(range(31, 37))}); est = {}
 f = Fake({i: (429, LIMIT) for i in range(31, 36)}); n, out, _ = go(f, estado=est)
-check("tres de GoGoD seguidas: para hasta mañana", len(f.calls) == 3 and est.get("pausa"), (f.calls, out))
+check("cinco de GoGoD seguidas y una normal: baja la normal", n == 1 and len(f.calls) == 6 and "Parado" not in out and not est, (f.calls, out))
+reset(); write_lists({"t/e": list(range(31, 50))}); est = {}
+f = Fake({i: (429, LIMIT) for i in range(31, 50)}); n, out, _ = go(f, estado=est)
+check("diez seguidas: para hasta mañana", len(f.calls) == 10 and est.get("pausa"), (f.calls, out))
 reset(); write_lists({"t/e": [31, 32]}); est = {}
 f = Fake({31: (429, b"<html><head><title>x</title></head><body><h1>Daily download limit reached</h1><script>a()</script>Try again later</body></html>")}); n, out, _ = go(f, estado=est)
 check("429 general: para, y el registro dice qué partida y qué contestó", len(f.calls) == 1 and est.get("pausa") and "Daily download limit reached Try again later" in out and uid(31) in out and "a()" not in out, out)
