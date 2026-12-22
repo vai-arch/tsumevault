@@ -67,9 +67,10 @@ def steps_servidor(solo_catalogo=False):
             ("gte_bajar", script("gte_bajar.py"), False, False),
             ("playgo_bajar", script("playgo_bajar.py"), False, False),
             ("jugadores_bajar", script("jugadores_bajar.py"), False, False),   # fichas: goratings y Wikidata una vez por semana
+            ("descargar_fotos", script("descargar_fotos.py"), False, False),
             ("kifu_build (2)", script("kifu_build.py"), True, False),
             ("publicar", publicar, False, True)]
-
+            
 
 def _fotos_servidor():
     """{clave} de las fotos que hay ahora mismo en el servidor."""
@@ -120,9 +121,11 @@ def steps_pc(upload=True):
     import kifu_sync
     s = [("bajar", kifu_sync.bajar, True, False)]
     if upload:
+        s.append(("fotos_faltan", fotos_faltan, False, True))
+        s.append(("descargar_fotos", script("descargar_fotos.py"), False, True))
         s.append(("subir_fotos", subir_fotos, False, True))
-    s += [("fotos_faltan", fotos_faltan, False, True),
-          ("colecciones", script("colecciones.py"), False, True),      # antes que kifubara: lo que ya es tuyo no se le pide
+
+    s += [("colecciones", script("colecciones.py"), False, True),
           ("kifubara_cruce", script("kifubara_cruce.py", "--todas"), False, True),
           ("kifubara_bajar", script("kifubara_bajar.py"), False, True)]
     if upload:
