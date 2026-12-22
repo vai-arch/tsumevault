@@ -6,6 +6,7 @@
     python tools/mejorar_analisis.py --rapida [--partida ID]   prueba de velocidad: 8 posiciones (no guarda nada)
     python tools/mejorar_analisis.py --prueba [--partida ID]   velocidad y calidad con la partida entera (no guarda nada)
 
+Antes de empezar pide al servidor que baje las partidas nuevas de Fox (lo mismo que el botón ⟳ de la app).
 Va de la partida más reciente a la más antigua y sube cada una al terminarla: si se corta, sigue la próxima vez.
 Configuración de cada PC en mejorar_analisis.ini (fuera de git). Solo usa la biblioteca estándar."""
 import argparse
@@ -338,6 +339,23 @@ def subir(cfg, g, turnos, motor):
             time.sleep(espera)
 
 
+def bajar_fox(cfg):
+    """Pide al servidor las partidas nuevas de Fox y espera a que acabe. Si falla, avisa: se analiza lo que ya haya."""
+    print("Bajando las partidas nuevas de Fox…", flush=True)
+    try:
+        st = pedir(cfg, "/fox/import", {})["import"]   # si ya había una bajada en marcha, espera a esa
+        while st["running"]:
+            time.sleep(1)
+            st = pedir(cfg, "/fox/import")
+        n, mal = st["new"], st["error"]
+    except Fallo as e:
+        n, mal = 0, str(e)
+    if n or not mal:
+        print(f"  {n or 'ninguna'} nueva{'s' if n > 1 else ''}")
+    if mal:
+        print(f"  ⚠ Fox: {mal}\n  Sigo con las que ya están en el servidor.")
+
+
 def mejorar(cfg, tope, inf):
     """Analiza las partidas pendientes y sube cada una al terminar. inf: el aviso al servidor de cómo ha ido (TC)."""
     candado = socket.socket()
@@ -350,6 +368,7 @@ def mejorar(cfg, tope, inf):
     try:
         if os.path.basename(cfg["modelo"]) != MODELO:
             raise Fallo(f"El modelo tiene que ser {MODELO}\n(está en {INI})")
+        bajar_fox(cfg)
         try:
             p = pedir(cfg, "/ai/pc/pending")
         except Fallo as e:

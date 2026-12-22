@@ -5,6 +5,7 @@ rem   .\mejorar_analisis.bat --max 1      solo la mas reciente
 rem   .\mejorar_analisis.bat --rapida     prueba de velocidad, sin guardar nada
 rem   .\mejorar_analisis.bat --prueba     velocidad y calidad con una partida entera, sin guardar nada
 rem   .\mejorar_analisis.bat --auto       la tarea diaria (mejorar_analisis_programar.bat): sin pausa y con registro
+rem Antes de analizar, el servidor baja las partidas nuevas de Fox.
 rem Se puede cortar con Ctrl+C: lo ya subido se queda y la proxima vez sigue con el resto.
 rem Rutas y ajustes de este PC: mejorar_analisis.ini (se crea solo la primera vez)
 setlocal

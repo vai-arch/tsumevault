@@ -201,6 +201,7 @@ Copia de la BD → `repaso-servidor` → `repaso-app`. Como en el bloque 1, la p
 2. Las analiza de una en una con KataGo y sube cada una al terminar. Si se corta, se pierde como mucho la que estaba a medias.
 3. En el histórico, la partida pasa de ✓ a ✓✓. La gráfica, 🔍 en cualquier jugada y el repaso usan ese análisis; el del servidor queda como respaldo.
 4. Se lanza a mano con `mejorar_analisis.bat` o a diario con una tarea de Windows, como `diario.bat`.
+5. Antes de preguntar qué falta, pide al servidor que baje las partidas nuevas de Fox (`POST /fox/import`, lo mismo que el botón ⟳) y espera a que acabe. Si Fox falla, avisa y sigue con lo que haya (22-dic-2026).
 
 ### 9.2 Decisiones
 

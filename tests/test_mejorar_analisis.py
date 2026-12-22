@@ -53,7 +53,8 @@ def main():
               dict(id="fox:2", sgf=larga, my_color="B", played_at="2026-12-09", deleted=1),
               dict(id="fox:3", sgf=sgf, my_color="B", played_at="2026-12-08", deleted=0),
               dict(id="fox:4", sgf="(;SZ[13];B[aa])", my_color="B", played_at="2026-12-07", deleted=0)]
-    srv = {"modo": "ok", "vistas": [], "pend": None, "res": [], "avisos": []}
+    srv = {"modo": "ok", "vistas": [], "pend": None, "res": [], "avisos": [], "fox": []}
+    quieto = {"running": False, "done": 0, "total": 0, "new": 0, "skipped": 0, "error": None}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -66,6 +67,11 @@ def main():
             srv["vistas"].append((self.path, self.headers.get("X-Auth-Token"), body))
             if srv["modo"] == "clave" and self.headers.get("X-Auth-Token") != "s3":
                 self.send_response(401); self.end_headers(); return
+            if self.path == "/fox/import":
+                st = srv["fox"].pop(0) if srv["fox"] else quieto
+                if isinstance(st, int):
+                    self.send_response(st); self.end_headers(); self.wfile.write(b'{"error": "falta el UID de Fox"}'); return
+                self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(st if body is None else {"started": True, "import": st}).encode()); return
             if self.path == "/ai/pc/pending":
                 if srv["pend"] is None:
                     self.send_response(404); self.end_headers(); return
@@ -161,6 +167,16 @@ def main():
     import socket
     with socket.socket() as otro:
         otro.bind(("127.0.0.1", ma.PUERTO_UNICO)); c, o = run(); check("no hay dos a la vez", c == 1 and "otro análisis en marcha" in o, o)
+    # ── primero, las partidas nuevas de Fox ──
+    baja, rutas = dict(quieto, running=True), lambda: [(v[0], v[2] is not None) for v in srv["vistas"][:4]]
+    srv["fox"] = [baja, baja, dict(quieto, new=1)]; srv["vistas"].clear(); c, o = run()
+    check("Fox: pide la bajada, espera a que acabe y luego pregunta qué falta", c == 0 and rutas() == [("/fox/import", True), ("/fox/import", False), ("/fox/import", False), ("/ai/pc/pending", False)] and "  1 nueva\n" in o, (o, rutas()))
+    srv["fox"] = [baja, dict(quieto, new=2)]; c, o = run(); check("Fox: varias nuevas", "  2 nuevas\n" in o and "⚠" not in o, o)
+    c, o = run(); check("Fox: ninguna nueva", c == 0 and "  ninguna nueva\n" in o, o)
+    srv["fox"] = [baja, dict(quieto, error="Fox no responde")]; c, o = run(); check("Fox falla: avisa y analiza lo que hay", c == 0 and "⚠ Fox: Fox no responde" in o and "ninguna nueva" not in o and "Hecho: 3 de 3" in o, o)
+    srv["fox"] = [baja, dict(quieto, new=1, error="cortado")]; c, o = run(); check("Fox se corta a medias: dice las dos cosas", c == 0 and "  1 nueva\n" in o and "⚠ Fox: cortado" in o, o)
+    srv["fox"] = [400]; c, o = run(); check("sin UID de Fox: avisa y sigue", c == 0 and "falta el UID" in o and "Hecho: 3 de 3" in o, o)
+    srv["vistas"].clear(); run("--rapida"); check("las pruebas no bajan nada de Fox", srv["vistas"] and "/fox/import" not in [v[0] for v in srv["vistas"]], srv["vistas"])
     srv["pend"]["visits"] = 900; c, o = run(); check("servidor más nuevo que el repo: git pull", c == 1 and "git pull" in o, o); srv["pend"]["visits"] = 500
     otro = os.path.join(d, "otro.bin.gz"); open(otro, "w").close(); t = open(ma.INI, encoding="utf-8-sig").read().replace(modelo, otro); open(ma.INI, "w").write(t)
     srv["vistas"].clear(); c, o = run(); check("con otro modelo no empieza", c == 1 and "El modelo tiene que ser" in o and not srv["vistas"], o); ini()
