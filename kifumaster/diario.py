@@ -6,6 +6,7 @@ Desde el 15-dic-2026 el servidor es el original del archivo y hace lo diario; el
     python3 kifumaster/diario.py --servidor            en el servidor (cron, kifumaster/archivo_diario.sh)
     python3 kifumaster/diario.py --servidor --solo-catalogo    solo rehacer el catálogo (lo pide el PC al subir SGF)
     python  kifumaster/diario.py                       en el PC (diario.bat, a mano o la tarea programada)
+    python  kifumaster/diario.py --solo-bajar          en otro ordenador: solo el paso «bajar» (copias_bajar.bat)
     … --simular                                        enseña los pasos sin ejecutarlos
 
 En el servidor:
@@ -30,7 +31,7 @@ En el PC:
 Si un paso falla se sigue con los demás; los que dependen de uno crítico que falló no se hacen. Registro en
 data/logs/diario_AAAA-MM-DD.log y resumen al final. No se lanzan dos a la vez (data/diario.lock).
 """
-import argparse, contextlib, datetime, json, os, shutil, subprocess, sys, time, urllib.request
+import argparse, contextlib, datetime, json, os, re, shutil, subprocess, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,6 +81,32 @@ def steps_pc(upload=True):
               ("catálogo (servidor)", kifu_sync.reconstruir, False, False),   # siempre: también cuenta el registro de kifubara
               ("marcar", marcar, False, False)]
     return s
+
+
+def steps_bajar():
+    """TC: el ordenador de apoyo. Trae las copias y lo nuevo del servidor; no sube nada ni toca kifubara."""
+    import kifu_sync
+    return [("bajar", kifu_sync.bajar, True, False)]
+
+
+def informa(inf, res, lineas):
+    """TC: resume la pasada del PC para el cuadro de tareas de la app. lineas: {paso: [lo que escribió]}."""
+    def num(paso, patron):
+        m = [re.search(patron, x) for x in lineas.get(paso, [])]
+        m = [x for x in m if x]
+        return int(m[-1].group(1)) if m else None
+    copias, sgf, kb = num("bajar", r"^Copias de seguridad: .*?(\d+) nuevas"), num("bajar", r"^SGF: .*?(\d+) por bajar"), num("kifubara_bajar", r"^Guardados (\d+) SGF")
+    quedan = num("kifubara_bajar", r"^Guardados .*Quedan (\d+)")
+    resumen = ", ".join(t for t in (copias is not None and f"{copias} copias nuevas", sgf and f"{sgf} partidas del servidor", kb is not None and f"kifubara {kb}" + (f" (quedan {quedan})" if quedan else "")) if t)
+    malos = [n for n, c, _ in res if c not in (0, None)]
+    if not malos:
+        inf.bien(resumen)
+        return
+    detalle = []
+    for n in malos:
+        ls = [x for x in lineas.get(n, []) if x.strip()]
+        detalle.append(f"{n}: " + (next((x for x in reversed(ls) if re.match(r"\s*(Parado|falló|ERROR|No encuentro)", x)), ls[-1] if ls else "sin mensaje")).strip())
+    inf.mal("falló: " + ", ".join(malos), "\n".join([*detalle, *([resumen] if resumen else [])]))
 
 
 def steps(upload=True):                                       # compatibilidad: la pasada del PC
@@ -253,8 +280,10 @@ def main(argv=None):
     ap.add_argument("--servidor", action="store_true", help="la pasada del servidor (cron)")
     ap.add_argument("--solo-catalogo", action="store_true", help="con --servidor: solo kifu_build y publicar")
     ap.add_argument("--sin-subir", action="store_true", help="en el PC: no subir nada al servidor")
+    ap.add_argument("--solo-bajar", action="store_true", help="en otro ordenador: solo traer las copias y lo nuevo del servidor")
+    ap.add_argument("--auto", action="store_true", help="la tarea programada: espera a que haya conexión")
     a = ap.parse_args(argv)
-    plan = steps_servidor(a.solo_catalogo) if a.servidor else steps_pc(upload=not a.sin_subir)
+    plan = steps_servidor(a.solo_catalogo) if a.servidor else steps_bajar() if a.solo_bajar else steps_pc(upload=not a.sin_subir)
     if a.simular:
         for step in plan:
             name, cmd = step[:2]
@@ -273,29 +302,50 @@ def main(argv=None):
     path = os.path.join(LOGS, f"diario_{datetime.date.today().isoformat()}.log")
     f = open(path, "a", encoding="utf-8")
 
+    lineas, paso = {}, [""]
+
     def log(msg):
         print(msg, flush=True, file=sys.__stdout__)   # no a sys.stdout: dentro de un paso función está redirigido al registro
         f.write(msg + "\n"); f.flush()
+        lineas.setdefault(paso[0], []).extend(msg.split("\n"))
 
+    def before(name, log):
+        paso[0] = name
+        if not a.servidor:
+            _before(name, log)
+
+    if a.servidor:
+        inf = contextlib.nullcontext()
+    else:                                                    # TC: el servidor sabe lo suyo; el PC avisa de cómo le ha ido
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        from informe import Informe
+        inf = Informe("copias" if a.solo_bajar else "diario", a.auto)
     try:
-        started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
-        kind = "servidor" + (" (solo catálogo)" if a.solo_catalogo else "") if a.servidor else "PC"
-        log(f"##### pasada diaria ({kind}) {started} #####")
-        res = run(plan, log, before=None if a.servidor else _before)
-        if a.servidor and not a.solo_catalogo:
-            write_estado(res, started)
-        log("\n===== resumen =====")
-        for name, code, secs in res:
-            st = "no se hizo" if code is None else "ok" if code == 0 else f"FALLO ({code})"
-            log(f"  {name:16} {st:12} {secs:6.0f} s")
-        log(f"Registro: {path}")
-        return 0 if all(c in (0, None) for _, c, _ in res) else 1
+        with inf:
+            return _pasada(a, plan, log, before, path, inf, lineas)
     finally:
         f.close()
         try:
             os.remove(LOCK)
         except OSError:
             pass
+
+
+def _pasada(a, plan, log, before, path, inf, lineas):
+    started = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    kind = "servidor" + (" (solo catálogo)" if a.solo_catalogo else "") if a.servidor else "PC"
+    log(f"##### pasada diaria ({kind}) {started} #####")
+    res = run(plan, log, before=before)
+    if not a.servidor:
+        informa(inf, res, lineas)
+    if a.servidor and not a.solo_catalogo:
+        write_estado(res, started)
+    log("\n===== resumen =====")
+    for name, code, secs in res:
+        st = "no se hizo" if code is None else "ok" if code == 0 else f"FALLO ({code})"
+        log(f"  {name:16} {st:12} {secs:6.0f} s")
+    log(f"Registro: {path}")
+    return 0 if all(c in (0, None) for _, c, _ in res) else 1
 
 
 if __name__ == "__main__":

@@ -382,6 +382,7 @@ function srvStatusSummary(s, ms, nowIso) {
   if (w && w.queue > 20) warn.push(`Cola de análisis larga (${w.queue})`);
   const errAt = w && w.last_error && Date.parse(w.last_error.at), now = Date.parse(nowIso || s.time);
   if (errAt && now - errAt < 86400000) warn.push('Error reciente en el análisis automático');
+  const nGeneral = warn.length;   // TC: con la lista de tareas, los avisos de aquí abajo salen de ella
   // BK1: copias de seguridad (servidores anteriores no mandan el campo: sin línea ni aviso)
   const bk = s.backups, bkAt = bk && bk.last && Date.parse(bk.last);
   if (bk && !bkAt) warn.push('No hay copias de seguridad');
@@ -432,7 +433,27 @@ function srvStatusSummary(s, ms, nowIso) {
   if (vd) lines.push(['Vídeos', [vdAt ? `última revisión ${vd.ok_at.slice(0, 16).replace('T', ' ')} UTC` : 'sin revisar todavía', `${vd.library} en la biblioteca`,
     `${vd.copies} copias (${GB(vd.copies_bytes)})`, vd.pending && `${vd.pending} por copiar`, vd.copy_at && `PC: ${vd.copy_at.slice(0, 16).replace('T', ' ')} UTC`].filter(Boolean).join(' · ')]);
   if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);
-  return { level: warn.length ? 'warn' : 'ok', warn, lines };
+  if (!Array.isArray(s.tareas)) return { level: warn.length ? 'warn' : 'ok', warn, lines };   // servidor anterior
+  // TC: una línea por tarea automática; los datos que tenían línea propia pasan a su detalle
+  warn.length = nGeneral;
+  const info = {}, own = { Backups: 'backup', Archivo: 'archivo', 'Análisis del PC': 'analisis', Fox: 'fox', 'Vídeos': 'canales' };
+  for (const [k, v] of lines) if (own[k]) info[own[k]] = v;
+  const tasks = s.tareas.map(t => tkRow(t, now, info[t.id]));
+  for (const t of tasks) if (t.alert) warn.push(`${t.name}: ${t.summary}`);
+  return { level: warn.length ? 'warn' : 'ok', warn, lines: lines.filter(l => !own[l[0]]), tasks };
+}
+// TC: una tarea de /server/status → lo que se pinta. now en ms.
+const TK_ICON = { ok: '🟢', warn: '🟡', bad: '🔴', never: '⚪' };
+function tkWhen(at, now) {
+  const t = at ? new Date(at) : null;
+  if (!t || isNaN(t)) return '';
+  const p = (n) => String(n).padStart(2, '0'), hm = `${p(t.getHours())}:${p(t.getMinutes())}`, n = new Date(now);
+  const day = (d) => Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return day(t) <= 0 ? `hoy ${hm}` : day(t) === 1 ? `ayer ${hm}` : `${p(t.getDate())}/${p(t.getMonth() + 1)} ${hm}`;
+}
+function tkRow(t, now, info) {
+  const text = [t.where === 'pc' ? t.pc : '', t.running ? 'en marcha' : tkWhen(t.at, now), t.summary].filter(Boolean).join(' · ');
+  return { id: t.id, name: t.name, icon: TK_ICON[t.state] || '⚪', text, summary: t.summary || 'mira el detalle', alert: !!t.alert, detail: [t.detail, info].filter(Boolean).join('\n'), pc: t.where === 'pc' };
 }
 // RL1: reloj de entrenamiento (solo del jugador; WORKPLAN_IA.md, sección RL). Tiempos en ms.
 // Sistema: {type:'none'} | {type:'byoyomi', main (s), periods, period (s)}

@@ -11,6 +11,7 @@ scp "%~dp0server\archive_players.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\fox_api.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\videos_api.py" root@46.225.97.185:/opt/tsumevault/
 scp "%~dp0server\videos_yt.py" root@46.225.97.185:/opt/tsumevault/
+scp "%~dp0server\tasks_api.py" root@46.225.97.185:/opt/tsumevault/
 rem VS6: la clave de YouTube (videos\youtube_key.txt, fuera de git) va tal cual al servidor; en un PC que no la tenga, no se toca la que haya
 if exist "%~dp0videos\youtube_key.txt" (
     ssh -n root@46.225.97.185 "mkdir -p /opt/tsumevault/videos"

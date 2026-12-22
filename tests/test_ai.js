@@ -309,6 +309,16 @@ SS = f("srvStatusSummary(__ar4, 90)");
 check('Archivo: aún sin pasada -> aviso y línea', SS.warn.includes('El archivo no ha hecho todavía su pasada diaria') && SS.lines.some(l => J(l) === J(['Archivo', 'sin pasada diaria todavía'])), J(SS));
 check('Archivo: servidor sin archivo (campo null) -> sin línea ni aviso', f("srvStatusSummary(__st1, 120)").lines.every(l => l[0] !== 'Archivo'));
 
+// ── TC: control de las tareas automáticas ──
+const TK = (rows, o = {}) => FP({ time: '2026-11-15T12:00:00Z', fox: { last_ok_at: '2026-11-10T04:30:12Z', last_error: null, games: 19 }, backups: { last: '2026-11-15T03:07:10Z', count: 12 }, tareas: rows, ...o });
+const T1 = { id: 'fox', name: 'Partidas de Fox', where: 'server', pc: null, at: '2026-11-15T04:30:00Z', state: 'ok', alert: false, summary: '2 nuevas', detail: '', running: false };
+const T2 = { id: 'videos', name: 'Copia de vídeos', where: 'pc', pc: 'PC de casa', at: '2026-11-14T12:00:00Z', state: 'bad', alert: true, summary: 'YouTube pide parar un rato', detail: '3 vídeos', running: false };
+check('TC: todo bien -> verde, sin avisos de las comprobaciones antiguas, y Fox y Backups pasan al detalle', (r => r.level === 'ok' && r.warn.length === 0 && r.lines.length === 4 && r.tasks[0].icon === '🟢' && r.tasks[0].detail.includes('19 partidas'))(TK([T1])), J(TK([T1])));
+check('TC: una que falla -> aviso con su nombre, ordenador y motivo', (r => r.level === 'warn' && r.warn.join() === 'Copia de vídeos: YouTube pide parar un rato' && r.tasks[1].icon === '🔴' && /^PC de casa · ayer \d\d:\d\d · YouTube/.test(r.tasks[1].text) && r.tasks[1].pc && r.tasks[1].detail === '3 vídeos')(TK([T1, T2])), J(TK([T1, T2])));
+check('TC: en marcha y nunca', (r => r.tasks[0].text === 'PC de casa · en marcha' && r.tasks[1].icon === '⚪' && r.tasks[1].text === 'todavía no se ha ejecutado' && r.level === 'ok')(TK([{ ...T2, running: true, state: 'ok', alert: false, summary: '' }, { ...T2, pc: null, at: null, state: 'never', alert: false, summary: 'todavía no se ha ejecutado' }])));
+check('TC: los avisos generales siguen (disco)', TK([T1], { disk: { total: 40e9, free: 2e9 } }).warn.join() === 'Poco disco libre');
+check('TC: servidor anterior (sin tareas) -> como antes', !FP({}).tasks && TK(null).warn.some(w => w.includes('Fox')));
+
 // ── PA2: partida desde una casilla de la rejilla ──
 ctx.__pg = [G('9k', 0, 5, { my_color: 'B', played_at: day(1) }), G('9k', 0, -3, { my_color: 'W', played_at: day(3) }),
   G('9k', 0, 9, { my_color: 'B', played_at: day(5), deleted: 1 }), G('9k', 2, 4, { my_color: 'B', played_at: day(6) }),

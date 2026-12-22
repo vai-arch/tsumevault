@@ -132,8 +132,9 @@ def _playgo_covered():
 
 
 def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sleep, now=datetime.datetime.now,
-        lists=LISTS, ledger=LEDGER, log=print):
-    """fetch(url) -> (estado HTTP, bytes). Devuelve el número de SGF guardados."""
+        lists=LISTS, ledger=LEDGER, log=print, estado=None):
+    """fetch(url) -> (estado HTTP, bytes). Devuelve el número de SGF guardados. Si se para antes de tiempo, deja el motivo en
+    estado["parado"] (TC: así la tarea diaria no la da por buena)."""
     today = now().date().isoformat()
     rows = read_ledger(ledger)
     used = sum(1 for r in rows if r[0][:10] == today)
@@ -199,6 +200,8 @@ def run(fetch, *, max_now=DAILY_MAX, retry=False, simulate=False, sleep=time.sle
                 raise Stop(f"{fails} fallos seguidos; se para")
     except Stop as e:
         log(f"Parado: {e}")
+        if estado is not None:
+            estado["parado"] = str(e)
     left = len(todo) - saved
     log(f"\nGuardados {saved} SGF. Quedan {left} en los kifubara.txt.")
     if saved:
@@ -275,18 +278,18 @@ def main(argv=None):
         run(None, max_now=args.max, retry=args.reintentar, simulate=True)
         return 0
     # el Chrome solo se busca si de verdad hay algo que pedir hoy (con el tope del día ya gastado, ni se conecta)
-    conn = {}
+    conn, estado = {}, {}
 
     def fetch(url):
         if "fetch" not in conn:
             conn["fetch"], conn["pw"] = chrome_fetcher()
         return conn["fetch"](url)
     try:
-        run(fetch, max_now=args.max, retry=args.reintentar)
+        run(fetch, max_now=args.max, retry=args.reintentar, estado=estado)
     finally:
         if "pw" in conn:
             conn["pw"].stop()           # suelta la conexión; el Chrome sigue abierto
-    return 0
+    return 1 if estado.get("parado") else 0
 
 
 if __name__ == "__main__":

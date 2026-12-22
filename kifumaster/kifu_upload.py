@@ -21,6 +21,7 @@ REPO = os.environ.get("KIFU_REPO", os.path.dirname(HERE))
 DATA = os.environ.get("KIFU_DATA", os.path.join(HERE, "data"))
 HOST = os.environ.get("KIFU_HOST", "root@46.225.97.185")
 REMOTE = os.environ.get("KIFU_REMOTE_DIR", "/opt/tsumevault/archive")
+KDATA = os.environ.get("KIFU_REMOTE_DATA", "/opt/tsumevault/kifudata")
 OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=6"]
 # Ninguna orden puede quedarse colgada para siempre (la pasada diaria corre sola): ssh/scp sin entrada (stdin a nulo;
 # en Windows, un ssh que hereda la consola se puede quedar esperándola) y con un tiempo máximo.
@@ -146,7 +147,13 @@ def main(argv=None):
         if l.endswith(".sgf"):
             rel = l[2:] if l.startswith("./") else l
             remote.setdefault(os.path.basename(rel)[:-4].lower(), rel)
-    new = sorted(g for g in local if g not in remote)
+    apartados = set()
+    if a.solo_sgf:          # TC: lo que el servidor apartó (repetidos, quitados a mano) no se le vuelve a subir cada día
+        out = ssh(f"cd {KDATA}/sgf_sobrantes 2>/dev/null && find . -type f -name '*.sgf' || true")
+        apartados = {l.strip().rsplit("/", 1)[-1][:-4].lower() for l in out.splitlines() if l.strip().endswith(".sgf")}
+    new = sorted(g for g in local if g not in remote and g not in apartados)
+    if apartados & set(local):
+        print(f"  ({len(apartados & set(local))} los apartó el servidor por repetidos o quitados: no se suben)")
     move = [] if a.solo_sgf else sorted(g for g in local if g in remote and remote[g] != local[g][1])
     print(f"SGF: {len(local)} en el portátil, {len(remote)} en el servidor, {len(new)} por subir, {len(move)} por mover.")
     # carpetas de destino de los que se MUEVEN (las de los nuevos las crea tar), en tandas: con miles de carpetas

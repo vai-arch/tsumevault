@@ -30,7 +30,7 @@ check('se recuerda abierto/cerrado (C3: tabla común, misma clave de siempre)', 
 check('↻ no pliega el desplegable', /srvBtn\.addEventListener\('click', e => \{ e\.preventDefault\(\); renderServerStatus\(\); \}\)/.test(src));
 
 // 2. renderServerStatus (código real) con DOM simulado
-const code = ['paintSrvDot', 'renderServerStatus'].map(fnSource);
+const code = ['paintSrvDot', 'tkBadge', 'renderServerStatus'].map(fnSource);
 check('funciones encontradas', code.every(Boolean));
 function el() {
   return { style: {}, title: '', children: [], _t: '',

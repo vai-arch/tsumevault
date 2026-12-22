@@ -1321,7 +1321,7 @@
       <button id="archive-btn" onclick="window.location.href='archive.html'" title="Archive of professional games" style="background:transparent;border:1px solid var(--border2);color:var(--dim);font-size:15px;cursor:pointer;padding:4px 9px;border-radius:2px;transition:all .18s;margin-right:6px;" onmouseover="this.style.color='var(--gold)';this.style.borderColor='var(--gold-dim)'" onmouseout="this.style.color='var(--dim)';this.style.borderColor='var(--border2)'">棋</button>
       <button id="videos-btn" onclick="window.location.href='videos.html'" title="Go videos" style="background:transparent;border:1px solid var(--border2);color:var(--dim);font-size:15px;cursor:pointer;padding:4px 9px;border-radius:2px;transition:all .18s;margin-right:6px;" onmouseover="this.style.color='var(--gold)';this.style.borderColor='var(--gold-dim)'" onmouseout="this.style.color='var(--dim)';this.style.borderColor='var(--border2)'">▶</button>
       <button id="lessons-btn" onclick="window.location.href='lessons'" title="Go Lessons" style="background:transparent;border:1px solid var(--border2);color:var(--dim);font-size:15px;cursor:pointer;padding:4px 9px;border-radius:2px;transition:all .15s;margin-right:6px;" onmouseover="this.style.color='var(--gold)';this.style.borderColor='var(--gold-dim)'" onmouseout="this.style.color='var(--dim)';this.style.borderColor='var(--border2)'">📚</button>
-      <button id="cfg-btn" onclick="openConfig()" title="Settings" style="position:relative">⚙<span id="update-dot" title="Nueva versión disponible" style="display:none;position:absolute;top:1px;left:1px;width:7px;height:7px;border-radius:50%;background:var(--ok-bright,#4caf50);box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span><span id="sync-error-dot" style="display:none;position:absolute;top:1px;right:1px;width:7px;height:7px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span><span id="pending-badge" title="Pendiente de sincronizar" style="display:none;position:absolute;bottom:-2px;right:-2px;min-width:12px;height:12px;border-radius:6px;background:var(--gold,#c9a86a);color:#141414;font-size:8px;line-height:12px;text-align:center;padding:0 2px;font-family:var(--mono,monospace);box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span></button>
+      <button id="cfg-btn" onclick="openConfig()" title="Settings" style="position:relative">⚙<span id="update-dot" title="Nueva versión disponible" style="display:none;position:absolute;top:1px;left:1px;width:7px;height:7px;border-radius:50%;background:var(--ok-bright,#4caf50);box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span><span id="tasks-dot" style="display:none;position:absolute;bottom:1px;left:1px;width:7px;height:7px;border-radius:50%;background:#e0a030;box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span><span id="sync-error-dot" style="display:none;position:absolute;top:1px;right:1px;width:7px;height:7px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span><span id="pending-badge" title="Pendiente de sincronizar" style="display:none;position:absolute;bottom:-2px;right:-2px;min-width:12px;height:12px;border-radius:6px;background:var(--gold,#c9a86a);color:#141414;font-size:8px;line-height:12px;text-align:center;padding:0 2px;font-family:var(--mono,monospace);box-shadow:0 0 0 2px var(--bg,#1a1a1a);"></span></button>
     </header>
 
     <!-- CONFIG MODAL -->
@@ -8500,6 +8500,7 @@
         else if (r.status === 401) { box.textContent = 'Token incorrecto o no configurado.'; paintSrvDot('var(--gold)', box.textContent); return; }
       } catch (e) { /* sin respuesta: rojo */ }
       const sum = srvStatusSummary(data, ms, new Date().toISOString());
+      tkBadge(sum);
       box.textContent = '';
       const col = { ok: 'var(--ok-bright)', warn: 'var(--gold)', bad: 'var(--accent)' }[sum.level];
       paintSrvDot(col, [{ ok: 'Todo en orden', warn: 'Hay algo que mirar', bad: 'Sin conexión con el servidor' }[sum.level], ...sum.warn].join('\n'));
@@ -8510,6 +8511,54 @@
         const b = document.createElement('span'); b.style.color = 'var(--text)'; b.textContent = v;
         d.appendChild(a); d.appendChild(b); box.appendChild(d);
       }
+      if (sum.tasks) box.appendChild(tkList(sum.tasks));
+    }
+    // TC: control de las tareas automáticas (docs/WORKPLAN_TAREAS.md). El punto de abajo a la izquierda de ⚙ sale solo si
+    // hay algo que mirar; sin conexión no se toca: que el servidor no responda ya se ve en el sync.
+    function tkBadge(sum) {
+      const dot = document.getElementById('tasks-dot'); if (!dot || sum.level === 'bad') return;
+      dot.style.display = sum.warn.length ? 'block' : 'none';
+      dot.title = sum.warn.join('\n');
+    }
+    function tkList(tasks) {
+      const wrap = document.createElement('div'); wrap.id = 'cfg-tasks'; wrap.style.marginTop = '8px';
+      const h = document.createElement('div'); h.style.color = 'var(--dim2)'; h.textContent = 'Tareas automáticas'; wrap.appendChild(h);
+      for (const t of tasks) {
+        const d = document.createElement('details'), s = document.createElement('summary');
+        s.style.cssText = 'cursor:pointer;list-style:none;overflow-wrap:anywhere;';
+        const n = document.createElement('span'); n.style.color = 'var(--text)'; n.textContent = `${t.icon} ${t.name}`;
+        const x = document.createElement('span'); x.textContent = ' · ' + t.text;
+        if (t.alert) x.style.color = 'var(--gold)';
+        s.appendChild(n); s.appendChild(x); d.appendChild(s);
+        const b = document.createElement('div'); b.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;padding:2px 0 6px 18px;color:var(--dim);';
+        b.textContent = t.detail || 'Sin más detalle.'; d.appendChild(b);
+        if (t.pc) {
+          const q = document.createElement('button'); q.type = 'button'; q.textContent = 'Quitar de la lista';
+          q.title = 'Para una tarea que ya no usas. No la borra del ordenador, y si vuelve a ejecutarse, vuelve a salir';
+          q.style.cssText = 'display:block;margin:4px 0;font-family:var(--mono);font-size:10px;background:transparent;border:1px solid var(--border2);color:var(--dim);border-radius:2px;padding:3px 8px;cursor:pointer;';
+          q.addEventListener('click', async () => {
+            q.disabled = true;
+            try {
+              const r = await syncFetch('/tasks/hide', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task: t.id }) });
+              if (!r.ok) throw new Error(r.status);
+              renderServerStatus();
+            } catch (e) { q.disabled = false; q.textContent = 'No se ha podido quitar. Reintentar'; }
+          });
+          b.appendChild(q);
+        }
+        wrap.appendChild(d);
+      }
+      return wrap;
+    }
+    const TK_CHECK_MS = 30 * 60 * 1000;
+    let tkLast = 0;
+    async function tkCheck(now = Date.now()) {
+      if (!navigator.onLine || now - tkLast < TK_CHECK_MS) return;
+      tkLast = now;
+      try {
+        const r = await syncFetch('/server/status', { signal: AbortSignal.timeout(8000) });
+        if (r.ok) tkBadge(srvStatusSummary(await r.json(), 0, new Date().toISOString()));
+      } catch (e) { /* sin conexión: se deja como estaba */ }
     }
 
     // ══ J3: JOSEKIS — pestaña y modo aprender (REQUISITOS_JOSEKI.md J-30..J-43) ══
@@ -10321,6 +10370,8 @@
       gmInitControls();
       jsInitControls(); // J3
       aiInitControls(); // IA3
+      setTimeout(tkCheck, 5000);   // TC: después del primer sync
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tkCheck(); });
 	  if ('serviceWorker' in navigator) {
 		// V1: al cambiar de SW (despliegue detectado) se vuelve a comparar la versión
 		navigator.serviceWorker.addEventListener('controllerchange', () => updateSwVersionLabel());

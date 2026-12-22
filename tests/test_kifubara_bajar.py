@@ -180,5 +180,16 @@ f = Fake({23: (200, b"<html>login</html>")}); n, out, _ = go(f)
 check("otra página que no es SGF sí para (sesión caducada)", n == 0 and "Parado" in out, out)
 
 shutil.rmtree(TMP, ignore_errors=True)
+# TC: si kifubara se para, el programa acaba con error (antes daba 0 y la tarea parecía correcta)
+kb.LISTS, kb.LEDGER = LISTS, LEDGER
+kb.run.__kwdefaults__.update(lists=LISTS, ledger=LEDGER, sleep=lambda s: None)
+for name, over, want in (("todo bien", {}, 0), ("corte de red en la primera", {1: OSError("cortada")}, 1)):
+    if os.path.exists(LEDGER): os.remove(LEDGER)
+    write_lists({"honinbo/80": [1, 2]})
+    kb.chrome_fetcher = lambda o=over: (Fake(o), type("P", (), {"stop": lambda self: None})())
+    with contextlib.redirect_stdout(io.StringIO()):
+        code = kb.main([])
+    check(f"código de salida: {name} -> {want}", code == want, code)
+
 print(f"\n{N - F}/{N} PASS" if not F else f"\n{F} FAIL de {N}")
 sys.exit(1 if F else 0)

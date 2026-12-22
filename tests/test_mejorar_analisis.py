@@ -53,12 +53,16 @@ def main():
               dict(id="fox:2", sgf=larga, my_color="B", played_at="2026-12-09", deleted=1),
               dict(id="fox:3", sgf=sgf, my_color="B", played_at="2026-12-08", deleted=0),
               dict(id="fox:4", sgf="(;SZ[13];B[aa])", my_color="B", played_at="2026-12-07", deleted=0)]
-    srv = {"modo": "ok", "vistas": [], "pend": None, "res": []}
+    srv = {"modo": "ok", "vistas": [], "pend": None, "res": [], "avisos": []}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
 
         def r(self, body):
+            if self.path == "/tasks/report":          # TC
+                srv["avisos"].append(body); self.send_response(200); self.end_headers(); self.wfile.write(b"{}"); return
+            if self.path == "/sync/static_version":
+                self.send_response(200); self.end_headers(); return
             srv["vistas"].append((self.path, self.headers.get("X-Auth-Token"), body))
             if srv["modo"] == "clave" and self.headers.get("X-Auth-Token") != "s3":
                 self.send_response(401); self.end_headers(); return
@@ -153,6 +157,7 @@ def main():
     modo("error"); srv["vistas"].clear(); c, o = run(); check("KataGo no acepta las partidas: las salta", c == 1 and not subidas() and o.count("La salto") == 3, o)
     modo("muere"); c, o = run(); check("KataGo muere: para", c == 1 and "se ha cerrado" in o and "Hecho" not in o, o); modo("ok")
     c, o = run("--auto"); check("--auto: queda el registro", c == 0 and "Hecho: 3 de 3" in open(ma.REGISTRO, encoding="utf-8").read(), o)
+    av = srv["avisos"][-2:]; check("TC: avisa al servidor al empezar y al acabar", [x["phase"] for x in av] == ["start", "end"] and av[1]["task"] == "analisis" and av[1]["level"] == "ok" and av[1]["summary"] == "3 partidas", av)
     import socket
     with socket.socket() as otro:
         otro.bind(("127.0.0.1", ma.PUERTO_UNICO)); c, o = run(); check("no hay dos a la vez", c == 1 and "otro análisis en marcha" in o, o)

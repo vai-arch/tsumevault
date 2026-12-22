@@ -3938,6 +3938,7 @@ def handle_server_status(qs):
     except OSError:
         disk = None
     load = os.getloadavg() if hasattr(os, "getloadavg") else None
+    archivo, videos = _archive_daily_status(), _videos_status()
     return {
         "ok": True, "time": now_iso(), "uptime_s": int(time.monotonic() - START_MONO),
         "server_version": SERVER_VERSION, "schema_version": uv, "db_bytes": db_bytes, "ai_games": n_games,
@@ -3945,10 +3946,11 @@ def handle_server_status(qs):
         "disk": disk, "mem": _meminfo(), "load": [round(x, 2) for x in load] if load else None,
         "cpus": os.cpu_count(),
         "backups": _backups_status(),  # BK1
-        "archivo": _archive_daily_status(),
+        "archivo": archivo,
         "fox": fox,
         "pc": pc,
-        "videos": _videos_status(),   # VS5
+        "videos": videos,   # VS5
+        "tareas": _tasks_status(fox, videos, archivo),   # TC
         "ai": AI_SERVICE.server_status() if AI_SERVICE is not None else {"available": False, "engine_reason": "ai_engines.py no cargado"},
     }
 
@@ -3986,6 +3988,28 @@ try:
 except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
     logging.getLogger("tsumevault").exception("[videos] videos_api no disponible")
     videos_api, VIDEOS_GET_ROUTES, VIDEOS_POST_ROUTES = None, {}, {}
+
+
+# TC: control de las tareas automáticas (tasks_api.py). Sin el módulo, sin rutas y sin cuadro en ⚙.
+try:
+    import tasks_api
+    TASKS_POST_ROUTES = tasks_api.POST_ROUTES
+except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
+    logging.getLogger("tsumevault").exception("[tareas] tasks_api no disponible")
+    tasks_api, TASKS_POST_ROUTES = None, {}
+
+
+def _tasks_status(fox, videos, archivo):
+    """Lista de tareas para ⚙; None si no se puede hacer (el resto del estado sale igual)."""
+    if tasks_api is None:
+        return None
+    try:
+        now = tasks_api.utcnow()
+        vdb = videos_api.db_path() if videos_api is not None else os.path.join(SCRIPT_DIR, "videos", "videos.db")
+        return tasks_api.server_rows(now, backup_dir=BACKUP_DIR, videos_db=vdb, fox=fox, videos=videos, archivo=archivo) + tasks_api.pc_rows(now)
+    except Exception:  # noqa: BLE001
+        logging.getLogger("tsumevault").exception("[tareas] estado")
+        return None
 
 
 def _videos_status():
@@ -4176,7 +4200,7 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch(handler, qs, db_lock=ai_handler is None)
 
     def do_POST(self):
-        self._handle_write(POST_ROUTES, {**AI_POST_ROUTES, **FOX_POST_ROUTES, **VIDEOS_POST_ROUTES})   # IA1, FP, VS3: sin DB_LOCK
+        self._handle_write(POST_ROUTES, {**AI_POST_ROUTES, **FOX_POST_ROUTES, **VIDEOS_POST_ROUTES, **TASKS_POST_ROUTES})   # IA1, FP, VS3, TC: sin DB_LOCK
 
     def do_PUT(self):
         self._handle_write(PUT_ROUTES)

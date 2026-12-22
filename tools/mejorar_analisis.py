@@ -26,6 +26,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "server"))
 import ai_engines  # noqa: E402 — la misma lectura de SGF que el servidor
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from informe import Informe  # noqa: E402
 
 INI = os.path.join(ROOT, "mejorar_analisis.ini")
 EJEMPLO = os.path.join(ROOT, "mejorar_analisis.ejemplo.ini")
@@ -336,12 +338,13 @@ def subir(cfg, g, turnos, motor):
             time.sleep(espera)
 
 
-def mejorar(cfg, tope):
-    """Analiza las partidas pendientes y sube cada una al terminar."""
+def mejorar(cfg, tope, inf):
+    """Analiza las partidas pendientes y sube cada una al terminar. inf: el aviso al servidor de cómo ha ido (TC)."""
     candado = socket.socket()
     try:
         candado.bind(("127.0.0.1", PUERTO_UNICO))
     except OSError:
+        inf.calla()
         raise Fallo("Ya hay otro análisis en marcha en este PC")
     k = None
     try:
@@ -359,13 +362,14 @@ def mejorar(cfg, tope):
         games = todas[:tope] if tope else todas
         if not games:
             print("No hay partidas pendientes.")
+            inf.bien("sin partidas pendientes")
             return 0
         print(f"{len(todas)} partidas pendientes" + (f"; hoy, las {len(games)} más recientes" if len(games) < len(todas) else ""))
         if "eigen" in os.path.basename(cfg["exe"]).lower():
             print("⚠ Este KataGo solo usa el procesador (eigen): será muy lento. Con tarjeta gráfica, usa la versión opencl.")
         print("Arrancando KataGo…", flush=True)
         k = KataGo(cfg["exe"], cfg["modelo"], cfg["a_la_vez"])
-        hechas, t0 = 0, time.monotonic()
+        hechas, t0, malas = 0, time.monotonic(), []
         for i, g in enumerate(games, 1):
             n, t = len(g["pos"]["moves"]), time.monotonic()
             print(f"{i}/{len(games)} · {g['label']} · {n} jugadas", flush=True)
@@ -378,11 +382,13 @@ def mejorar(cfg, tope):
                 print(f"  subida · {dura(time.monotonic() - t)}", flush=True)
             except PartidaMala as e:
                 print(f"  ⚠ {e}\n  La salto.")
+                malas.append(f"{g['label']}: {e}")
             except Fallo as e:
                 if e.codigo not in (404, 409):   # borrada o cambiada mientras se analizaba: no vale, pero las demás sí
                     raise
                 print(f"  ⚠ {e}\n  La salto.")
         print(f"Hecho: {hechas} de {len(games)} en {dura(time.monotonic() - t0)}." + (f" Quedan {len(todas) - len(games)} para otro día." if len(todas) > len(games) else ""))
+        (inf.aviso if malas else inf.bien)(f"{hechas} partida{'s' if hechas != 1 else ''}" + (f", {len(malas)} sin analizar" if malas else ""), "\n".join(malas))
         return 0 if hechas == len(games) else 1
     finally:
         if k:
@@ -434,14 +440,22 @@ def lanza(a):
     if not os.path.isfile(INI):
         if a.auto:
             print(f"Falta {INI}: lanza mejorar_analisis.bat a mano una vez")
+            with Informe("analisis", True) as inf:
+                inf.mal("falta la configuración: lanza mejorar_analisis.bat a mano una vez")
             return 1
         crear_ini()
         return 0
     try:
-        cfg = leer_ini()
         if not (a.rapida or a.prueba):
-            return mejorar(cfg, cfg["max"] if a.max is None else a.max)
-        prueba(cfg, a.rapida, a.partida)
+            try:
+                cfg, mal = leer_ini(), None
+            except Fallo as e:
+                cfg, mal = {}, e
+            with Informe("analisis", a.auto, cfg.get("url"), cfg.get("clave")) as inf:
+                if mal:
+                    raise mal
+                return mejorar(cfg, cfg["max"] if a.max is None else a.max, inf)
+        prueba(leer_ini(), a.rapida, a.partida)
         return 0
     except Fallo as e:
         print(f"\n⚠ {e}")

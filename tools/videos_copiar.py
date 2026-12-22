@@ -27,6 +27,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+from informe import Informe  # noqa: E402
 from mejorar_analisis import Copia, Fallo  # noqa: E402
 
 BASE = os.environ.get("VIDEOS_BASE") or os.path.join(ROOT, "videos")      # la variable, solo para las pruebas
@@ -314,11 +315,13 @@ def gb(b):
     return f"{b / 2 ** 30:.1f} GB" if b >= 2 ** 30 else f"{b / 2 ** 20:.0f} MB"
 
 
-def pasada(cfg, tope, auto):
+def pasada(cfg, tope, auto, inf):
+    """inf: el aviso al servidor de cómo ha ido (TC)."""
     candado = socket.socket()
     try:
         candado.bind(("127.0.0.1", PUERTO_UNICO))
     except OSError:
+        inf.calla()
         raise Fallo("Ya se están copiando vídeos en este PC")
     try:
         prog = programas()
@@ -334,14 +337,17 @@ def pasada(cfg, tope, auto):
         r = pedir(cfg, "/videos/copies?view=pending&limit=200")
         if not r["total"]:
             print("Todo copiado: no falta ningún vídeo.")
+            inf.bien("todo copiado")
             return 0
         if not tope:
             print(f"Hoy ya se han copiado {d['n']}, el tope del día. Quedan {r['total']}.")
+            inf.bien(f"{d['n']} vídeos hoy, quedan {r['total']}")
             return 0
         vs = r["videos"][:tope]
         print(f"Faltan {r['total']} vídeos" + (f"; hoy, {len(vs)}" if len(vs) < r["total"] else ""), flush=True)
         ya = en_disco(cfg["carpeta"])
         hechos = mal = seguidos = total = 0
+        fallos = []
         t0, aviso = time.monotonic(), None
         for i, v in enumerate(vs, 1):
             libre = shutil.disk_usage(cfg["carpeta"]).free
@@ -363,6 +369,7 @@ def pasada(cfg, tope, auto):
             except Mal as e:
                 pedir(cfg, "/videos/copy", {"id": v["id"], "status": "error", "error": str(e), "impossible": e.imposible, "pc": PC})
                 print(f"  ⚠ {e}" + ("" if e.imposible else ". Se reintentará otro día"), flush=True)
+                fallos.append(f"{v['title']}: {e}")
                 mal, seguidos = mal + 1, 0 if e.imposible else seguidos + 1
                 if seguidos == SEGUIDOS:
                     aviso = f"{SEGUIDOS} fallos seguidos: probablemente YouTube ha cambiado y hay que actualizar yt-dlp:\n  winget upgrade yt-dlp.yt-dlp"
@@ -370,8 +377,14 @@ def pasada(cfg, tope, auto):
             if bajado and i < len(vs):
                 time.sleep(cfg["pausa"])
         print(f"Hecho: {hechos} copiados ({gb(total)}) en {dura(time.monotonic() - t0)}" + (f", {mal} con problemas" if mal else "") + f". Quedan {max(0, r['total'] - hechos - mal)}.")
+        cuenta = f"{hechos} vídeo{'s' if hechos != 1 else ''} ({gb(total)}), quedan {max(0, r['total'] - hechos - mal)}"
         if aviso:
             print("⚠ " + aviso)
+            inf.mal(aviso.split("\n")[0].rstrip(":"), "\n".join([cuenta, *aviso.split("\n")[1:], *fallos]))
+        elif mal:
+            inf.aviso(f"{cuenta}, {mal} con problemas", "\n".join(fallos))
+        else:
+            inf.bien(cuenta)
         return 1 if aviso or mal else 0
     finally:
         candado.close()
@@ -409,12 +422,22 @@ def lanza(a):
     if not os.path.isfile(INI):
         if a.auto:
             print(f"Falta {INI}: lanza videos_copiar.bat a mano una vez")
+            with Informe("videos", True) as inf:
+                inf.mal("falta la configuración: lanza videos_copiar.bat a mano una vez")
             return 1
         crear_ini()
         return 0
     try:
-        cfg = leer_ini()
-        return ver(cfg) if a.ver else pasada(cfg, None if a.max is None else max(0, a.max), a.auto)
+        if a.ver:
+            return ver(leer_ini())
+        try:
+            cfg, mal = leer_ini(), None
+        except Fallo as e:
+            cfg, mal = {}, e
+        with Informe("videos", a.auto, cfg.get("url"), cfg.get("clave")) as inf:
+            if mal:
+                raise mal
+            return pasada(cfg, None if a.max is None else max(0, a.max), a.auto, inf)
     except Fallo as e:
         print(f"\n⚠ {e}")
         return 1

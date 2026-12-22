@@ -80,6 +80,11 @@ check("marcar: el servidor sabe cuándo sincronizó el PC", m["kifubara_hoy"] ==
 os.environ["KIFU_REMOTE_CODE"] = os.path.join(SRV, "kifumaster")
 import importlib
 importlib.reload(ks)
+# TC: lo que el servidor apartó (repetido o quitado a mano) no se le vuelve a subir
+D = "d" * 32
+put(DATA, f"lists/honinbo/81/{D}.sgf", "(;GM[1]C[d])"); put(KDATA, f"sgf_sobrantes/honinbo/81/{D}.sgf", "(;GM[1]C[d])")
+code = ks.subir(logs.append)
+check("subir: un SGF apartado por el servidor no se vuelve a subir, y sigue en el PC", code == 0 and not os.path.exists(os.path.join(ARCH, "sgf", "honinbo", "81", D + ".sgf")) and os.path.exists(os.path.join(DATA, "lists", "honinbo", "81", D + ".sgf")))
 ks.subir_codigo(lambda m: None)
 code_dir = os.path.join(SRV, "kifumaster")
 check("código: kifumaster (.py, .txt, archivo_diario.sh ejecutable y con LF) al servidor",

@@ -9,7 +9,7 @@ set "AUTO="
 set "ARGS="
 :args
 if "%~1"=="" goto run
-if /i "%~1"=="--auto" (set "AUTO=1") else (set "ARGS=%ARGS% %1")
+if /i "%~1"=="--auto" (set "AUTO=1"& set "ARGS=%ARGS% --auto") else (set "ARGS=%ARGS% %1")
 shift
 goto args
 :run

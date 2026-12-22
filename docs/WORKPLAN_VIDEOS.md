@@ -1,6 +1,6 @@
 # WORKPLAN_VIDEOS — Biblioteca de vídeos de Go
 
-Estado: **entregas 1, 2 y 3 desplegadas el 22-dic-2026. Servidor y app, dados por buenos por Victor; falta que pruebe las copias. Resolución de las copias: 720p, confirmada.**
+Estado: **entregas 1, 2 y 3 desplegadas y dadas por buenas por Victor el 22-dic-2026. Copias a 720p, probadas con tres vídeos reales y programadas a diario a las 22:13 en su PC de casa. Pendiente: ver la primera pasada automática.**
 Base revisada: `main` en `5d121b8` (21-dic-2026). Requisito en Notion: TVREQ-103.
 Sustituye a la especificación 1.7 que hizo otra IA.
 
@@ -188,7 +188,9 @@ Si se corta, sigue la próxima vez y se pierde como mucho el vídeo que estaba a
 - Las copias se pueden comprimir con otro programa: mismo sitio, mismo nombre y `.mkv`. La siguiente pasada comprueba cada archivo, apunta el tamaño y el códec nuevos y recuerda los de la descarga. Si quedó mal, se vuelve a descargar.
 - `--ver` enseña lo que falta y cuánto ocuparía, sin descargar.
 
-**Por decidir:** en qué PC y en qué disco van las copias.
+**Dónde:** solo en el PC de casa, en `D:\Go\GoVideos`. No se lanza en el portátil.
+
+**Primera descarga real (22-dic):** 3 vídeos de Triton Baduk, 110 minutos, 345 MB (3,1 MB por minuto), en 1 minuto y sin errores. Se ven y se oyen bien.
 
 ---
 
