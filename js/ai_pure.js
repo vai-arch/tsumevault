@@ -277,14 +277,22 @@ function anRepeatedMistakes(mistakes, best) {
   }
   return out;
 }
+// Ventaja v vista desde persp. En mis partidas (mine): «Tu ventaja: −2.4», con signo. En las demás se nombra a quien
+// va por delante, siempre en positivo: «Ventaja blancas: +12.5» (con ±0 se queda el color de persp).
+function anAdvText(v, persp, mine) {
+  const fmt = (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
+  if (mine) return { who: 'Tu ventaja', val: fmt };
+  const color = v >= 0 ? persp : persp === 'B' ? 'W' : 'B';
+  return { who: 'Ventaja ' + (color === 'B' ? 'negras' : 'blancas'), val: v ? '+' + Math.abs(v) : '±0' };
+}
 // Texto bajo la gráfica para la jugada actual cur (null = fuera de la línea principal):
 // lo que ganó o perdió quien la hizo y la ventaja tras ella, desde persp ('B' negras o el jugador).
-function anGraphCaption(whiteLeads, moves, persp, cur) {
+function anGraphCaption(whiteLeads, moves, persp, cur, mine) {
   const fmt = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
-  const sg = persp === 'B' ? -1 : 1, who = persp === 'B' ? 'negras' : 'tú';
+  const sg = persp === 'B' ? -1 : 1;
   if (cur == null) return 'Fuera de la línea principal';
   if (whiteLeads[cur] == null || (cur > 0 && whiteLeads[cur - 1] == null)) return `Jugada ${cur} · calculando…`;   // AN3
-  const adv = `Ventaja ${who}: ${fmt(Math.round(sg * whiteLeads[cur] * 10) / 10)}`;
+  const a = anAdvText(Math.round(sg * whiteLeads[cur] * 10) / 10, persp, mine), adv = `${a.who}: ${a.val}`;
   if (cur === 0 || cur > moves.length) return 'Inicio · ' + adv;
   const mc = moves[cur - 1][0], ms = mc === 'B' ? -1 : 1;
   const d = Math.round((ms * whiteLeads[cur] - ms * whiteLeads[cur - 1]) * 10) / 10;
@@ -365,7 +373,8 @@ function anAnalysisText(d, moveNo, persp, mine, thinkS) {
     (thinkS != null && Number.isFinite(+thinkS) ? ` · pensaste ${anThinkTxt(thinkS)}` : ''));   // PA5
   lines.push(`Mejor: ★ ${best.move}` + cs.slice(1).map((c, k) => ` · ${k + 2} ${c.move} (${fmt(c.scoreLead - best.scoreLead)})`).join(''));
   const adv = (d.to_play === persp ? 1 : -1) * best.scoreLead;
-  lines.push(`${mine ? 'Tu ventaja' : 'Ventaja ' + (persp === 'B' ? 'negras' : 'blancas')} con la mejor: ${fmt(adv)}`);
+  const a = anAdvText(Math.round(adv * 10) / 10, persp, mine);
+  lines.push(`${a.who} con la mejor: ${a.val}`);
   return lines.join('\n');
 }
 // ST1: resumen del estado del servidor para ⚙. s = respuesta de /server/status (null si no
@@ -673,9 +682,8 @@ function anThinkTxt(s) {
 }
 // PA4: texto de la estimación del visor (score_white con signo: + ganan blancas).
 function anEstText(scoreWhite, persp, mine) {
-  const v = Math.round((persp === 'B' ? -1 : 1) * scoreWhite * 10) / 10;
-  const fmt = (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
-  return `Estimación: ${mine ? 'tu ventaja' : 'ventaja ' + (persp === 'B' ? 'negras' : 'blancas')} ${fmt}`;
+  const a = anAdvText(Math.round((persp === 'B' ? -1 : 1) * scoreWhite * 10) / 10, persp, mine);
+  return `Estimación: ${a.who.toLowerCase()} ${a.val}`;
 }
 // PA6: estado del análisis automático de una partida (respuesta de /ai/analysis_status).
 // icon para el histórico; text para junto al 📈 del visor; title al pasar el ratón.

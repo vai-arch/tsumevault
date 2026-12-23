@@ -652,7 +652,7 @@ function anDrawGraph() {
   if (curX != null) scroller.scrollLeft = Math.max(0, curX - scroller.clientWidth / 2);
   wrap.appendChild(Object.assign(document.createElement('div'), {
     className: 'gm-an-box', style: 'margin-top:3px;',
-    textContent: anGraphCaption(leads, moves, persp, anOnMainLine() ? anCurrentMoves().length : null)
+    textContent: anGraphCaption(leads, moves, persp, anOnMainLine() ? anCurrentMoves().length : null, !!(gmCurrentGame && gmCurrentGame.persp))
       + (tmsAll && anOnMainLine() && tmsAll[anCurrentMoves().length] != null ? ` · pensaste ${anThinkTxt(tmsAll[anCurrentMoves().length])}` : ''),   // PA5 (con la franja oculta también)
   }));
 }

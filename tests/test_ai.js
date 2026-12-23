@@ -210,7 +210,13 @@ ctx.__cl = [0, 0.5, -7, 3.5]; ctx.__cm = [['B','D4'], ['W','Q16'], ['B','Q4']];
 check('texto gráfica: jugada de blancas que pierde 7.5, ventaja desde negras',
   f("anGraphCaption(__cl, __cm, 'B', 2)") === 'Jugada 2 · blancas: −7.5 (error) · Ventaja negras: +7', f("anGraphCaption(__cl, __cm, 'B', 2)"));
 check('texto gráfica: error grave de negras visto desde blancas (tú)',
-  f("anGraphCaption(__cl, __cm, 'W', 3)") === 'Jugada 3 · negras: −10.5 (error grave) · Ventaja tú: +3.5', f("anGraphCaption(__cl, __cm, 'W', 3)"));
+  f("anGraphCaption(__cl, __cm, 'W', 3, true)") === 'Jugada 3 · negras: −10.5 (error grave) · Tu ventaja: +3.5', f("anGraphCaption(__cl, __cm, 'W', 3, true)"));
+check('partida ajena con blancas delante: se nombra a blancas, en positivo',
+  f("anGraphCaption([0, 12.5], [['B','D4']], 'B', 1)") === 'Jugada 1 · negras: −12.5 (error grave) · Ventaja blancas: +12.5'
+  && f("anEstText(12.5, 'B', false)") === 'Estimación: ventaja blancas +12.5'
+  && f("anAnalysisText({ to_play: 'B', candidates: [{ move: 'Q16', scoreLead: -12.5 }] }, null, 'B', false)").endsWith('Ventaja blancas con la mejor: +12.5'));
+check('mi partida con negras: «Tu ventaja» con signo también bajo la gráfica',
+  f("anGraphCaption([0, 12.5], [['B','D4']], 'B', 1, true)").endsWith('Tu ventaja: −12.5'));
 check('texto gráfica: ganancia, inicio y fuera de la línea principal',
   f("anGraphCaption([0, -2], [['B','D4']], 'B', 1)") === 'Jugada 1 · negras: +2 · Ventaja negras: +2'
   && f("anGraphCaption(__cl, __cm, 'B', 0)") === 'Inicio · Ventaja negras: ±0' && f("anGraphCaption(__cl, __cm, 'B', null)") === 'Fuera de la línea principal');
