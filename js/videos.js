@@ -72,7 +72,7 @@ function vdMeta(v, tab) {
 }
 // filas con sus separadores: en la biblioteca pendiente, «Continue» y «To watch»
 function vdSections(videos, s) {
-  const split = s.tab === 'lib' && s.seen !== '1' && !s.pl && videos.some(v => v.half), out = [];
+  const split = s.tab === 'lib' && s.seen !== '1' && videos.some(v => v.half), out = [];
   let last = null;
   for (const v of videos) {
     const h = !split ? null : v.half ? 'Continue' : s.seen === 'all' ? 'The rest' : 'To watch';
@@ -80,6 +80,11 @@ function vdSections(videos, s) {
     out.push({ v });
   }
   return out;
+}
+// el siguiente: con una playlist, el del curso (la lista empieza por lo que está a medias); si no, el de debajo
+function vdNext(videos, v) {
+  if (v.ord === undefined || v.ord === null) return videos[videos.findIndex(x => x.id === v.id) + 1 || videos.length] || null;
+  return videos.filter(x => x.ord > v.ord).sort((a, b) => a.ord - b.ord)[0] || null;
 }
 // lo que dice el reproductor cuando un vídeo no se puede ver aquí
 function vdNope(v, code) {
@@ -519,10 +524,15 @@ function vdRenderInfo() {
       if (vdOk(r)) vdApply([v], { copy: r.copy });
     }, v.cp === 'ok' ? 'ok' : v.copy ? 'on' : ''));
     a.append(vdBtn('🗑', 'Remove from your library. The copy on your PC is not deleted', () => vdRemove([v])));
-  } else a.append(vdBtn('＋ Library', 'Add to your library: from then on it remembers where you were', () => vdAdd([v])));
-  const i = vdVideos.findIndex(x => x.id === v.id), next = i >= 0 ? vdVideos[i + 1] : null;
+  }
+  const next = vdVideos.some(x => x.id === v.id) || v.ord !== undefined ? vdNext(vdVideos, v) : null;
   if (next) a.append(vdEl('span', 'grow'), vdBtn('Next ▶', next.title, () => vdOpen(next)));
   box.replaceChildren(vdEl('h1', '', v.title), vdEl('div', 'm', [v.channel, vdDate(v.pub), vdDur(v.dur), v.kind === 'live' && 'live', v.members && 'members only', v.state === 'gone' && 'no longer on YouTube'].filter(Boolean).join(' · ')), a);
+  if (!v.lib) {      // fuera de la biblioteca no se guarda nada: que se vea antes de llevar media hora
+    const w = vdEl('div', 'warn');
+    w.append(vdEl('span', '', 'Not in your library: where you stop will not be saved'), vdBtn('＋ Add to library', 'From then on it remembers where you were', () => vdAdd([v])));
+    box.insertBefore(w, a);
+  }
   if (v.lib) box.appendChild(vdTagChips([v], vdRenderInfo));
 }
 function vdPos() { if (vdWant) return vdWant; try { return vdPlayer && vdReady && vdPlayer.getCurrentTime ? vdPlayer.getCurrentTime() || 0 : vdCurPos; } catch (e) { return vdCurPos; } }
@@ -550,12 +560,21 @@ function vdFlush(leaving) {
   vdSaved = pos;
   syncFetch('/videos/state', { method: 'POST', keepalive: !!leaving, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: v.id, pos, at: vdNow() }) })
     .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(r => {
-      const seen = !v.seen_at && r.seen_at;
+      const seen = !v.seen_at && r.seen_at, was = v.half;
       Object.assign(v, { pos: r.pos, seen_at: r.seen_at, half: !r.seen_at && r.pos >= 15 });
       const x = vdVideos.find(y => y.id === v.id);
       if (x && x !== v) Object.assign(x, { pos: v.pos, seen_at: v.seen_at, half: v.half });
       if (seen && vdCur === v) vdRenderInfo();
+      if (v.half && !was) vdToContinue(v.id);
     }).catch(() => { if (vdCur === v) vdSaved = null; });   // no ha llegado: se reintenta en la siguiente
+}
+// recién empezado: sube a «Continue» sin esperar a recargar la lista
+function vdToContinue(id) {
+  const i = vdS.tab === 'lib' && vdS.seen !== '1' ? vdVideos.findIndex(x => x.id === id) : -1;
+  if (i < 0) return;
+  vdVideos.unshift(...vdVideos.splice(i, 1));
+  const y = $('list').scrollTop;
+  vdRenderList(); $('list').scrollTop = y;
 }
 function vdShowNope(v, code) {
   const n = $('nope');

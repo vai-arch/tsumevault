@@ -248,6 +248,19 @@ try:
         shot(m, "movil_video")
         v0 = m.evaluate("P.vid"); m.evaluate("P.t = 500"); m.go_back()
         check("móvil: «atrás» vuelve a la lista, pausa y guarda", until(lambda: m.is_visible("#left") and not m.is_visible("#view")) and m.evaluate("P.st") == 2 and until(lambda: api("/videos/video?id=" + v0)["pos"] == 500))
+        check("móvil: y el vídeo sube solo a Continue", until(lambda: titles(m)[0] == v0 and m.inner_text("#list .sec >> nth=0").upper() == "CONTINUE"), titles(m)[:3])
+        # con la playlist: a medias arriba, el curso debajo, y «Next» sigue el curso
+        api("/videos/state", {"id": "tritonvid11", "pos": 200}); m.evaluate("vdS.pl = 'PLsdktodan00'; vdS.seen = 'all'; vdLoad()")
+        check("con playlist: lo que está a medias, arriba", until(lambda: titles(m)[0] == "tritonvid11") and "Continue".upper() in m.inner_text("#list").upper(), titles(m))
+        shot(m, "movil_playlist"); m.evaluate("vdS.pl = ''; vdS.seen = '0'; vdLoad()")
+        # fuera de la biblioteca: aviso y botón
+        out = next(v["id"] for v in api("/videos/catalog?channel=" + A + "&set=all&limit=200")["videos"] if not v["lib"] and v["state"] == "ok" and v["embed"])
+        m.evaluate(f"vdGet('/videos/video?id={out}').then(v => vdOpen(v))")
+        check("fuera de la biblioteca: se avisa de que no se guarda", until(lambda: m.is_visible("#info .warn")) and "will not be saved" in m.inner_text("#info .warn") and wide() <= 0)
+        until(lambda: m.evaluate("P.vid") == out); shot(m, "movil_aviso"); m.evaluate("P.t = 90; P.set(2)"); m.wait_for_timeout(400); x = api("/videos/video?id=" + out)["pos"]
+        m.click("#info .warn .btn"); y = until(lambda: m.locator("#info .warn").count() == 0); m.evaluate("P.t = 120; P.set(1); P.set(2)")
+        check("se añade con el botón, el aviso se va y desde ahí se guarda", not x and y and until(lambda: api("/videos/video?id=" + out)["pos"] == 120), (x, y))
+        m.go_back(); until(lambda: m.is_visible("#left"))
         m.tap(f"#list .v[data-id={v0}] .x")
         check("móvil: se puede volver a abrir el mismo", until(lambda: m.is_visible("#view")))
         m.set_viewport_size({"width": 800, "height": 390}); m.wait_for_timeout(200)

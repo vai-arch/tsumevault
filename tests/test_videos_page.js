@@ -27,7 +27,10 @@ check('copias: MB/min, tamaño y códec; se señala lo que conviene convertir', 
 check('copias que no han salido: qué pasó', M(CI({ status: 'impossible', error: 'Age' }), 'cp').join() === 'no copy possible,Age' && M(CI({ status: 'retry', next_try: '2026-12-24T01:00:00Z', error: 'x' }), 'cp')[0] === 'retry 2026-12-24');
 const Q = (vs, o) => R(`vdSections(${JSON.stringify(vs)}, ${S(o)})`).map(r => r.sec !== undefined ? '#' + r.sec : r.v.id);
 const vs = [{ id: 'a', half: true }, { id: 'b', half: false }, { id: 'c', half: false }];
-check('separadores solo si hay algo a medias', eq(Q(vs, {}), ['#Continue', 'a', '#To watch', 'b', 'c']) && eq(Q(vs.slice(1), {}), ['b', 'c']) && eq(Q(vs, { pl: 'P' }), ['a', 'b', 'c']) && eq(Q(vs, { seen: 'all' }), ['#Continue', 'a', '#The rest', 'b', 'c']), Q(vs, {}));
+const NX = (vs, id) => { const r = R(`vdNext(${JSON.stringify(vs)}, ${JSON.stringify(vs.find(v => v.id === id))})`); return r && r.id; };
+const cu = [{ id: 'c5', ord: 5 }, { id: 'c1', ord: 1 }, { id: 'c2', ord: 2 }, { id: 'c6', ord: 6 }], su = [{ id: 'x' }, { id: 'y' }];
+check('Next: con playlist, el del curso aunque esté en Continue; si no, el de debajo', eq([NX(cu, 'c5'), NX(cu, 'c1'), NX(cu, 'c2'), NX(cu, 'c6')], ['c6', 'c2', 'c5', null]) && eq([NX(su, 'x'), NX(su, 'y')], ['y', null]));
+check('separadores solo si hay algo a medias', eq(Q(vs, {}), ['#Continue', 'a', '#To watch', 'b', 'c']) && eq(Q(vs.slice(1), {}), ['b', 'c']) && eq(Q(vs, { pl: 'P' }), ['#Continue', 'a', '#To watch', 'b', 'c']) && eq(Q(vs, { seen: 'all' }), ['#Continue', 'a', '#The rest', 'b', 'c']), Q(vs, {}));
 check('por qué no se puede ver, y dónde está la copia', R(`vdNope(${V({ state: 'gone', cp: 'ok', cp_file: 'Alfa/x.mkv' })}, 0)`).includes('no longer') && R(`vdNope(${V({ state: 'gone', cp: 'ok', cp_file: 'Alfa/x.mkv' })}, 0)`).includes('Alfa/x.mkv') && R(`vdNope(${V()}, 150)`).includes('does not allow') && R(`vdNope(${V({ members: 1 })}, 2)`).includes('members'));
 // service worker: la página se guarda y los datos no se tocan
 const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');

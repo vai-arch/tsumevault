@@ -27,7 +27,7 @@ Cada entrega sirve sin las siguientes.
 ## 2. Decisiones cerradas
 
 **Biblioteca**
-- Arriba, los vídeos a medias, del último visto al más antiguo. Debajo, los pendientes, por fecha de añadido. Al filtrar por una playlist, en el orden de la playlist.
+- Arriba, los vídeos a medias, del último visto al más antiguo. Debajo, los pendientes, por fecha de añadido. Con una playlist, igual: a medias arriba y debajo su orden (23-dic); «Next» sigue el curso. En el filtro solo salen las playlists elegidas enteras.
 - Filtros: canal, playlist, etiqueta, visto o pendiente, y texto del título.
 - «Visto» se marca a mano, o solo al pasar del 90 % del vídeo. Se puede desmarcar.
 - Quitar un vídeo no borra su copia: pasa a la lista de copias sobrantes. Un vídeo quitado no vuelve a entrar solo, aunque su playlist siga añadida.
@@ -156,6 +156,8 @@ Un programa de solo lectura, ya retirado del repositorio (está en la rama `vide
 - Al abrir un vídeo se pregunta al servidor por dónde iba, para seguir lo que se vio en otro dispositivo; empieza 3 segundos antes.
 - «Next ▶» pasa al siguiente de la lista que se está viendo: con el filtro de playlist, el siguiente del curso.
 - Quitar y descartar se pueden deshacer desde el aviso.
+- Al reabrir un vídeo a medias no se guarda nada hasta que el reproductor llega a donde se iba, ni durante los anuncios (23-dic: un «segundo 3» había borrado lo visto).
+- Un vídeo que no está en la biblioteca se puede ver, con un aviso de que no se guarda por dónde se va y el botón para añadirlo (decidido el 23-dic).
 - En el móvil, «atrás» vuelve a la lista y pausa; tumbado, el vídeo ocupa la pantalla.
 
 ## 7. Entrega 3: copias en el PC

@@ -414,9 +414,12 @@ def handle_library(qs):
             where.append("v.id IN (SELECT video_id FROM video_tags WHERE tag_id=?)"); args.append(int(t))
     _text(qs, where, args)
     with _Db() as con:
-        if _one(qs, "playlist"):                     # en el orden de la playlist: es un curso
-            order = "(SELECT pos FROM playlist_items WHERE playlist_id=? AND video_id=v.id)"
-            r = _rows_ordered(con, where, args, order, [_one(qs, "playlist")], qs)
+        if _one(qs, "playlist"):                     # lo que está a medias y, debajo, el orden de la playlist: es un curso
+            half = "" if seen == "1" else f"{_HALF} DESC, CASE WHEN {_HALF} THEN l.pos_at END DESC, "
+            r = _rows_ordered(con, where, args, half + "(SELECT pos FROM playlist_items WHERE playlist_id=? AND video_id=v.id)", [_one(qs, "playlist")], qs)
+            pos = dict(con.execute("SELECT video_id, pos FROM playlist_items WHERE playlist_id=?", (_one(qs, "playlist"),)).fetchall())
+            for v in r["videos"]:
+                v["ord"] = pos.get(v["id"])          # «Next» sigue el curso aunque el vídeo esté arriba, en Continue
         else:
             r = _rows(con, where, args, order, qs)
         r["lists"] = [dict(x) for x in con.execute(      # solo las elegidas: un vídeo suyo puede estar en otras que no interesan
