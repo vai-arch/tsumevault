@@ -247,7 +247,7 @@ def preparar_carpeta(cfg, prog):
             raise Fallo(f"No puedo escribir en {c}: {e}")
     faltan, otras, disco = [], [], None
     for k in suyas:                               # en otra carpeta (movido a mano, o un corte al ordenar): se apunta dónde está
-        if not os.path.isfile(os.path.join(c, k["file"])):
+        if "lists" in d and not os.path.isfile(os.path.join(c, k["file"])):
             disco = en_disco(c) if disco is None else disco
             if k["id"] in disco:
                 pedir(cfg, "/videos/copy", {"id": k["id"], "status": "moved", "file": disco[k["id"]], "pc": PC})
@@ -278,6 +278,9 @@ def preparar_carpeta(cfg, prog):
         print(f"⚠ No está o no vale: {k['file']}. Si el vídeo sigue en la biblioteca, se vuelve a copiar.")
     fuera = {k["id"] for k in faltan}
     suyas = [k for k in suyas if k["id"] not in fuera]
+    if "lists" not in d:                          # servidor sin actualizar: se copia como antes y se ordena otro día
+        print("El servidor todavía no manda las playlists: no ordeno las carpetas.")
+        return None
     org = Orden(c, d["lists"])
     org.colocar(cfg, suyas)
     org.hacer_listas(suyas)
@@ -487,7 +490,7 @@ def pasada(cfg, tope, auto, inf):
                     break
             if bajado and i < len(vs):
                 time.sleep(cfg["pausa"])
-        if hechos:
+        if hechos and org:
             org.hacer_listas(mis_copias(cfg)["copies"])
         print(f"Hecho: {hechos} copiados ({gb(total)}) en {dura(time.monotonic() - t0)}" + (f", {mal} con problemas" if mal else "") + f". Quedan {max(0, r['total'] - hechos - mal)}.")
         cuenta = f"{hechos} vídeo{'s' if hechos != 1 else ''} ({gb(total)}), quedan {max(0, r['total'] - hechos - mal)}"
