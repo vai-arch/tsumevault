@@ -163,6 +163,8 @@ async function vdLoad() {
     else if (vdS.tab !== 'lib') vdBar();
     const d = await vdGet(vdListPath(vdS, 0));
     if (seq !== vdSeq) return;
+    // el filtro guardado era de una playlist que ya no está elegida: se quita, en vez de filtrar por algo que no se ve
+    if (vdS.tab === 'lib' && vdS.pl && d.lists && !d.lists.some(l => l.id === vdS.pl)) { vdS.pl = ''; return vdLoad(); }
     vdHead = d; vdVideos = d.videos; vdTotal = d.total;
     vdBar(); vdRenderList();
   } catch (e) {

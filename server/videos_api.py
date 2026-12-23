@@ -419,9 +419,9 @@ def handle_library(qs):
             r = _rows_ordered(con, where, args, order, [_one(qs, "playlist")], qs)
         else:
             r = _rows(con, where, args, order, qs)
-        r["lists"] = [dict(x) for x in con.execute(
+        r["lists"] = [dict(x) for x in con.execute(      # solo las elegidas: un vídeo suyo puede estar en otras que no interesan
             "SELECT p.id, p.title, p.channel_id AS ch, COUNT(*) AS n FROM playlists p JOIN playlist_items i ON i.playlist_id=p.id"
-            " JOIN library l ON l.video_id=i.video_id AND l.removed_at IS NULL GROUP BY p.id ORDER BY p.channel_id, p.pos")]
+            " JOIN library l ON l.video_id=i.video_id AND l.removed_at IS NULL WHERE p.chosen=1 GROUP BY p.id ORDER BY p.channel_id, p.pos")]
         r["channels"] = [dict(x) for x in con.execute(
             "SELECT v.channel_id AS id, COALESCE(c.title, v.channel_title) AS title, COUNT(*) AS n FROM library l JOIN videos v ON v.id=l.video_id"
             " LEFT JOIN channels c ON c.id=v.channel_id WHERE l.removed_at IS NULL GROUP BY v.channel_id ORDER BY title COLLATE NOCASE")]

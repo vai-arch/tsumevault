@@ -139,6 +139,8 @@ try:
         shot(p, "seleccion")
         p.click("#selbar [title='Add to your library']")
         check("añadir varios", until(lambda: f"{n} videos added" in p.inner_text("#toast")) and until(lambda: p.locator("#list .v .btn.ok").count() == n) and not p.is_visible("#selbar"), p.inner_text("#toast"))
+        p.evaluate("vdS.tab = 'lib'; vdS.pl = 'PLbasics0000'; vdLoad()")     # filtro guardado de una playlist que no está elegida
+        check("filtro de una playlist no elegida: se quita y sale la biblioteca", until(lambda: p.evaluate("vdS.pl") == "" and len(titles(p)) >= 3) and "SDK to Dan" in p.inner_text("#bar") and "Basics" not in p.inner_text("#bar"), p.inner_text("#bar"))
         # ── ver un vídeo ──
         p.click("#tabs >> text=Library"); until(lambda: len(titles(p)) == n + 3)
         first = titles(p)[0]

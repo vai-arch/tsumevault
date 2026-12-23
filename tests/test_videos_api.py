@@ -218,6 +218,12 @@ try:
     r = req("/videos/select", {"playlist": "PLcurso00000", "chosen": True})
     check("playlist entera: todo menos lo de otros canales", r[1]["added"] == 4 and sorted(ids(req("/videos/library"))) == ["a005", "a010", "a020", "as1"], r)
     check("la biblioteca filtrada por playlist va en el orden del curso", ids(req("/videos/library?playlist=PLcurso00000")) == ["a010", "a005", "a020", "as1"])
+    con = sqlite3.connect(os.path.join(VDIR, "videos.db"), timeout=10)      # otra playlist, sin elegir, con vídeos que ya están en la biblioteca
+    con.execute("INSERT INTO playlists (id, channel_id, title, pos) VALUES ('PLotra000000', ?, 'Otra', 9)", (A,))
+    con.executemany("INSERT INTO playlist_items (playlist_id, video_id, pos) VALUES ('PLotra000000',?,?)", [("a010", 0), ("a020", 1)]); con.commit()
+    ls = req("/videos/library")[1]["lists"]
+    check("filtro de playlists: solo las elegidas, aunque sus vídeos estén también en otras", [(x["id"], x["n"]) for x in ls] == [("PLcurso00000", 4)], ls)
+    con.execute("DELETE FROM playlist_items WHERE playlist_id='PLotra000000'"); con.execute("DELETE FROM playlists WHERE id='PLotra000000'"); con.commit(); con.close()
     req("/videos/select", {"add": ["b1", "a000", "noexiste"]})
     check("añadir sueltos, también el de otro canal", len(ids(req("/videos/library"))) == 6)
     req("/videos/select", {"remove": ["a005"]})
