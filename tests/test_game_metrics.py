@@ -117,7 +117,7 @@ G = lambda u, **k: dict({"uuid": u, "played_at": "2026-12-10T10:00:00Z", "my_col
                          "end_type": "passes", "score": 3.5, "sgf": SGF, "deleted": 0, "updated_at": "2026-12-10T10:00:00Z"}, **k)
 p = start()
 try:
-    check("v11 → v12: crea game_metrics y sella 12", sql("PRAGMA user_version")[0][0] == 12 and sql("SELECT COUNT(*) FROM game_metrics") == [(0,)])
+    check("v11 → v12: crea game_metrics y sella 13", sql("PRAGMA user_version")[0][0] == 13 and sql("SELECT COUNT(*) FROM game_metrics") == [(0,)])
     check("sin token → 401", req("/sync/game_metrics/pull", None, None)[0] == 401)
     req("/sync/ai_games/push", {"ai_games": [G("g1"), G("hum", ai_level="human:local")]})
     for g in req("/ai/pc/pending")[1]["games"]:
@@ -130,7 +130,7 @@ try:
     stop(p); sql("UPDATE game_metrics SET version=0, data='{}', server_at='2020-01-01T00:00:00Z'"); p = start()
     check("y rehace los de otra versión de la fórmula, que vuelven a bajar", espera(lambda: sql("SELECT version FROM game_metrics") == [(A.METRICS_VERSION,)]) and len(req("/sync/game_metrics/pull?since=2026-01-01T00:00:00Z")[1]["game_metrics"]) == 1)
     stop(p); sql("UPDATE game_analysis SET data=?", b"roto"); sql("DELETE FROM game_metrics"); p = start(); time.sleep(1)
-    check("un análisis ilegible no impide arrancar", req("/server/status")[1]["schema_version"] == 12 and sql("SELECT COUNT(*) FROM game_metrics") == [(0,)])
+    check("un análisis ilegible no impide arrancar", req("/server/status")[1]["schema_version"] == 13 and sql("SELECT COUNT(*) FROM game_metrics") == [(0,)])
 finally:
     stop(p)
 if FAILS:

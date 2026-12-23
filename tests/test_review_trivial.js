@@ -50,6 +50,7 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   const store = {};
   const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   const ctx = { console, document, localStorage, db: new SQL.Database(), changeSourceCalls: [] };
+  ctx.ctRow = () => { };   // la fila de conteo (js/counting.js) tiene sus pruebas en test_counting.py
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr',
     'trivialHorizonStr', 'localTrivialIds', 'trivSetting', 'trivialEnabled', 'syncTrivialCheck', 'trivialTitle', 'localGetReviewProblems', 'localCountReviewPending',

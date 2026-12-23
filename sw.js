@@ -20,6 +20,7 @@ const STATIC_ASSETS = [
   '/tsumevault/js/game_viewer.js',
   '/tsumevault/js/my_games.js',
   '/tsumevault/js/review_mistakes.js',
+  '/tsumevault/js/counting.js',
   '/tsumevault/js/game_stats.js',
   '/tsumevault/js/archive.js',
   '/tsumevault/archive.html',

@@ -54,6 +54,8 @@ Endpoints:
     POST /ai/review_move  {id, n, move} -> {move, loss, ok, cached}
     GET  /sync/game_reviews/pull?since=ISO -> {game_reviews:[...]}
     POST /sync/game_reviews/push           {game_reviews:[{id, reviewed_at, result, updated_at}]}   (LWW)
+    GET  /sync/counting/pull?since=&log_since= -> {positions:[...], log:[...]}   (CT1, conteo)
+    POST /sync/counting/push               {log:[{uuid, at, day, kind, position_id, level, data}]}   (solo añade)
 
     PC (análisis hecho en el PC con tools/mejorar_analisis.py; tabla game_analysis):
     GET  /ai/pc/pending   -> {model, visits, games:[{id, label, key, pos}], skipped}   (las más recientes primero)
@@ -1355,7 +1357,26 @@ def _migrate_v12_game_metrics(con):
     con.execute("CREATE INDEX IF NOT EXISTS idx_game_metrics_server_at ON game_metrics(server_at)")
     con.execute("PRAGMA user_version = 12")  # ES1: sellar la version
     con.commit()
-    log.info("[migrate] Migraciones completadas (schema_version=12).")
+    _migrate_v13_counting(con)  # CT1: encadenar v13
+
+
+def _migrate_v13_counting(con):
+    """CT1: schema v13 — entrenamiento de conteo (docs/WORKPLAN_CONTEO.md).
+
+    count_positions: una fila por partida mirada; state = 'ok' o por qué no sirve; data = JSON del tablero y sus zonas
+    (solo con 'ok'). Baja a la app. count_log: lo que hago en la app (kind: try = respuesta, level = cambio de nivel,
+    bad = tablero mal); solo se añade, nunca se cambia. Idempotente.
+    """
+    con.execute("""CREATE TABLE IF NOT EXISTS count_positions (
+            id TEXT PRIMARY KEY, source TEXT NOT NULL, state TEXT NOT NULL, data TEXT, server_at TEXT NOT NULL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_count_positions_server_at ON count_positions(server_at)")
+    con.execute("""CREATE TABLE IF NOT EXISTS count_log (
+            uuid TEXT PRIMARY KEY, at TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, position_id TEXT,
+            level INTEGER NOT NULL, data TEXT, server_at TEXT NOT NULL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_count_log_server_at ON count_log(server_at)")
+    con.execute("PRAGMA user_version = 13")  # CT1: sellar la version
+    con.commit()
+    log.info("[migrate] Migraciones completadas (schema_version=13).")
 
 
 def migrate_db():
@@ -1365,8 +1386,12 @@ def migrate_db():
         # CREATE ... IF NOT EXISTS y dedup re-ejecutable) quedan bajo la
         # version 1. Migraciones futuras: "if version < N: ...; sellar N".
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 12:
+        if version >= 13:
             log.info("[migrate] schema_version=%d — nada que migrar.", version)
+            return
+        if version >= 12:
+            # CT1: v12 ya aplicada — solo falta v13 (conteo).
+            _migrate_v13_counting(con)
             return
         if version >= 11:
             # ES1: v11 ya aplicada — solo falta v12 (números de las estadísticas).
@@ -3361,6 +3386,8 @@ def handle_sync_ai_games_push(body):
                 applied += 1
         con.commit()
     _ai_enqueue_games(to_analyze)   # AN4: análisis automático (nunca afecta a la respuesta)
+    if to_analyze and COUNT_MAKER is not None:
+        COUNT_MAKER.wake.set()   # CT1: puede salir un tablero nuevo para contar
     return {"ok": True, "applied": applied}
 
 
@@ -3568,6 +3595,115 @@ def handle_sync_game_reviews_push(body):
                 tuple(r[c] for c in _REVIEW_COLS) + (now,)).rowcount
         con.commit()
     return {"ok": True, "applied": applied}
+
+
+# ── CT: entrenamiento de conteo (counting.py, docs/WORKPLAN_CONTEO.md) ────────
+
+_COUNT_LOG_COLS = ("uuid", "at", "day", "kind", "position_id", "level", "data")
+
+
+def handle_sync_counting_pull(qs):
+    """Tableros listos (cursor since) y registro (cursor log_since)."""
+    since, log_since = (qs.get(k, ["1970-01-01T00:00:00Z"])[0] for k in ("since", "log_since"))
+    with db_connect() as con:
+        return {"positions": rows_to_list(con.execute(
+                    "SELECT id, source, data, server_at FROM count_positions WHERE state='ok' AND server_at >= ? ORDER BY server_at", (since,)).fetchall()),
+                "log": rows_to_list(con.execute(
+                    f"SELECT {', '.join(_COUNT_LOG_COLS)}, server_at FROM count_log WHERE server_at >= ? ORDER BY server_at", (log_since,)).fetchall())}
+
+
+def _count_log_ok(r):
+    if not isinstance(r, dict) or not _focus_str(r.get("uuid")) or not _focus_str(r.get("at"), 40) or not _AUDIT_DATE_RE.match(str(r.get("day"))):
+        return False
+    lv, data = r.get("level"), r.get("data")
+    if isinstance(lv, bool) or not isinstance(lv, int) or not 1 <= lv <= 5 or r.get("kind") not in ("try", "level", "bad"):
+        return False
+    if r["kind"] != "level" and not _focus_str(r.get("position_id")):
+        return False
+    if data is None:
+        return r["kind"] != "try"
+    try:
+        return isinstance(data, str) and len(data) <= 1000 and isinstance(json.loads(data), dict)
+    except ValueError:
+        return False
+
+
+def handle_sync_counting_push(body):
+    """Solo añade: una fila ya guardada no cambia. Valida todo antes de escribir nada."""
+    rows = body.get("log", [])
+    if not isinstance(rows, list) or not all(_count_log_ok(r) for r in rows):
+        return {"error": "invalid counting log"}, 400
+    now = now_iso()
+    with db_connect() as con:
+        applied = sum(con.execute(
+            f"INSERT OR IGNORE INTO count_log ({', '.join(_COUNT_LOG_COLS)}, server_at) VALUES (?,?,?,?,?,?,?,?)",
+            tuple(r.get(c) for c in _COUNT_LOG_COLS) + (now,)).rowcount for r in rows)
+        con.commit()
+    return {"ok": True, "applied": applied}
+
+
+def _count_next_mine():
+    """La más reciente de mis partidas terminadas que falte por mirar."""
+    with DB_LOCK, db_connect() as con:
+        r = con.execute("""SELECT 'ai:' || uuid AS id, 'ai' AS source, sgf, NULL AS result, NULL AS komi, played_at FROM ai_games
+                               WHERE deleted=0 AND end_type='passes' AND 'ai:' || uuid NOT IN (SELECT id FROM count_positions)
+                           UNION ALL
+                           SELECT id, source, sgf, CASE WHEN score IS NULL OR won IS NULL THEN '-' ELSE
+                                  (CASE WHEN (my_color='B') = (won=1) THEN 'B+' ELSE 'W+' END) || ABS(score) END, komi, played_at FROM my_games
+                               WHERE deleted=0 AND analyze=1 AND id NOT IN (SELECT id FROM count_positions)
+                           ORDER BY played_at DESC LIMIT 1""").fetchone()
+    return dict(r) if r else None
+
+
+def _count_next_archive():
+    """Una partida al azar del archivo que falte por mirar."""
+    if not ARCHIVE_GET_ROUTES:
+        return None
+    paths = archive_api.sgf_map()
+    with DB_LOCK, db_connect() as con:
+        seen = {r[0] for r in con.execute("SELECT id FROM count_positions WHERE source='archive'")}
+    left = [g for g in paths if "ar:" + g not in seen]
+    if not left:
+        return None
+    gid = random.choice(left)
+    try:
+        with open(paths[gid], encoding="utf-8", errors="replace") as f:
+            sgf = f.read()
+    except OSError:
+        sgf = ""
+    return {"id": "ar:" + gid, "source": "archive", "sgf": sgf}
+
+
+def _count_unused():
+    with DB_LOCK, db_connect() as con:
+        return con.execute("SELECT COUNT(*) FROM count_positions WHERE state='ok' AND id NOT IN "
+                           "(SELECT position_id FROM count_log WHERE position_id IS NOT NULL)").fetchone()[0]
+
+
+def _count_save(pid, source, state, data):
+    with DB_LOCK, db_connect() as con:
+        con.execute("INSERT OR REPLACE INTO count_positions (id, source, state, data, server_at) VALUES (?,?,?,?,?)",
+                    (pid, source, state, json.dumps(data, separators=(",", ":")) if data else None, now_iso()))
+        con.commit()
+
+
+def _count_status(con):
+    """Para /server/status: tableros listos, sin usar y partidas miradas."""
+    if not _audit_has_table(con, "count_positions"):
+        return None
+    r = con.execute("SELECT COUNT(*), COALESCE(SUM(state='ok'), 0), COALESCE(SUM(state='ok' AND id NOT IN "
+                    "(SELECT position_id FROM count_log WHERE position_id IS NOT NULL)), 0) FROM count_positions").fetchone()
+    return {"seen": r[0], "ready": r[1], "unused": r[2]}
+
+
+def count_start():
+    """Arranca el hilo que prepara tableros. Sin KataGo o con KATAGO_BACKGROUND=0 no se preparan."""
+    global COUNT_MAKER
+    if counting is None or AI_SERVICE is None or not AI_SERVICE.worker.enabled or not AI_SERVICE.status()["available"]:
+        return
+    COUNT_MAKER = counting.Maker(_count_next_mine, _count_next_archive, _count_unused, ai_engines._sgf_nodes,
+                                 AI_SERVICE.final_ownership, _count_save)
+    threading.Thread(target=COUNT_MAKER.loop, name="counting", daemon=True).start()
 
 
 def _review_game(gid):
@@ -3949,6 +4085,7 @@ def handle_server_status(qs):
         if _audit_has_table(con, "game_analysis"):
             r = con.execute(f"SELECT COUNT(a.id), COUNT(*), MAX(a.created_at) FROM ({_PC_GAMES_SQL}) g LEFT JOIN game_analysis a ON a.id=g.id").fetchone()
             pc = {"done": r[0], "total": r[1], "last_at": r[2]}
+        conteo = _count_status(con)   # CT1
     try:
         du = shutil.disk_usage(os.path.dirname(os.path.abspath(DB_PATH)))
         disk = {"total": du.total, "free": du.free}
@@ -3966,6 +4103,7 @@ def handle_server_status(qs):
         "archivo": archivo,
         "fox": fox,
         "pc": pc,
+        "conteo": conteo,
         "videos": videos,   # VS5
         "tareas": _tasks_status(fox, videos, archivo),   # TC
         "ai": AI_SERVICE.server_status() if AI_SERVICE is not None else {"available": False, "engine_reason": "ai_engines.py no cargado"},
@@ -3997,6 +4135,14 @@ try:
 except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
     logging.getLogger("tsumevault").exception("[fox] fox_api no disponible")
     FOX_GET_ROUTES = {}
+
+# CT1: tableros para entrenar el conteo (counting.py). Sin el módulo no se preparan; la sincronización sigue.
+COUNT_MAKER = None
+try:
+    import counting
+except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
+    logging.getLogger("tsumevault").exception("[conteo] counting no disponible")
+    counting = None
 
 # VS3: biblioteca de vídeos (videos_api.py), con su propia BD. Si falla al cargar, sin rutas y lo demás sigue igual.
 try:
@@ -4087,6 +4233,7 @@ GET_ROUTES = {
     "/sync/ai_games/pull": handle_sync_ai_games_pull,  # IA2
     "/sync/my_games/pull": handle_sync_my_games_pull,  # FP4
     "/sync/game_reviews/pull": handle_sync_game_reviews_pull,  # RP1
+    "/sync/counting/pull": handle_sync_counting_pull,  # CT1
     "/sync/game_metrics/pull": handle_sync_game_metrics_pull,  # ES1
 }
 
@@ -4109,6 +4256,7 @@ POST_ROUTES = {
     "/sync/ai_games/push": handle_sync_ai_games_push,  # IA2
     "/sync/my_games/push": handle_sync_my_games_push,  # FP4
     "/sync/game_reviews/push": handle_sync_game_reviews_push,  # RP1
+    "/sync/counting/push": handle_sync_counting_push,  # CT1
 }
 
 PUT_ROUTES = {
@@ -4310,6 +4458,7 @@ if __name__ == "__main__":
     migrate_db()
     threading.Thread(target=ai_startup_scan, name="ai-startup-scan", daemon=True).start()  # AN4
     threading.Thread(target=metrics_startup_scan, name="metrics-scan", daemon=True).start()  # ES1
+    count_start()  # CT1
     if FOX_IMPORTER is not None and fox_api.DAILY_AT != "off":   # FP3
         threading.Thread(target=fox_daily_loop, args=(float(os.environ.get("TSUMEVAULT_FOX_TICK") or 60),),
                          name="fox-daily", daemon=True).start()

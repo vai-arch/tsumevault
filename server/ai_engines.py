@@ -1327,6 +1327,30 @@ class AiService:
             log.warning("[ai] no se pudo encolar %r: %s", label, e)
             return False
 
+    def final_ownership(self, sgf, komi):
+        """CT1: posición final de una partida y de quién es cada punto según la red (+1 blanco). ValueError si el SGF
+        no se puede leer; AiError si el motor no está."""
+        try:
+            pos = self._position(dict(sgf_to_position(sgf), komi=komi))
+        except AiError as e:
+            raise ValueError(str(e)) from None
+        self._check_available("katago")
+        d = self.drivers["katago"]
+
+        def go(eng):
+            d.set_position(eng, pos)
+            return d.score_estimate(eng)["ownership"]
+        self._yield_to_interactive()
+        try:
+            own = self._run("katago", go, interactive=False)
+        except AiError as e:
+            if e.code == 400:   # jugada ilegal
+                raise ValueError(str(e)) from None
+            raise
+        if not own:
+            raise ValueError("sin mapa de territorio")
+        return pos, own
+
     def server_status(self):
         """ST1: resumen para la sección 'Estado del servidor' de ⚙."""
         st = self.status()

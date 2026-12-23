@@ -49,6 +49,7 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   const SQL = await initSqlJs();
   const store = {};
   const ctx = { console, document, db: new SQL.Database(), changeSourceCalls: [], localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } } };
+  ctx.ctRow = () => { };   // la fila de conteo (js/counting.js) tiene sus pruebas en test_counting.py
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr', 'localCountReviewPending',
     'localGetFutureLoadWeekly', 'localGetFutureLoadDaily', 'localGetTodayTomorrowFails', 'futureLoadColor',

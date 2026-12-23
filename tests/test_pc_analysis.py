@@ -147,7 +147,7 @@ G = lambda u, at, **k: dict({"uuid": u, "played_at": at, "my_color": "B", "ai_le
                              "end_type": "passes", "score": 3.5, "sgf": SGF, "deleted": 0, "updated_at": at}, **k)
 p = start(KATAGO_BACKGROUND="0")
 try:
-    check("v10 → v11: crea game_analysis y sella 12", sql("PRAGMA user_version")[0][0] == 12 and sql("SELECT COUNT(*) FROM game_analysis") == [(0,)])
+    check("v10 → v11: crea game_analysis y sella 13", sql("PRAGMA user_version")[0][0] == 13 and sql("SELECT COUNT(*) FROM game_analysis") == [(0,)])
     check("sin token → 401", req("/ai/pc/pending", None, None)[0] == 401 and req("/ai/pc/result", {}, None)[0] == 401)
     req("/sync/ai_games/push", {"ai_games": [G("g1", "2026-12-10T10:00:00Z"), G("g3", "2026-12-12T10:00:00Z", sgf=SGF.replace(";B[ea]", "")), G("del", "2026-12-13T10:00:00Z", deleted=1), G("raro", "2026-12-09T10:00:00Z", sgf="(;SZ[19];B[aa];B[bb])")]})
     cols = "id,source,account,played_at,my_color,my_rank,opp_name,opp_rank,handicap,komi,rules,end_type,moves,size,ranked,analyze,sgf,deleted,updated_at,server_at"
@@ -169,7 +169,7 @@ try:
     check("misma posición en otra partida: no se mezcla", "pc" not in req("/ai/graph", B(game="fox:1", **{"from": 0, "to": 5, "cached_only": True}))[1])
     rv = req("/ai/review", {"id": "g1"})[1]
     check("repaso con el análisis del PC, sin que el servidor la haya analizado", rv["state"] == "ready" and rv["pc"] and req("/ai/review_move", {"id": "g1", "n": 5, "move": "D4"})[1]["loss"] == 2.0, rv)
-    sv = req("/server/status")[1]; check("⚙: cuántas van", (sv["pc"]["done"], sv["pc"]["total"]) == (1, 4) and sv["schema_version"] == 12, sv.get("pc"))
+    sv = req("/server/status")[1]; check("⚙: cuántas van", (sv["pc"]["done"], sv["pc"]["total"]) == (1, 4) and sv["schema_version"] == 13, sv.get("pc"))
     sql("UPDATE game_analysis SET model='viejo'"); check("con un modelo anterior se sigue usando, pero vuelve a estar pendiente", req("/ai/review", {"id": "g1"})[1]["state"] == "ready" and len(req("/ai/pc/pending")[1]["games"]) == 3)
     sql("UPDATE ai_games SET sgf=? WHERE uuid='g1'", SGF.replace("ea", "fa")); check("si cambia el SGF, el análisis deja de valer", req("/ai/review", {"id": "g1"})[1] == {"state": "pending"})
     sql("UPDATE ai_games SET sgf=? WHERE uuid='g1'", SGF); sql("UPDATE game_analysis SET data=?", b"roto")
