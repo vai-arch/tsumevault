@@ -92,7 +92,7 @@ function vdNope(v, code) {
 
 // ══ Página ══
 let vdS = vdEmptyState(), vdVideos = [], vdTotal = 0, vdSeq = 0, vdSel = new Map(), vdTags = [], vdChans = [], vdCat = null, vdHead = null, vdCur = null, vdCurPos = 0;
-let vdPlayer = null, vdReady = false, vdTimer = null, vdSaved = null, vdPoll = null, vdToastT = null;
+let vdPlayer = null, vdReady = false, vdTimer = null, vdSaved = null, vdWant = 0, vdTries = 0, vdSettleT = null, vdPoll = null, vdToastT = null;
 const $ = (id) => document.getElementById(id);
 
 function vdEl(tag, cls, text, props) {
@@ -482,7 +482,7 @@ function vdTagEdit() {
 async function vdOpen(v) {
   if (vdCur && vdCur.id === v.id) return vdShow(true);
   vdFlush(true);
-  vdCur = v; vdCurPos = 0; vdSaved = null;
+  vdCur = v; vdCurPos = vdWant = 0; vdSaved = null;
   for (const r of $('list').querySelectorAll('.v')) r.classList.toggle('cur', r.dataset.id === v.id);
   vdShow(true);
   vdRenderInfo();
@@ -525,11 +525,26 @@ function vdRenderInfo() {
   box.replaceChildren(vdEl('h1', '', v.title), vdEl('div', 'm', [v.channel, vdDate(v.pub), vdDur(v.dur), v.kind === 'live' && 'live', v.members && 'members only', v.state === 'gone' && 'no longer on YouTube'].filter(Boolean).join(' · ')), a);
   if (v.lib) box.appendChild(vdTagChips([v], vdRenderInfo));
 }
-function vdPos() { try { return vdPlayer && vdReady && vdPlayer.getCurrentTime ? vdPlayer.getCurrentTime() || 0 : vdCurPos; } catch (e) { return vdCurPos; } }
+function vdPos() { if (vdWant) return vdWant; try { return vdPlayer && vdReady && vdPlayer.getCurrentTime ? vdPlayer.getCurrentTime() || 0 : vdCurPos; } catch (e) { return vdCurPos; } }
+// Al reabrir un vídeo a medias, el reproductor puede dar un rato el segundo de un anuncio, o empezar desde el principio sin hacer caso.
+// Si se guarda entonces, se pierde por dónde se iba (pasó el 22-dic: «segundo 3» sobre 10 minutos vistos). vdWant es el segundo al que
+// tiene que llegar: hasta que llega no se guarda nada; si no es un anuncio, se le vuelve a pedir. Al llegar vale 0.
+function vdIsAd(v) { try { const d = vdPlayer.getDuration ? vdPlayer.getDuration() : 0; return !!(v.dur && d > 0 && d < v.dur / 2); } catch (e) { return false; } }
+function vdSettle() {
+  const v = vdCur;
+  if (!vdWant || !v || !vdReady || vdPlayer.vdId !== v.id) return clearInterval(vdSettleT);
+  if (vdIsAd(v)) return;
+  let t = 0;
+  try { t = vdPlayer.getCurrentTime() || 0; } catch (e) { return; }
+  if (t >= vdWant - 5) { vdWant = 0; return clearInterval(vdSettleT); }
+  if (++vdTries % 3 === 0 && vdPlayer.seekTo) vdPlayer.seekTo(vdWant, true);
+}
 // guarda la posición si ha cambiado. leaving: la página se cierra o se cambia de vídeo
 function vdFlush(leaving) {
   const v = vdCur;
   if (!v || !v.lib || !vdReady || vdPlayer.vdId !== v.id) return;
+  vdSettle();
+  if (vdWant || vdIsAd(v)) return;
   const pos = Math.floor(vdPos());
   if (pos < 1 || pos === vdSaved) return;
   vdSaved = pos;
@@ -563,7 +578,7 @@ async function vdPlay(v) {
     return vdShowNope(v, 0);
   }
   const start = vdStart(v);
-  vdCurPos = start;
+  vdCurPos = vdWant = start; vdTries = 0; clearInterval(vdSettleT);
   let YT;
   try { YT = await vdLoadApi(); } catch (e) { return vdShowNope(v, -1); }
   if (vdCur !== v) return;
@@ -581,7 +596,8 @@ async function vdPlay(v) {
         if (c && c.id !== v.id && c.embed && c.state !== 'gone') { vdPlayer.vdId = c.id; vdPlayer.loadVideoById({ videoId: c.id, startSeconds: vdStart(c) }); }
       },
       onStateChange: (e) => {
-        clearInterval(vdTimer);
+        clearInterval(vdTimer); clearInterval(vdSettleT);
+        if (e.data === 1 && vdWant) vdSettleT = setInterval(vdSettle, 500);
         if (e.data === 1) vdTimer = setInterval(() => vdFlush(false), VD_SAVE_MS);     // en marcha
         else if (e.data === 2 || e.data === 0) vdFlush(false);                         // en pausa o terminado
       },
