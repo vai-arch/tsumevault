@@ -143,6 +143,31 @@ check("fotos_url: al día siguiente se repite (y lee cp949)", jb.bajar_fotos_url
 check("fotos_url: ya apuntada no se pide; al año, sí", jb.bajar_fotos_url(DATA, "2026-12-23", log=nada) == 0 and len(pedidas_f) == 2
       and jb.bajar_fotos_url(DATA, "2027-12-23", log=nada) == 1)
 check("fotos_url: solo se piden fichas, nunca la foto", set(pedidas_f) == {FICHA}, pedidas_f)
+# una ficha rota en la web (HTTP 500) no para a las de detrás; un 429 sí. Con el get de verdad y un urlopen falso
+import io, urllib.error
+D2 = os.path.join(TMP, "rota"); os.makedirs(os.path.join(D2, "goratings"))
+ROTA, BUENA = FICHA.replace("10000735", "1"), FICHA
+_le, _uo, _pausa = jugadores.leer_enlaces, jb.urllib.request.urlopen, jb.PAUSA
+jugadores.leer_enlaces = lambda d: {1: ("2026-12-23", [ROTA]), 2: ("2026-12-23", [BUENA])}
+jb.get, jb.PAUSA = _get, 0
+class Resp(io.BytesIO):
+    headers = {}
+def web(codigo):
+    def abrir(req, timeout=None):
+        if req.full_url == ROTA:
+            raise urllib.error.HTTPError(ROTA, codigo, "x", {}, io.BytesIO(b"<html>"))
+        return Resp(ficha(IMG.format("SinJinS.jpg")).encode())
+    return abrir
+jb.urllib.request.urlopen = web(429)
+try:
+    jb.bajar_fotos_url(D2, "2026-12-23", log=nada); paro = False
+except jb.Parar:
+    paro = True
+check("fotos_url: con un 429 se para", paro and jugadores.leer_fotos_url(D2) == {})
+jb.urllib.request.urlopen = web(500)
+check("fotos_url: una ficha rota (500) se salta, sin apuntarla, y se leen las demás", jb.bajar_fotos_url(D2, "2026-12-23", log=nada) == 1
+      and set(jugadores.leer_fotos_url(D2)) == {BUENA}, jugadores.leer_fotos_url(D2))
+jugadores.leer_enlaces, jb.urllib.request.urlopen, jb.PAUSA = _le, _uo, _pausa
 jb.get = _get
 jugadores.aplicar(con, DATA, avisos.append)
 fu = dict(con.execute("SELECT player_id, photo_url FROM ar_player_info"))

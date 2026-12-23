@@ -95,7 +95,9 @@ def get(url, accept="text/html", data=None, timeout=90):
             except Exception:
                 txt = ""
             motivo = "la consulta tarda demasiado (TimeoutException)" if "TimeoutException" in txt else " ".join(txt.split())[:160]
-            raise Parar(f"{url}: HTTP {e.code}{' · ' + motivo if motivo else ''}")
+            p = Parar(f"{url}: HTTP {e.code}{' · ' + motivo if motivo else ''}")
+            p.codigo = e.code
+            raise p
         raise
 
 
@@ -203,6 +205,10 @@ def bajar_fotos_url(data_dir, hoy, simular=False, log=print):
                 except UnicodeDecodeError:
                     t = b.decode("cp949", "replace")
                 foto = jugadores.url_foto(t, u)
+            except Parar as e:
+                if getattr(e, "codigo", None) != 500:      # 429, 503…: la web pide parar
+                    raise
+                log(f"  {u}: HTTP 500 (esa ficha está rota en la web; se sigue con las demás)")
             except urllib.error.HTTPError as e:
                 log(f"  {u}: HTTP {e.code}")
             except ValueError as e:
