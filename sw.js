@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'tsumevault-20261223-1442';
+const CACHE_VERSION = 'tsumevault-20261223-1815';
 
 // C1: caché PERMANENTE de datos (SGF, josekis, WASM de sql.js). No lleva versión,
 // así que sobrevive a los despliegues; un SGF cambiado en origen se refresca con
