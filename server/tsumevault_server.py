@@ -248,21 +248,37 @@ def _js_round(x):
     return math.floor(x + 0.5)
 
 
-def _replay_sm2(results, rand_source):
+# NF: un problema nunca fallado (easiness intacta) va un paso por delante, solo
+# en respuestas desde esta fecha. Misma regla y fecha que sm2NextBase() en
+# tsumevault.html y tools/sm2_replay.py.
+SM2_AHEAD_SINCE = "2026-12-25T00:00:00Z"
+
+
+def _sm2_next_base(interval, easiness, repetitions, answered_at):
+    base = 6.0 if repetitions == 1 else _js_round(interval * easiness)
+    if easiness < 2.5 or answered_at < SM2_AHEAD_SINCE:
+        return base
+    ahead = 6
+    for _ in range(repetitions):
+        ahead = _js_round(ahead * easiness)
+    return max(base, ahead)
+
+
+def _replay_sm2(results, dates, rand_source):
     """T19: portado VERBATIM de sm2_replay.py::replay_sm2 (T17, ya validado
     campo a campo contra updateSm2() real). results: lista de
     'correct'/'wrong' en orden cronologico (created_at ASC, id ASC como
-    desempate). rand_source: funcion sin argumentos que devuelve un float en
+    desempate). dates: created_at de cada resultado. rand_source: funcion sin argumentos que devuelve un float en
     [0,1), llamada una vez por cada resultado 'correct'. Devuelve
     (interval, easiness, repetitions, days_until_due)."""
     interval = 6.0
     easiness = 2.5
     repetitions = 0
     days_until_due = 6.0
-    for result in results:
+    for result, answered_at in zip(results, dates):
         if result == "correct":
             repetitions += 1
-            next_base = 6.0 if repetitions == 1 else _js_round(interval * easiness)
+            next_base = _sm2_next_base(interval, easiness, repetitions, answered_at)
             next_next = _js_round(next_base * easiness)
             span = max(1, next_next - next_base)
             jitter = next_base + math.floor(rand_source() * span)
@@ -364,7 +380,8 @@ def _recalc_sm2_for_pairs(con, pairs):
         # frente a intervalos de 6+ dias.
         last_date = rows[-1]["created_at"][:10]
 
-        interval, easiness, repetitions, days_until_due = _replay_sm2(results, rng.random)
+        interval, easiness, repetitions, days_until_due = _replay_sm2(
+            results, [r["created_at"] for r in rows], rng.random)
         # T19: el ancla de due_date es la fecha del ULTIMO intento real que
         # queda, no "hoy" (recalc_sm2.py documenta que anclar en "hoy" fue un
         # bug real detectado antes).
@@ -890,7 +907,7 @@ def run_audit(con, limit=20, skip_integrity=False):
             continue
         results = [h["result"] for h in hist]
         rng = random.Random(0)  # el jitter solo afecta a due_date, que no se compara
-        interval, easiness, repetitions, _ = _replay_sm2(results, rng.random)
+        interval, easiness, repetitions, _ = _replay_sm2(results, [h["created_at"] for h in hist], rng.random)
         recon = {"repetitions": repetitions, "interval": interval, "easiness": easiness}
         # Desempate created_at+id: los ids del SERVIDOR se asignan en orden de
         # push y pueden diferir del orden local si dos attempts comparten

@@ -3300,7 +3300,7 @@
       const interval    = row ? row.interval    : 6;
       const easiness     = row ? row.easiness    : 2.5;
       const repetitions  = (row ? row.repetitions : 0) + 1;
-      const nextBase = repetitions === 1 ? 6 : Math.round(interval * easiness);
+      const nextBase = sm2NextBase(interval, easiness, repetitions, new Date().toISOString());
       const nextNext = Math.round(nextBase * easiness);
       const min = nextBase;
       const max = nextNext > nextBase ? nextNext - 1 : nextBase;
@@ -3716,6 +3716,22 @@
       }
     }
 
+    // NF: un problema nunca fallado va un paso por delante del SM-2 normal: el
+    // primer acierto lo manda a 15-37 dias (no a 6-14), el segundo a 38-94...
+    // Medido con tools/stats_intervalos.py: sin fallos se acierta igual a los 6
+    // dias que a los 95. "Nunca fallado" = easiness intacta (cada fallo la baja y
+    // nunca vuelve a subir). Solo para respuestas desde SM2_AHEAD_SINCE: asi el
+    // replay del servidor (auditoria, borrado de runs) reproduce tambien lo
+    // anterior. Misma regla y fecha en server/tsumevault_server.py y tools/sm2_replay.py.
+    const SM2_AHEAD_SINCE = '2026-12-25T00:00:00Z';
+    // Intervalo base al acertar. repetitions: aciertos seguidos contando este.
+    function sm2NextBase(interval, easiness, repetitions, answeredAt) {
+      const base = repetitions === 1 ? 6 : Math.round(interval * easiness);
+      if (easiness < 2.5 || answeredAt < SM2_AHEAD_SINCE) return base;
+      let ahead = 6;
+      for (let i = 0; i < repetitions; i++) ahead = Math.round(ahead * easiness);
+      return Math.max(base, ahead);
+    }
     function updateSm2(source, problem_id, result) {
       const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
       const today = localDateStr(); // T2/3.6: dia local (updated_at sigue en UTC)
@@ -3743,7 +3759,7 @@
       if (result === 'correct') {
         repetitions += 1;
         // Calcular siguiente intervalo con jitter entre intervalo_actual y intervalo_siguiente
-        const nextBase = repetitions === 1 ? 6 : Math.round(interval * easiness);
+        const nextBase = sm2NextBase(interval, easiness, repetitions, now);
         const nextNext = Math.round(nextBase * easiness);
         // jitter: aleatorio entre nextBase y nextNext (excluido); SOLO afecta a
         // cuando vence esta vez, no se persiste como base de calculos futuros.

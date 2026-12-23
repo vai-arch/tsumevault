@@ -96,7 +96,7 @@ def en_tramo(filas, t):
 def simular(estado, nuevos_dia, p_nuevo, acierto, saltar, rng):
     """Respuestas de Review en SEMANAS semanas. Misma regla que updateSm2() de la app.
 
-    saltar=True: a un problema nunca fallado se le adelanta un paso (la primera
+    saltar=False es la regla anterior al 25-dic-2026; saltar=True, la actual: a un problema nunca fallado se le adelanta un paso (la primera
     vez vuelve en 15-37 dias en vez de 6-14, y asi en adelante).
     """
     fin = SEMANAS * 7
@@ -207,7 +207,7 @@ def main():
     for titulo, nuevos in (("con problemas nuevos", nuevos_dia), ("sin ninguno nuevo", 0)):
         a, b = (media([simular(estado, nuevos, p_nuevo, acierto, s, random.Random(v)) for v in range(VUELTAS)])
                 for s in (False, True))
-        print(f"   {titulo:<21} hoy: {a:6.1f}   saltando un paso los nunca fallados: {b:6.1f}   "
+        print(f"   {titulo:<21} regla antigua: {a:6.1f}   regla actual (un paso por delante los nunca fallados): {b:6.1f}   "
               f"({100 * (b - a) / a if a else 0:+.0f}%)")
 
 

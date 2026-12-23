@@ -120,10 +120,12 @@ def main():
     """, params).fetchall()
 
     by_problem = defaultdict(list)
+    dates_by_problem = defaultdict(list)
     last_attempt_date = {}
     for r in rows:
         key = (r['source'], r['problem_id'])
         by_problem[key].append(r['result'])
+        dates_by_problem[key].append(r['created_at'])
         # created_at esta en UTC ('YYYY-MM-DDTHH:MM:SSZ'); tomamos la fecha
         # calendario tal cual (aproximacion deliberada: la diferencia con la
         # fecha local exacta de Victor es como mucho de un dia en el peor
@@ -152,7 +154,8 @@ def main():
     for (source, problem_id), results in sorted(by_problem.items()):
         num_fallos = sum(1 for r in results if r == 'wrong')
 
-        interval, easiness, repetitions, days_until_due = replay_sm2(results, rng.random)
+        interval, easiness, repetitions, days_until_due = replay_sm2(
+            results, dates_by_problem[(source, problem_id)], rng.random)
 
         # IMPORTANTE: el ancla de la fecha es la fecha del ULTIMO intento
         # real de este problema, NO la fecha en la que se ejecuta este
