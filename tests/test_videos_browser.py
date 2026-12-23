@@ -70,8 +70,11 @@ for _ in range(100):
 FAKE_YT = """window.YT = { Player: function (id, o) { const me = this; window.P = this; this.t = o.playerVars.start; this.vid = o.videoId; this.st = -1; this.log = [[o.videoId, o.playerVars.start]];
   const el = document.getElementById(id); el.style.cssText = 'background:#241c10;color:#a89880;display:flex;align-items:center;justify-content:center'; el.textContent = 'YouTube';
   me.getCurrentTime = () => me.t; me.set = (s) => { me.st = s; o.events.onStateChange({ data: s }); }; me.pauseVideo = () => { if (me.st === 1) me.set(2); }; me.stopVideo = () => me.set(5);
-  me.loadVideoById = (x) => { me.vid = x.videoId; me.t = x.startSeconds; me.log.push([x.videoId, x.startSeconds]); me.set(1); }; me.fail = (c) => o.events.onError({ data: c });
+  me.loadVideoById = (x) => { me.vid = x.videoId; me.t = x.startSeconds; me.log.push([x.videoId, x.startSeconds]); me.set(1); }; me.seekTo = (s) => { me.seeks = (me.seeks || 0) + 1; me.t = s; }; me.getDuration = () => me.dur || 0; me.fail = (c) => o.events.onError({ data: c });
   setTimeout(() => { o.events.onReady({}); me.set(1); }, 30); } }; window.onYouTubeIframeAPIReady();"""
+
+
+vdok = lambda p: p.evaluate("vdWant") == 0  # noqa: E731 — el vídeo ya está en su sitio
 
 
 def new_page(br, mobile=False):
@@ -156,6 +159,20 @@ try:
         api("/videos/state", {"id": second, "pos": 700, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))})
         p.click(f"#list .v[data-id={second}] .x")
         check("si se siguió en otro dispositivo, manda lo último", until(lambda: p.evaluate("P.log.at(-1)") == [second, 697]), p.evaluate("P.log"))
+        until(lambda: p.evaluate("vdWant") == 0)
+        # ── al reabrir: un anuncio o un arranque desde el principio no borran por dónde se iba ──
+        pos = lambda i: api("/videos/video?id=" + i)["pos"]                                       # noqa: E731
+        p.click(f"#list .v[data-id={first}] .x"); until(lambda: p.evaluate("P.vid") == first); p.evaluate("vdWant = 297; P.dur = 20; P.t = 3; P.set(1)"); p.wait_for_timeout(1800)
+        p.evaluate("P.set(2)"); p.wait_for_timeout(400)
+        check("cerrar durante el anuncio: no se guarda ni se toca el reproductor", pos(first) in (297, 300) and not p.evaluate("P.seeks") and p.evaluate("vdPos()") == 297, (pos(first), p.evaluate("P.seeks")))
+        p.evaluate("P.dur = 1800; P.t = 297; P.set(1)"); until(lambda: p.evaluate("vdWant") == 0); p.evaluate("P.t = 320; P.set(2)")
+        check("pasado el anuncio, se guarda como siempre", until(lambda: pos(first) == 320), pos(first))
+        p.evaluate("P.dur = 15; P.t = 5; P.set(1); P.set(2)"); p.wait_for_timeout(400); check("anuncio a mitad: tampoco se guarda", pos(first) == 320, pos(first))
+        p.evaluate("P.dur = 1800; vdWant = 317; vdTries = 0; P.t = 2; P.set(1)")
+        check("si arranca desde el principio, se le lleva al sitio", until(lambda: p.evaluate("P.t") == 317 and p.evaluate("vdWant") == 0) and pos(first) == 320, (p.evaluate("P.t"), pos(first)))
+        p.evaluate("P.t = 30; P.set(2)"); check("volver atrás a propósito se respeta", until(lambda: pos(first) == 30), pos(first))
+        p.evaluate("P.t = 300; P.set(1); P.set(2)"); until(lambda: pos(first) == 300)
+        p.evaluate("P.dur = 0"); p.click(f"#list .v[data-id={second}] .x"); until(lambda: p.evaluate("P.vid") == second and vdok(p))
         p.evaluate("P.t = 1700; P.set(2)")
         check("cerca del final se marca visto solo", until(lambda: p.locator("#acts .btn.ok", has_text="Seen").count() == 1))
         p.click("#tabs >> text=Library")
