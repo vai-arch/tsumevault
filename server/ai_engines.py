@@ -1327,29 +1327,46 @@ class AiService:
             log.warning("[ai] no se pudo encolar %r: %s", label, e)
             return False
 
-    def final_ownership(self, sgf, komi):
-        """CT1: posición final de una partida y de quién es cada punto según la red (+1 blanco). ValueError si el SGF
-        no se puede leer; AiError si el motor no está."""
+    def count_position(self, sgf, komi):
+        """CT1: la partida, en el formato de /ai/*. ValueError si el SGF no se puede leer."""
         try:
-            pos = self._position(dict(sgf_to_position(sgf), komi=komi))
+            return self._position(dict(sgf_to_position(sgf), komi=komi))
         except AiError as e:
             raise ValueError(str(e)) from None
-        self._check_available("katago")
-        d = self.drivers["katago"]
 
-        def go(eng):
-            d.set_position(eng, pos)
-            return d.score_estimate(eng)["ownership"]
+    def _count_run(self, go):
+        """En segundo plano, cediendo el motor. ValueError si la partida tiene la culpa; AiError si es el motor."""
+        self._check_available("katago")
         self._yield_to_interactive()
         try:
-            own = self._run("katago", go, interactive=False)
+            return self._run("katago", go, interactive=False)
         except AiError as e:
             if e.code == 400:   # jugada ilegal
                 raise ValueError(str(e)) from None
             raise
-        if not own:
+
+    def count_look(self, pos, n):
+        """CT3: evaluación instantánea tras n jugadas: (ventaja de blancas, de quién es cada punto: +1 blanco)."""
+        d = self.drivers["katago"]
+
+        def go(eng):
+            d.set_position(eng, dict(pos, moves=pos["moves"][:n]))
+            return d.score_estimate(eng)
+        r = self._count_run(go)
+        if not r["ownership"]:
             raise ValueError("sin mapa de territorio")
-        return pos, own
+        return r["score_white"], r["ownership"]
+
+    def count_search(self, pos, n):
+        """CT3: ventaja de blancas tras n jugadas, con una búsqueda."""
+        d, tp = self.drivers["katago"], _to_play_at(pos, n)
+        r = self._count_run(lambda eng: katago_analyze(d, eng, dict(pos, moves=pos["moves"][:n]), tp, AN_VISITS_DEFAULT, None))
+        return r["root"]["scoreLead"] * (1 if tp == "W" else -1)
+
+    def final_ownership(self, sgf, komi):
+        """CT1: posición final de una partida y de quién es cada punto según la red (+1 blanco)."""
+        pos = self.count_position(sgf, komi)
+        return pos, self.count_look(pos, len(pos["moves"]))[1]
 
     def server_status(self):
         """ST1: resumen para la sección 'Estado del servidor' de ⚙."""

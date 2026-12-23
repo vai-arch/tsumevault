@@ -85,6 +85,24 @@ try: m.step(); r = "no"
 except A.AiError: r = "sí"
 check("motor ocupado: la partida no se da por mirada", r == "sí" and not done)
 
+# ══ 2b. valorar a mitad de partida ══
+class First:   # "al azar": siempre los primeros
+    def sample(self, r, n): return list(r)[:n]
+def judge(leads, search=None, side=None, sgf=None, unused=99):
+    """leads(n) = ventaja de blancas tras n jugadas."""
+    done, seen = {}, []; s = sgf or max((g["sgf"] for g in FX), key=len)
+    look = lambda pos, n: (seen.append(n) or leads(n), [0.5] * 361)
+    nxt = lambda st, arch: None if ("a", st) in done or arch else {"id": "a", "source": "ai", "sgf": s, "side": side}
+    m = C.JudgeMaker(nxt, lambda st: unused, A._sgf_nodes, lambda q, k: dict(A.sgf_to_position(q), komi=k), look, search or (lambda pos, n: leads(n)), lambda i, st, src, state, d: done.update({(i, st): (state, d)}), First())
+    return m, done, seen
+m, done, seen = judge(lambda n: 7.0, side="W"); r1 = m.step(), m.step(); d = done[("a", 150)][1]
+check("una partida tranquila da un momento por etapa y no se repite", r1 == (True, False) and done[("a", 150)][0] == done[("a", 100)][0] == "ok" and d["n"] == 150 and done[("a", 100)][1]["n"] == 100, (r1, done.keys()))
+check("ventaja desde negras, mapa, última jugada y quién mueve", d["lead"] == -7.0 and d["own"] == C.pack_map([-0.5] * 361) and d["side"] == "W" and d["board"][d["last"]] in "bw" and d["play"] in "BW" and len(d["board"]) == 361, {k: d[k] for k in ("lead", "last", "play", "side")})
+m, done, seen = judge(lambda n: 9.0 * (n % 4)); m.step(); check("en plena pelea: fuera", done[("a", 150)] == ("sin un momento tranquilo e igualado", None))
+m, done, seen = judge(lambda n: 80.0); m.step(); check("decidida por 80: fuera, y a la primera mirada", done[("a", 150)][0].startswith("sin un momento") and len(seen) == 2 * C.JUDGE_TRIES, len(seen))
+m, done, seen = judge(lambda n: 3.0, search=lambda p_, n: 12.0); m.step(); check("la búsqueda no está de acuerdo: fuera", done[("a", 100)][0].startswith("sin un momento"))
+m, done, seen = judge(lambda n: 0.0, sgf="(;SZ[19]KM[6.5];B[aa];W[bb])"); m.step(); check("partida corta", done[("a", 150)][0] == "partida corta")
+
 # ══ 3. servidor ══
 TMP = tempfile.mkdtemp(prefix="ct_"); SRV = os.path.join(TMP, "srv"); os.makedirs(SRV)
 for f in ("tsumevault_server.py", "ai_engines.py", "counting.py", "archive_api.py", "archive_follow.py", "archive_players.py"):
@@ -100,7 +118,7 @@ WALL = "".join(f";B[i{c}];W[k{c}]" for c in L)
 SGF = f"(;GM[1]SZ[19]KM[6.5]RU[Japanese]RE[%s]{WALL};B[];W[])"
 AID = "0" * 31 + "a"; open(os.path.join(ARCH, "sgf", "t", "1", AID + ".sgf"), "w").write(SGF % "W+6.5")
 ENV = dict(os.environ, TSUMEVAULT_TOKEN="tok", TSUMEVAULT_ORIGINS=ORIGIN, KATAGO_BIN=GTP, KATAGO_CFG=GTP, KATAGO_MODEL=GTP, KATAGO_HUMAN_MODEL=GTP, KATAGO_LOG=os.path.join(TMP, "k.log"),
-           TSUMEVAULT_ARCHIVE_DIR=ARCH, TSUMEVAULT_COUNT_PAUSE="0.05", TSUMEVAULT_COUNT_IDLE="0.3")
+           TSUMEVAULT_ARCHIVE_DIR=ARCH, FAKE_GTP_LEAD="7", TSUMEVAULT_COUNT_PAUSE="0.05", TSUMEVAULT_COUNT_IDLE="0.3")
 
 
 def api(path, body=None, tok="tok"):
@@ -133,10 +151,10 @@ def until(fn, s=40):
 
 srv = start()
 try:
-    check("migración a v13", sql("PRAGMA user_version")[0][0] == 13)
+    check("migración a v14", sql("PRAGMA user_version")[0][0] == 14)
     srv.terminate(); srv.wait(timeout=8)
-    sql("DROP TABLE count_positions"); sql("DROP TABLE count_log"); sql("PRAGMA user_version = 12")
-    srv = start(); check("v12 → v13 en una BD que ya existía", sql("PRAGMA user_version")[0][0] == 13 and sql("SELECT COUNT(*) FROM count_log")[0][0] == 0)
+    sql("DROP TABLE count_positions"); sql("DROP TABLE count_log"); sql("DROP TABLE count_judge"); sql("PRAGMA user_version = 12")
+    srv = start(); check("v12 → v14 en una BD que ya existía", sql("PRAGMA user_version")[0][0] == 14 and sql("SELECT COUNT(*) FROM count_log")[0][0] == 0)
     check("sin partidas mías, sale una del archivo", until(lambda: sql("SELECT state FROM count_positions WHERE id=?", "ar:" + AID) == [("ok",)]), sql("SELECT id, state FROM count_positions"))
     game = {"uuid": "g1", "played_at": "2026-12-20T10:00:00Z", "my_color": "B", "ai_level": "katago:rank_10k", "model": "m", "handicap": 0, "rules": "japanese", "komi": 6.5, "end_type": "passes", "score": -6.5,
             "sgf": SGF % "W+6.5", "deleted": 0, "updated_at": "2026-12-20T10:00:00Z"}
@@ -150,10 +168,17 @@ try:
     push = lambda *r: api("/sync/counting/push", {"log": list(r)})
     check("guardar una respuesta", push(row)[1]["applied"] == 1 and pull()["log"][0]["uuid"] == "u1")
     check("solo se añade: repetirla no la cambia", push(dict(row, level=2))[1]["applied"] == 0 and pull()["log"][0]["level"] == 1)
-    bad = [dict(row, uuid="x", **k) for k in ({"level": 6}, {"level": True}, {"kind": "otro"}, {"data": None}, {"data": "[1]"}, {"data": "{"}, {"day": "ayer"}, {"position_id": None}, {"at": None})]
+    bad = [dict(row, uuid="x", **k) for k in ({"level": 8}, {"level": True}, {"kind": "otro"}, {"data": None}, {"data": "[1]"}, {"data": "{"}, {"day": "ayer"}, {"position_id": None}, {"at": None})]
     check("filas no válidas → 400 y no se guarda nada", all(push(dict(row, uuid="bien"), r)[0] == 400 for r in bad) and len(pull()["log"]) == 1)
     check("sin clave → 401", api("/sync/counting/pull", tok="no")[0] == 401 and api("/sync/counting/push", {"log": []}, "no")[0] == 401)
-    check("estado del servidor", api("/server/status")[1]["conteo"] == {"seen": 3, "ready": 2, "unused": 1}, api("/server/status")[1].get("conteo"))
+    check("estado del servidor", {k: v for k, v in api("/server/status")[1]["conteo"].items() if k != "judge"} == {"seen": 3, "ready": 2, "unused": 1}, api("/server/status")[1].get("conteo"))
+    long_ = "(;GM[1]SZ[19]KM[6.5]RU[Japanese]RE[B+R]" + "".join(f";B[{L[i % 9]}{L[i // 9]}];W[{L[10 + i % 9]}{L[i // 9]}]" for i in range(120)) + ")"
+    api("/sync/ai_games/push", {"ai_games": [dict(game, uuid="g9", end_type="resign_me", sgf=long_)]})
+    check("valorar: una por abandono sirve; las cortas no", until(lambda: len(sql("SELECT id FROM count_judge WHERE id='ai:g9'")) == 2 and len(sql("SELECT id FROM count_judge WHERE id='ai:g1'")) == 2)
+          and {s for s, in sql("SELECT state FROM count_judge WHERE id='ai:g9'")} == {"ok"} and {s for s, in sql("SELECT state FROM count_judge WHERE id='ai:g1'")} == {"partida corta"}, sql("SELECT id, stage, state FROM count_judge"))
+    J = pull()["judge"]; jd = json.loads(J[0]["data"])
+    check("baja con su etapa, mi color y la ventaja desde negras", sorted(j["id"] for j in J) == ["ai:g9@100", "ai:g9@150"] and jd["lead"] == -7 and jd["side"] == "B" and jd["own"][0] == "j" or jd["own"][0] in "pqr", (J[0]["id"], jd["lead"], jd["side"], jd["own"][:19]))
+    check("una respuesta de L7 se guarda", push(dict(row, uuid="u7", level=7, position_id="ai:g9@100"))[1]["applied"] == 1)
     check("la auditoría no se queja de las tablas nuevas", api("/db/audit")[0] == 200)
 
     # ══ 4. la app en Chrome ══
@@ -161,6 +186,13 @@ try:
     for i, (k, d) in enumerate(built.items()):
         sql("INSERT INTO count_positions VALUES (?,?,?,?,?)", "ai:" + k, "ai", "ok", json.dumps(d), "2026-12-23T00:00:00Z")
     sql("DELETE FROM count_positions WHERE id IN ('ai:g1', ?)", "ar:" + AID)
+    sql("DELETE FROM count_judge"); long_fx = [g for g in FX if len(A.sgf_to_position(g["sgf"])["moves"]) > 180][:5]
+    for i, lead in enumerate((-25.0, -10.0, 1.0, 9.0, 22.0)):   # una de cada escalón, siempre desde negras
+        g = long_fx[i % len(long_fx)]; pos = A.sgf_to_position(g["sgf"])
+        for st in (150, 100):
+            bb, cc = C.final_board(dict(pos, moves=pos["moves"][:st + 5])); lastv = pos["moves"][st + 4][1]
+            sql("INSERT INTO count_judge VALUES (?,?,?,?,?,?)", f"ai:j{i}", st, "ai", "ok", json.dumps({"board": "".join(".bw"[x] for x in bb), "caps": cc, "komi": 6.5, "n": st + 5, "lead": lead,
+                "own": C.pack_map(C.playouts(bb, 12)), "last": None if lastv == "pass" else C._idx(lastv), "play": pos["moves"][st + 5][0], "side": "B"}), "2026-12-23T00:00:00Z")
     srv = start()
 
     class H(http.server.SimpleHTTPRequestHandler):
@@ -179,7 +211,7 @@ try:
             c.route("https://cdnjs.cloudflare.com/ajax/libs/sql.js/**", lambda r: r.fulfill(path=os.path.join(dist, r.request.url.rsplit("/", 1)[1])) if dist else r.continue_())
             p = c.new_page(); errs, asks = [], []; p.on("pageerror", lambda e: errs.append(str(e))); p.on("dialog", lambda d: (asks.append(d.message), d.accept()))
             p.goto(ORIGIN + "/tsumevault/tsumevault.html")
-            p.wait_for_function("(() => { try { return dbQueryOne('SELECT COUNT(*) AS c FROM count_positions', []).c === 7; } catch (e) { return false; } })()", timeout=30000)
+            p.wait_for_function("(() => { try { return dbQueryOne('SELECT COUNT(*) AS c FROM count_positions', []).c === 7 && dbQueryOne('SELECT COUNT(*) AS c FROM count_judge', []).c === 10; } catch (e) { return false; } })()", timeout=30000)
             p.evaluate("for (const s of ['101_weiqi', 'go_problems', 'guo_juan']) dbExec(\"INSERT OR IGNORE INTO sm2_state (source, problem_id, due_date, interval, easiness, repetitions, updated_at) VALUES (?, '1', '2099-01-01', 6, 2.5, 1, '2026-01-01T00:00:00Z')\", [s])")
             p.evaluate("switchTab('review'); if (typeof switchToPanel === 'function') switchToPanel()"); p.wait_for_selector("#ct-count")
             shot = lambda n: SHOTS and (os.makedirs(SHOTS, exist_ok=True), p.wait_for_timeout(250), p.screenshot(path=os.path.join(SHOTS, f"{w}-{n}.png")))
@@ -231,7 +263,29 @@ try:
                 answer(e["truth"] + (2 if lv > 2 else 0) if e["truth"] + 2 else e["truth"]); t = p.inner_text("#ct-res")
                 check(f"{w}: L{lv}, {len(e['zones'])} zonas" + (", con el margen de 2" if lv > 2 else ""), fits and t.startswith("✓") and (len(e["zones"]) == 5 if lv == 2 else len(e["zones"]) >= 4), (fits, t, e))
                 shot(f"6-L{lv}-corregido"); p.click("#ct-close")
-            check(f"{w}: margen en ⚙", p.evaluate("(() => { const i = document.querySelectorAll('.cfg-count-margin'); i[2].value = 7; i[2].dispatchEvent(new Event('change')); return [localStorage.count_margins, [...i].map(e => e.value).join()]; })()") == ["0,0,7,2,2"] * 2)
+            # valorar
+            names = ["pierdo claro", "pierdo por poco", "igualada", "gano por poco", "gano claro"]
+            for lv in (6, 7):
+                p.click(f"#ct-fold button:has-text('L{lv}')"); p.click("#ct-count"); shot(f"7-L{lv}")
+                j = lambda: p.evaluate("({ lead: ctSt.ex.lead, side: ctSt.cur.side, id: ctSt.cur.id, truth: ctBand(ctSt.ex.lead, ctSt.cuts) })")
+                e = j(); check(f"{w}: L{lv}, cinco respuestas y ni rastro de la ventaja", p.locator("#ct-bands button:visible").count() == 5 and not p.locator("#ct-num").is_visible() and "eres ●" in p.inner_text("#ct-res") and "+" not in p.inner_text("#ct-res") and e["id"].endswith("@150" if lv == 6 else "@100"), (e, p.inner_text("#ct-res")))
+                check(f"{w}: L{lv}, cabe sin desplazar", p.evaluate("(() => { const o = document.getElementById('ct-overlay'); return o.scrollHeight <= o.clientHeight + 1; })()"))
+                p.click(f"#ct-j{e['truth']}") if mobile else p.keyboard.press(str(e["truth"] + 3)); t = p.inner_text("#ct-res"); shot(f"8-L{lv}-corregido")
+                check(f"{w}: L{lv}, acierto con la ventaja y qué hacer", t.startswith("✓ " + names[e["truth"] + 2]) and str(abs(int(e["lead"]))) in t and len(t.split("\n")) == 2, t)
+                p.click("#ct-board", position={"x": 30, "y": 30}); check(f"{w}: L{lv}, tocar el tablero quita el mapa", p.evaluate("ctSt.map") is False)
+                p.click("#ct-next"); e2 = j(); wrong = -2 if e2["truth"] > 0 else 2; p.click(f"#ct-j{wrong}"); t = p.inner_text("#ct-res")
+                check(f"{w}: L{lv}, otra posición; al revés es fallo", e2["id"] != e["id"] and t.startswith("✗") and "dijiste: " + names[wrong + 2] in t, t)
+                p.click("#ct-close")
+            check(f"{w}: las respuestas quedan guardadas con su escalón", p.evaluate("ctLog().filter(r => r.kind === 'try' && r.level > 5).every(r => Number.isInteger(r.data.ans) && Math.abs(r.data.truth) <= 2 && r.data.side === 'B')"))
+            pure = p.evaluate("""(() => { const c = [5, 15], P = (id, lead, side, source) => ({ id, stage: 150, source: source || 'ai', data: { lead, side } }), seq = (...v) => () => v.length > 1 ? v.shift() : v[0];
+                const many = [...Array(20).keys()].map(i => P('e' + i, 1, 'B')).concat(P('g', 30, 'B')); let g = 0; for (let k = 0; k < 400; k++) if (ctPickJudge(many, [], 6, c, Math.random).id === 'g') g++;
+                return { b: [-15.1, -15, -5, -4.9, 0, 4.9, 5, 15, 15.1].map(v => ctBand(v, c)), ok: [ctBandOk(0, 6.5, c, 2), ctBandOk(0, 7.5, c, 2), ctBandOk(2, 13.5, c, 2), ctBandOk(-1, 6, c, 2)], g,
+                    white: ctLead({ lead: 12 }, 'W'), sides: new Set([...Array(60)].map(() => ctPickJudge([P('a', 9, null, 'archive')], [], 6, c, Math.random).side)).size, stage: ctPickJudge([P('a', 9, 'B')], [], 7, c, Math.random),
+                    cuts: [ctParseCuts('3,9'), ctParseCuts('9,3'), ctParseCuts(null)].join(';') }; })()""")
+            check(f"{w}: escalones, margen junto al corte, lado y cortes", pure["b"] == [-2, -1, -1, 0, 0, 0, 1, 1, 2] and pure["ok"] == [True, False, True, False] and pure["white"] == -12 and pure["sides"] == 2 and pure["stage"] is None and pure["cuts"] == "3,9;5,15;5,15", pure)
+            check(f"{w}: se reparte entre escalones aunque casi todas sean igualadas", 120 < pure["g"] < 280, pure["g"])
+            check(f"{w}: cortes en ⚙; uno imposible no se guarda", p.evaluate("(() => { const i = document.querySelectorAll('.cfg-count-cut'), set = (k, v) => { i[k].value = v; i[k].dispatchEvent(new Event('change')); return [...i].map(e => e.value).join(); }; return [set(1, 20), set(0, 30), localStorage.count_cuts]; })()") == ["5,20"] * 3)
+            check(f"{w}: margen en ⚙", p.evaluate("(() => { const i = document.querySelectorAll('.cfg-count-margin'); i[2].value = 7; i[2].dispatchEvent(new Event('change')); return [localStorage.count_margins, [...i].map(e => e.value).join()]; })()") == ["0,0,7,2,2,2,2"] * 2)
             check(f"{w}: sin errores en la página", not [e for e in errs if "google" not in e.lower()], errs)
             c.close()
         br.close()

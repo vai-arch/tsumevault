@@ -239,6 +239,77 @@ def sgf_root(nodes):
     return res, komi
 
 
+# ── valorar a mitad de partida (L6 y L7) ──
+STAGES = {150: (150, 220), 100: (100, 149)}   # etapa → jugadas entre las que se elige el momento
+JUDGE_RESERVE = 40    # posiciones sin usar de cada etapa: por debajo, se buscan en el archivo
+JUDGE_TRIES = 4       # momentos que se prueban en cada partida
+CALM = {150: 6.0, 100: 8.0}   # cuánto puede cambiar la ventaja alrededor del momento para que sea tranquilo
+AGREE = 5.0           # diferencia máxima entre la evaluación instantánea y la búsqueda
+LEAD_MAX = 50.0       # partidas decididas por más: no enseñan nada
+OFFSETS = (-4, -2, 0, 2, 4)   # de dos en dos: juega siempre el mismo
+
+
+def pack_map(own):
+    """361 valores de -1 a 1 → 361 letras, de 'a' (-9) a 's' (9)."""
+    return "".join(chr(97 + 9 + max(-9, min(9, round(v * 9)))) for v in own)
+
+
+class JudgeMaker:
+    """Posiciones a mitad de partida para valorar quién va ganando. Vale cualquier partida, también por abandono.
+
+    next_game(etapa, archivo) → {id, source, sgf[, komi, side]} o None · unused(etapa) · root(sgf) → komi o None
+    position(sgf, komi) → posición · look(pos, n) → (ventaja de blancas, mapa) · search(pos, n) → ventaja de blancas"""
+
+    def __init__(self, next_game, unused, nodes, position, look, search, save, rng=random):
+        self.next_game, self.unused, self.nodes, self.position = next_game, unused, nodes, position
+        self.look, self.search, self.save, self.rng = look, search, save, rng
+
+    def find(self, pos, stage):
+        """El momento tranquilo de una partida: (n, ventaja de negras, mapa +1 negro)."""
+        lo, hi = STAGES[stage]
+        hi = min(hi, len(pos["moves"]) - 10)
+        if hi < lo:
+            raise NotUsable("partida corta")
+        for n in self.rng.sample(range(lo, hi + 1), min(JUDGE_TRIES, hi - lo + 1)):
+            seen = []
+            for o in OFFSETS:
+                seen.append(self.look(pos, n + o))
+                leads = [x[0] for x in seen]
+                if max(leads) - min(leads) > CALM[stage] or abs(leads[0]) > LEAD_MAX:
+                    break
+            else:
+                lead = self.search(pos, n)
+                if abs(lead - leads[2]) <= AGREE and abs(lead) <= LEAD_MAX:
+                    return n, -lead, [-v for v in seen[2][1]]
+        raise NotUsable("sin un momento tranquilo e igualado")
+
+    def step(self):
+        return any([self._one(s) for s in STAGES])
+
+    def _one(self, stage):
+        g = self.next_game(stage, False) or (self.next_game(stage, True) if self.unused(stage) < JUDGE_RESERVE else None)
+        if not g:
+            return False
+        try:
+            try:
+                komi = sgf_root(self.nodes(g["sgf"]))[1] if g.get("komi") is None else g["komi"]
+                if komi is None:
+                    raise NotUsable("sin komi")
+                pos = self.position(g["sgf"], komi)
+                n, lead, own = self.find(pos, stage)
+                b, caps = final_board(dict(pos, moves=pos["moves"][:n]))
+            except (ValueError, IndexError) as e:
+                raise NotUsable(str(e) or "SGF ilegible") from None
+            last = pos["moves"][n - 1][1]
+            data = {"board": "".join(".bw"[c] for c in b), "caps": caps, "komi": komi, "n": n, "lead": round(lead, 1), "own": pack_map(own),
+                    "last": None if last == "pass" else _idx(last), "play": pos["moves"][n][0], "side": g.get("side")}
+        except NotUsable as e:
+            self.save(g["id"], stage, g["source"], str(e), None)
+        else:
+            self.save(g["id"], stage, g["source"], "ok", data)
+        return True
+
+
 class Maker:
     """Un hilo que convierte partidas en tableros, de una en una: primero todas las mías y, si quedan pocos sin
     usar, partidas al azar del archivo. Cada partida mirada queda guardada (valga o no) y no se repite.
@@ -281,10 +352,11 @@ class Maker:
             self.save(g["id"], g["source"], "ok", data)
         return True
 
-    def loop(self):
+    def loop(self, *others):
+        """others: más pasos (JudgeMaker.step) que se turnan con este, para que ninguno espere a que acabe el otro."""
         while True:
             try:
-                wait = PAUSE_S if self.step() else IDLE_S
+                wait = PAUSE_S if any([step() for step in (self.step, *others)]) else IDLE_S
             except Exception:  # noqa: BLE001 — motor ocupado o caído: se reintenta la misma partida más tarde
                 log.exception("[conteo] preparar tableros")
                 wait = IDLE_S

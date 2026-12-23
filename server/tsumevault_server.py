@@ -54,7 +54,7 @@ Endpoints:
     POST /ai/review_move  {id, n, move} -> {move, loss, ok, cached}
     GET  /sync/game_reviews/pull?since=ISO -> {game_reviews:[...]}
     POST /sync/game_reviews/push           {game_reviews:[{id, reviewed_at, result, updated_at}]}   (LWW)
-    GET  /sync/counting/pull?since=&log_since= -> {positions:[...], log:[...]}   (CT1, conteo)
+    GET  /sync/counting/pull?since=&log_since= -> {positions:[...], judge:[...], log:[...]}   (CT1/CT3, conteo; judge_since=)
     POST /sync/counting/push               {log:[{uuid, at, day, kind, position_id, level, data}]}   (solo añade)
 
     PC (análisis hecho en el PC con tools/mejorar_analisis.py; tabla game_analysis):
@@ -1376,7 +1376,22 @@ def _migrate_v13_counting(con):
     con.execute("CREATE INDEX IF NOT EXISTS idx_count_log_server_at ON count_log(server_at)")
     con.execute("PRAGMA user_version = 13")  # CT1: sellar la version
     con.commit()
-    log.info("[migrate] Migraciones completadas (schema_version=13).")
+    _migrate_v14_judge(con)  # CT3: encadenar v14
+
+
+def _migrate_v14_judge(con):
+    """CT3: schema v14 — posiciones a mitad de partida para valorar (niveles L6 y L7 del conteo).
+
+    Una fila por partida y etapa (stage = 150 o 100: desde qué jugada); state y data, como en count_positions. En
+    count_log, su position_id es 'id@etapa'. Idempotente.
+    """
+    con.execute("""CREATE TABLE IF NOT EXISTS count_judge (
+            id TEXT NOT NULL, stage INTEGER NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, data TEXT, server_at TEXT NOT NULL,
+            PRIMARY KEY (id, stage))""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_count_judge_server_at ON count_judge(server_at)")
+    con.execute("PRAGMA user_version = 14")  # CT3: sellar la version
+    con.commit()
+    log.info("[migrate] Migraciones completadas (schema_version=14).")
 
 
 def migrate_db():
@@ -1386,8 +1401,12 @@ def migrate_db():
         # CREATE ... IF NOT EXISTS y dedup re-ejecutable) quedan bajo la
         # version 1. Migraciones futuras: "if version < N: ...; sellar N".
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 13:
+        if version >= 14:
             log.info("[migrate] schema_version=%d — nada que migrar.", version)
+            return
+        if version >= 13:
+            # CT3: v13 ya aplicada — solo falta v14 (valorar a mitad de partida).
+            _migrate_v14_judge(con)
             return
         if version >= 12:
             # CT1: v12 ya aplicada — solo falta v13 (conteo).
@@ -3608,6 +3627,9 @@ def handle_sync_counting_pull(qs):
     with db_connect() as con:
         return {"positions": rows_to_list(con.execute(
                     "SELECT id, source, data, server_at FROM count_positions WHERE state='ok' AND server_at >= ? ORDER BY server_at", (since,)).fetchall()),
+                "judge": rows_to_list(con.execute(
+                    "SELECT id || '@' || stage AS id, stage, source, data, server_at FROM count_judge WHERE state='ok' AND server_at >= ? ORDER BY server_at",
+                    (qs.get("judge_since", ["1970-01-01T00:00:00Z"])[0],)).fetchall()),
                 "log": rows_to_list(con.execute(
                     f"SELECT {', '.join(_COUNT_LOG_COLS)}, server_at FROM count_log WHERE server_at >= ? ORDER BY server_at", (log_since,)).fetchall())}
 
@@ -3616,7 +3638,7 @@ def _count_log_ok(r):
     if not isinstance(r, dict) or not _focus_str(r.get("uuid")) or not _focus_str(r.get("at"), 40) or not _AUDIT_DATE_RE.match(str(r.get("day"))):
         return False
     lv, data = r.get("level"), r.get("data")
-    if isinstance(lv, bool) or not isinstance(lv, int) or not 1 <= lv <= 5 or r.get("kind") not in ("try", "level", "bad"):
+    if isinstance(lv, bool) or not isinstance(lv, int) or not 1 <= lv <= 7 or r.get("kind") not in ("try", "level", "bad"):
         return False
     if r["kind"] != "level" and not _focus_str(r.get("position_id")):
         return False
@@ -3655,13 +3677,13 @@ def _count_next_mine():
     return dict(r) if r else None
 
 
-def _count_next_archive():
+def _count_next_archive(seen_sql="SELECT id FROM count_positions WHERE source='archive'", args=()):
     """Una partida al azar del archivo que falte por mirar."""
     if not ARCHIVE_GET_ROUTES:
         return None
     paths = archive_api.sgf_map()
     with DB_LOCK, db_connect() as con:
-        seen = {r[0] for r in con.execute("SELECT id FROM count_positions WHERE source='archive'")}
+        seen = {r[0] for r in con.execute(seen_sql, args)}
     left = [g for g in paths if "ar:" + g not in seen]
     if not left:
         return None
@@ -3687,13 +3709,43 @@ def _count_save(pid, source, state, data):
         con.commit()
 
 
+def _judge_next(stage, archive):
+    """La siguiente partida para valorar en esa etapa: las mías (de la más reciente a la más antigua) o una del archivo."""
+    if archive:
+        return _count_next_archive("SELECT id FROM count_judge WHERE source='archive' AND stage=?", (stage,))
+    with DB_LOCK, db_connect() as con:
+        r = con.execute("""SELECT 'ai:' || uuid AS id, 'ai' AS source, sgf, NULL AS komi, my_color AS side, played_at FROM ai_games
+                               WHERE deleted=0 AND 'ai:' || uuid NOT IN (SELECT id FROM count_judge WHERE stage=?1)
+                           UNION ALL
+                           SELECT id, source, sgf, komi, my_color, played_at FROM my_games
+                               WHERE deleted=0 AND analyze=1 AND id NOT IN (SELECT id FROM count_judge WHERE stage=?1)
+                           ORDER BY played_at DESC LIMIT 1""", (stage,)).fetchone()
+    return dict(r, side=r["side"] if r["side"] in ("B", "W") else None) if r else None
+
+
+def _judge_unused(stage):
+    with DB_LOCK, db_connect() as con:
+        return con.execute("SELECT COUNT(*) FROM count_judge WHERE state='ok' AND stage=? AND id || '@' || stage NOT IN "
+                           "(SELECT position_id FROM count_log WHERE position_id IS NOT NULL)", (stage,)).fetchone()[0]
+
+
+def _judge_save(pid, stage, source, state, data):
+    with DB_LOCK, db_connect() as con:
+        con.execute("INSERT OR REPLACE INTO count_judge (id, stage, source, state, data, server_at) VALUES (?,?,?,?,?,?)",
+                    (pid, stage, source, state, json.dumps(data, separators=(",", ":")) if data else None, now_iso()))
+        con.commit()
+
+
 def _count_status(con):
     """Para /server/status: tableros listos, sin usar y partidas miradas."""
     if not _audit_has_table(con, "count_positions"):
         return None
     r = con.execute("SELECT COUNT(*), COALESCE(SUM(state='ok'), 0), COALESCE(SUM(state='ok' AND id NOT IN "
                     "(SELECT position_id FROM count_log WHERE position_id IS NOT NULL)), 0) FROM count_positions").fetchone()
-    return {"seen": r[0], "ready": r[1], "unused": r[2]}
+    out = {"seen": r[0], "ready": r[1], "unused": r[2]}
+    if _audit_has_table(con, "count_judge"):   # CT3: por etapa, [miradas, listas]
+        out["judge"] = {str(s): [n, k] for s, n, k in con.execute("SELECT stage, COUNT(*), SUM(state='ok') FROM count_judge GROUP BY stage")}
+    return out
 
 
 def count_start():
@@ -3703,7 +3755,9 @@ def count_start():
         return
     COUNT_MAKER = counting.Maker(_count_next_mine, _count_next_archive, _count_unused, ai_engines._sgf_nodes,
                                  AI_SERVICE.final_ownership, _count_save)
-    threading.Thread(target=COUNT_MAKER.loop, name="counting", daemon=True).start()
+    judge = counting.JudgeMaker(_judge_next, _judge_unused, ai_engines._sgf_nodes, AI_SERVICE.count_position,
+                                AI_SERVICE.count_look, AI_SERVICE.count_search, _judge_save)
+    threading.Thread(target=COUNT_MAKER.loop, args=(judge.step,), name="counting", daemon=True).start()
 
 
 def _review_game(gid):
