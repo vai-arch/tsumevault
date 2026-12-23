@@ -537,7 +537,14 @@ def handle_copies(qs):
                                f" v.published_at AS pub, v.duration_s AS dur {w} ORDER BY l.added_at, v.published_at, v.id LIMIT ?", (t, _int(qs, "limit", 50, 1, MAX_LIMIT))).fetchall()
             return {"total": con.execute("SELECT COUNT(*) " + w, (t,)).fetchone()[0], "videos": [dict(r) for r in rows]}
         if view == "pc":
-            return {"copies": [dict(r) for r in con.execute("SELECT video_id AS id, file, size FROM copies WHERE status='ok' AND pc=?", (_one(qs, "pc", ""),))]}
+            # y las playlists elegidas, en el orden del canal: el PC ordena las copias en una carpeta por playlist y hace sus listas .m3u8
+            lists = [dict(p) for p in con.execute("SELECT p.id, p.title, p.channel_id AS ch, COALESCE(c.title, '') AS channel FROM playlists p LEFT JOIN channels c ON c.id=p.channel_id"
+                                                  " WHERE p.chosen=1 ORDER BY p.channel_id, p.pos, p.id")]
+            for p in lists:
+                p["items"] = [r[0] for r in con.execute("SELECT video_id FROM playlist_items WHERE playlist_id=? ORDER BY pos", (p["id"],))]
+            return {"copies": [dict(r) for r in con.execute("SELECT k.video_id AS id, k.file, k.size, v.channel_id AS ch, COALESCE(c.title, v.channel_title) AS channel, v.title, v.duration_s AS dur"
+                                                            " FROM copies k JOIN videos v ON v.id=k.video_id LEFT JOIN channels c ON c.id=v.channel_id"
+                                                            " WHERE k.status='ok' AND k.pc=?", (_one(qs, "pc", ""),))], "lists": lists}
         order = {"mbmin": "k.mb_per_min DESC", "size": "k.size DESC", "date": "k.copied_at DESC"}[_one(qs, "sort", "mbmin")]
         where, args = ["k.video_id IS NOT NULL"], []
         extra = "NOT (l.video_id IS NOT NULL AND l.removed_at IS NULL AND l.copy=1)"
@@ -739,6 +746,11 @@ def handle_copy(body):
                         " VALUES (?,'ok',?,?,?,?,?,?,?,?,?,?,?,?)",
                         (i, str(body["file"])[:500], size, dur, body.get("vcodec"), body.get("acodec"), body.get("width"), body.get("height"),
                          k["language"] if conv else body.get("language"), str(body.get("pc") or "")[:60], t) + old)
+        elif st == "moved":                         # el mismo fichero en otra carpeta: lo demás no cambia
+            if not str(body.get("file") or ""):
+                raise ValueError("copy")
+            if not con.execute("UPDATE copies SET file=? WHERE video_id=? AND status='ok' AND pc=?", (str(body["file"])[:500], i, str(body.get("pc") or ""))).rowcount:
+                return {"error": "copy not found"}, 404
         elif st == "error":
             tries = (k["tries"] if k and k["status"] == "retry" else 0) + 1
             final = "impossible" if body.get("impossible") else "failed" if tries >= COPY_TRIES else "retry"

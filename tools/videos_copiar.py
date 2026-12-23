@@ -7,8 +7,9 @@
     python tools/videos_copiar.py --auto     la tarea diaria: deja el registro en videos/videos_copiar.log
 
 Pregunta al servidor qué vídeos quieren copia y no la tienen, los descarga con yt-dlp de uno en uno (720p como mucho, en AV1
-si existe, y siempre con el sonido original), comprueba cada uno, lo guarda en <carpeta>/<canal>/<fecha> <título> [id].mkv y
-avisa al servidor. No convierte nada y no borra nunca una copia. Si las comprimes con otro programa, en el mismo sitio y con el
+si existe, y siempre con el sonido original), comprueba cada uno, lo guarda en <carpeta>/<canal>/<playlist>/<fecha> <título> [id].mkv
+y avisa al servidor. La playlist es la primera de las elegidas que lo tiene; si no está en ninguna, _Sueltos. Junto a las carpetas
+deja una lista por playlist (<playlist>.m3u8) que se abre con VLC y sigue el orden del curso. No convierte nada y no borra nunca una copia. Si las comprimes con otro programa, en el mismo sitio y con el
 mismo nombre (.mkv), la siguiente pasada apunta el tamaño y el códec nuevos. Si se corta, la próxima vez sigue.
 Configuración de cada PC en videos/videos_copiar.ini. Solo usa la biblioteca estándar, más yt-dlp y ffmpeg instalados."""
 import argparse
@@ -34,6 +35,8 @@ BASE = os.environ.get("VIDEOS_BASE") or os.path.join(ROOT, "videos")      # la v
 INI, EJEMPLO = os.path.join(BASE, "videos_copiar.ini"), os.path.join(ROOT, "videos_copiar.ejemplo.ini")
 REGISTRO, TEMP, HOY = os.path.join(BASE, "videos_copiar.log"), os.path.join(BASE, "temp"), os.path.join(BASE, "videos_copiar_hoy.json")
 MARCA = ".tsumevault_copias"       # en la carpeta de las copias: si falta, el disco no está conectado o la ruta ha cambiado
+SUELTOS = "_Sueltos"                # carpeta de los que no están en ninguna playlist elegida
+CARPETAS = ".tsumevault_carpetas.json"      # qué carpeta es de cada playlist: si YouTube le cambia el nombre, sigue siendo la misma
 PUERTO_UNICO = 47322               # ocupado mientras se copia: evita dos a la vez
 SEGUIDOS = 3                       # fallos seguidos que hacen pensar en yt-dlp y no en los vídeos
 PC = os.environ.get("VIDEOS_PC") or socket.gethostname()
@@ -117,8 +120,9 @@ def limpio(texto, tope):
     return "_" + t if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", t) else t
 
 
-def destino(v):
-    return "/".join([limpio(v["channel"] or "sin canal", 60), f"{(v['pub'] or '')[:10] or 'sin fecha'} {limpio(v['title'], 110)} [{v['id']}].mkv"])
+def destino(v, org=None):
+    sub = org.carpeta(v) if org else None
+    return "/".join([limpio(v["channel"] or "sin canal", 60), *([sub] if sub else []), f"{(v['pub'] or '')[:10] or 'sin fecha'} {limpio(v['title'], 110)} [{v['id']}].mkv"])
 
 
 def en_disco(carpeta):
@@ -132,10 +136,105 @@ def en_disco(carpeta):
     return out
 
 
+class Orden:
+    """Una carpeta por playlist elegida, dentro de la de su canal, y una lista .m3u8 al lado de cada una."""
+
+    def __init__(self, raiz, listas):
+        self.raiz, self.listas, self.nombres = raiz, listas, {}
+        try:
+            with open(os.path.join(raiz, CARPETAS), encoding="utf-8") as f:
+                d = json.load(f)
+            self.nombres = {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            pass
+        antes = dict(self.nombres)
+        for p in listas:
+            if p["id"] not in self.nombres:
+                base, n = limpio(p["title"], 50), 1
+                usados = {v.lower() for k, v in self.nombres.items() if k in {q["id"] for q in listas if q["ch"] == p["ch"]}} | {SUELTOS.lower()}
+                nombre = base
+                while nombre.lower() in usados:      # dos playlists del canal con el mismo nombre
+                    n += 1
+                    nombre = f"{base} ({n})"
+                self.nombres[p["id"]] = nombre
+        if self.nombres != antes:
+            escribir(os.path.join(raiz, CARPETAS), json.dumps(self.nombres, ensure_ascii=False, indent=1))
+        self.de = {}                              # (canal, vídeo) → carpeta: la primera de sus playlists elegidas
+        for p in listas:
+            for i in p["items"]:
+                self.de.setdefault((p["ch"], i), self.nombres[p["id"]])
+
+    def carpeta(self, v):
+        return self.de.get((v["ch"], v["id"]), SUELTOS)
+
+    def colocar(self, cfg, copias):
+        """Lleva a su carpeta lo que está en la raíz del canal o en _Sueltos. Lo que ya está en la de una playlist no se toca."""
+        n = 0
+        for k in copias:
+            p = k["file"].split("/")
+            if p[0] != limpio(k["channel"] or "sin canal", 60) or len(p) not in (2, 3) or (len(p) == 3 and p[1] != SUELTOS):
+                continue                              # en la de una playlist, o donde lo hayas puesto tú
+            rel = "/".join([p[0], self.carpeta(k), p[-1]])
+            if rel == k["file"]:
+                continue
+            de, a = os.path.join(self.raiz, *p), os.path.join(self.raiz, *rel.split("/"))
+            if not os.path.isfile(de):
+                continue
+            try:
+                if os.path.exists(a):
+                    raise OSError("ya hay otro con ese nombre")
+                os.makedirs(os.path.dirname(a), exist_ok=True)
+                os.rename(de, a)
+            except OSError as e:                      # abierto en el reproductor, por ejemplo: otro día
+                print(f"  No he podido moverlo a su carpeta ({e}): {k['file']}")
+                continue
+            pedir(cfg, "/videos/copy", {"id": k["id"], "status": "moved", "file": rel, "pc": PC})
+            k["file"], n = rel, n + 1
+        if n:
+            print(f"Ordenados en su carpeta: {n}")
+
+    def hacer_listas(self, copias):
+        """<canal>/<playlist>.m3u8, en el orden de la playlist, con las copias que haya, estén en la carpeta que estén."""
+        por = {k["id"]: k for k in copias}
+        for p in self.listas:
+            ks = [por[i] for i in p["items"] if i in por]
+            if not ks:
+                continue
+            canal = limpio(p["channel"] or "sin canal", 60)
+            li = ["#EXTM3U"]
+            for k in ks:
+                t = k["file"].split("/")
+                li += [f"#EXTINF:{int(k['dur'] or 0)},{re.sub(chr(10) + '|' + chr(13), ' ', k['title'])}", "./" + "/".join(t[1:]) if t[0] == canal else "../" + k["file"]]
+            try:
+                os.makedirs(os.path.join(self.raiz, canal), exist_ok=True)
+                escribir(os.path.join(self.raiz, canal, self.nombres[p["id"]] + ".m3u8"), "\n".join(li) + "\n")
+            except OSError as e:
+                print(f"  No he podido escribir la lista de {p['title']}: {e}")
+
+
+def escribir(ruta, texto):
+    """Solo si cambia, y de una vez."""
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            if f.read() == texto:
+                return
+    except (OSError, UnicodeDecodeError):
+        pass
+    with open(ruta + ".tmp", "w", encoding="utf-8", newline="\n") as f:
+        f.write(texto)
+    os.replace(ruta + ".tmp", ruta)
+
+
+def mis_copias(cfg):
+    return pedir(cfg, "/videos/copies?view=pc&pc=" + urllib.request.quote(PC))
+
+
 def preparar_carpeta(cfg, prog):
-    """Comprueba que la carpeta es la de siempre y dice al servidor qué copias ya no están o se han comprimido con otro programa."""
+    """Comprueba que la carpeta es la de siempre, dice al servidor qué copias ya no están o se han comprimido con otro programa y
+    ordena por playlists. Devuelve el Orden."""
     c, marca = cfg["carpeta"], os.path.join(cfg["carpeta"], MARCA)
-    suyas = pedir(cfg, "/videos/copies?view=pc&pc=" + urllib.request.quote(PC))["copies"]
+    d = mis_copias(cfg)
+    suyas = d["copies"]
     if not os.path.exists(marca):
         if suyas:
             raise Fallo(f"En {c} no están las copias de este PC ({len(suyas)}). ¿Falta conectar el disco, o has cambiado «carpeta»?\n"
@@ -146,7 +245,13 @@ def preparar_carpeta(cfg, prog):
                 f.write("Copias de los vídeos de TsumeVault. No borres este fichero: videos_copiar.bat lo usa para saber que el disco está conectado.\n")
         except OSError as e:
             raise Fallo(f"No puedo escribir en {c}: {e}")
-    faltan, otras = [], []
+    faltan, otras, disco = [], [], None
+    for k in suyas:                               # en otra carpeta (movido a mano, o un corte al ordenar): se apunta dónde está
+        if not os.path.isfile(os.path.join(c, k["file"])):
+            disco = en_disco(c) if disco is None else disco
+            if k["id"] in disco:
+                pedir(cfg, "/videos/copy", {"id": k["id"], "status": "moved", "file": disco[k["id"]], "pc": PC})
+                k["file"] = disco[k["id"]]
     for k in suyas:
         f = os.path.join(c, k["file"])
         if not os.path.isfile(f):
@@ -171,6 +276,12 @@ def preparar_carpeta(cfg, prog):
     for k in faltan:
         pedir(cfg, "/videos/copy", {"id": k["id"], "status": "lost"})
         print(f"⚠ No está o no vale: {k['file']}. Si el vídeo sigue en la biblioteca, se vuelve a copiar.")
+    fuera = {k["id"] for k in faltan}
+    suyas = [k for k in suyas if k["id"] not in fuera]
+    org = Orden(c, d["lists"])
+    org.colocar(cfg, suyas)
+    org.hacer_listas(suyas)
+    return org
 
 
 def hoy_llevo(suma=0, parar=None):
@@ -280,7 +391,7 @@ def idioma(vid):
     return lang if lang and lang != "NA" else None
 
 
-def copiar(cfg, prog, v, ya, auto):
+def copiar(cfg, prog, v, ya, auto, org):
     """Copia un vídeo y avisa al servidor. Devuelve el tamaño y si hubo que descargarlo."""
     rel, bajar = ya.get(v["id"]), True
     if rel:
@@ -293,7 +404,7 @@ def copiar(cfg, prog, v, ya, auto):
         tmp = os.path.join(TEMP, v["id"] + ".mkv")
         if not os.path.isfile(tmp):
             raise Mal("yt-dlp ha terminado sin dejar el fichero")
-        datos, lang, rel = comprobar(prog, tmp, v), idioma(v["id"]), destino(v)
+        datos, lang, rel = comprobar(prog, tmp, v), idioma(v["id"]), destino(v, org)
         fin = os.path.join(cfg["carpeta"], *rel.split("/"))
         os.makedirs(os.path.dirname(fin), exist_ok=True)
         shutil.move(tmp, fin + ".part")           # puede ser otro disco: hasta el final no tiene su nombre
@@ -325,7 +436,7 @@ def pasada(cfg, tope, auto, inf):
         raise Fallo("Ya se están copiando vídeos en este PC")
     try:
         prog = programas()
-        preparar_carpeta(cfg, prog)
+        org = preparar_carpeta(cfg, prog)
         os.makedirs(TEMP, exist_ok=True)
         for f in glob.glob(os.path.join(glob.escape(TEMP), "*")):         # restos de descargas que no se retomaron
             if time.time() - os.path.getmtime(f) > 7 * 86400:
@@ -357,7 +468,7 @@ def pasada(cfg, tope, auto, inf):
             print(f"{i}/{len(vs)} · {v['channel']} · {v['title']} · {dura(v['dur'])}", flush=True)
             bajado = True
             try:
-                size, bajado = copiar(cfg, prog, v, ya, auto)
+                size, bajado = copiar(cfg, prog, v, ya, auto, org)
                 if bajado:
                     hoy_llevo(1)
                 hechos, total, seguidos = hechos + 1, total + size, 0
@@ -376,6 +487,8 @@ def pasada(cfg, tope, auto, inf):
                     break
             if bajado and i < len(vs):
                 time.sleep(cfg["pausa"])
+        if hechos:
+            org.hacer_listas(mis_copias(cfg)["copies"])
         print(f"Hecho: {hechos} copiados ({gb(total)}) en {dura(time.monotonic() - t0)}" + (f", {mal} con problemas" if mal else "") + f". Quedan {max(0, r['total'] - hechos - mal)}.")
         cuenta = f"{hechos} vídeo{'s' if hechos != 1 else ''} ({gb(total)}), quedan {max(0, r['total'] - hechos - mal)}"
         if aviso:

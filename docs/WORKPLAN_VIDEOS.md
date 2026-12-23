@@ -168,7 +168,7 @@ Un programa de solo lectura, ya retirado del repositorio (está en la rama `vide
 1. Pregunta al servidor qué falta por copiar.
 2. Descarga cada vídeo con `yt-dlp` en una carpeta temporal.
 3. Lo comprueba: que se abre, que dura lo que debe y que el sonido está en el idioma original.
-4. Lo mueve a `<carpeta>\<canal>\<fecha> <título> [id].mkv` y avisa al servidor con sus datos.
+4. Lo mueve a `<carpeta>\<canal>\<playlist>\<fecha> <título> [id].mkv` y avisa al servidor con sus datos.
 
 Si se corta, sigue la próxima vez y se pierde como mucho el vídeo que estaba a medias.
 
@@ -188,6 +188,10 @@ Si se corta, sigue la próxima vez y se pierde como mucho el vídeo que estaba a
 - La carpeta lleva un fichero `.tsumevault_copias`: si falta (disco sin conectar, ruta cambiada), no toca nada.
 - Una copia borrada a mano se repone; una hecha cuyo aviso no llegó al servidor no se descarga otra vez.
 - Las copias se pueden comprimir con otro programa: mismo sitio, mismo nombre y `.mkv`. La siguiente pasada comprueba cada archivo, apunta el tamaño y el códec nuevos y recuerda los de la descarga. Si quedó mal, se vuelve a descargar.
+- **Carpetas por playlist (decidido el 23-dic):** la primera de las elegidas que lo tiene, en el orden del canal; si ninguna, `_Sueltos`. Al elegir después su playlist, sale de `_Sueltos`; de la carpeta de una playlist no se mueve. Lo que se mueva a mano a otro sitio se respeta y se apunta.
+- Junto a las carpetas, `<playlist>.m3u8` para VLC, con las copias que haya en el orden del curso, estén en la carpeta que estén.
+- La carpeta de cada playlist queda fijada en `.tsumevault_carpetas.json`: si YouTube le cambia el nombre, sigue siendo la misma.
+- `--max 0` solo ordena, sin descargar.
 - `--ver` enseña lo que falta y cuánto ocuparía, sin descargar.
 
 **Dónde:** solo en el PC de casa, en `D:\Go\GoVideos`. No se lanza en el portátil.

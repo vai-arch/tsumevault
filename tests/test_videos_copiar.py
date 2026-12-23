@@ -30,7 +30,7 @@ check("ruta de una copia", vc.destino({"id": "BFH8MiclSR4", "channel": "Triton B
 Y = FakeYouTube()
 A = "UC" + "a" * 22
 IDS = [f"copiavid{n:03d}" for n in range(12)]
-Y.add_channel(A, "Triton: Baduk", "@triton", IDS)
+Y.add_channel(A, "Triton: Baduk", "@triton", IDS, playlists=[("PLcurso00000", "DDK: to SDK?", [IDS[2], IDS[0], IDS[1]]), ("PLrepaso0000", "Repaso", [IDS[1], IDS[3], IDS[9]]), ("PLcurso20000", "DDK to SDK", [IDS[5]]), ("PLnoelegida0", "No elegida", [IDS[4]])])
 for i in IDS:
     Y.videos[i]["dur"] = "PT12S"
 RUN, BASE = os.path.join(TMP, "server"), os.path.join(TMP, "videos")
@@ -64,7 +64,8 @@ open(a[p[0] + 2], 'a').write(json.dumps(dict(id=vid, format_id=fid, language='es
 open(a[p[1] + 2], 'a').write(json.dumps([dict(format_id='398', acodec='none'), dict(format_id='251-0', acodec='opus', language='es', language_preference=-1), dict(format_id='251-20', acodec='opus', language='en-US', language_preference=10)]) + '\\n')
 """)
 os.chmod(FAKE, os.stat(FAKE).st_mode | stat.S_IEXEC)
-ENV = {**os.environ, "VIDEOS_BASE": BASE, "VIDEOS_PC": "casa", "VIDEOS_YTDLP": FAKE, "PYTHONIOENCODING": "utf-8"}
+ENV = {**os.environ, "VIDEOS_BASE": BASE, "VIDEOS_PC": "casa", "VIDEOS_YTDLP": FAKE, "PYTHONIOENCODING": "utf-8",
+       "TAREAS_URL": f"http://127.0.0.1:{PORT}", "TAREAS_ESPERA": "1", "TAREAS_INI": os.path.join(TMP, "no.ini")}      # los avisos, nunca al servidor de verdad
 DEST = os.path.join(TMP, "disco", "Videos Go")
 
 
@@ -136,7 +137,7 @@ try:
     c, o = run("--max", "2")
     k, fs = calls(), files()
     check("--max 2", c == 0 and len(k) == 2 and "Hecho: 2 copiados" in o and "Quedan 2" in o, o)
-    check("fichero en su carpeta, con su nombre y sin restos", len(fs) == 3 and fs[0] == vc.MARCA and all(f.startswith("Triton Baduk/2026-12-") and f.endswith("].mkv") for f in fs[1:]) and os.listdir(os.path.join(BASE, "temp")) == [], (fs, os.listdir(os.path.join(BASE, "temp"))))
+    check("fichero en su carpeta, con su nombre y sin restos", len(fs) == 3 and fs[0] == vc.MARCA and all(f.startswith("Triton Baduk/_Sueltos/2026-12-") and f.endswith("].mkv") for f in fs[1:]) and os.listdir(os.path.join(BASE, "temp")) == [], (fs, os.listdir(os.path.join(BASE, "temp"))))
     r = api("/videos/copies")["videos"][0]["copy_info"]
     check("el servidor sabe lo que se ha copiado", r["pc"] == "casa" and r["language"] == "en-US" and r["vcodec"] == "h264" and r["height"] == 180 and abs(r["duration_s"] - 12) < 1 and r["file"] in fs and r["size"] == os.path.getsize(os.path.join(DEST, r["file"])) and r["mb_per_min"] > 0, r)
     check("pide hasta 720p con el mejor sonido", k[0][1] == "bv[height<=720]+ba/b[height<=720]/bv+ba/b", k)
@@ -223,6 +224,36 @@ try:
     c, o = run()
     check("si quedó mal comprimido, se vuelve a descargar", "ya no vale" in o and [x[0] for x in calls()] == [IDS[3]] and vc.comprobar({"ffprobe": "ffprobe", "ffmpeg": "ffmpeg"}, f, {"dur": 12}), o)
     api("/videos/select", {"add": [IDS[2]]})
+    # ── una carpeta por playlist elegida, y su lista ──
+    fil = lambda i: row(i)["cp_file"]  # noqa: E731
+    leer = lambda n: open(os.path.join(DEST, "Triton Baduk", n), encoding="utf-8").read().split("\n")  # noqa: E731
+    check("sin playlists elegidas, todo en _Sueltos y sin listas", all("/_Sueltos/" in f for f in vc.en_disco(DEST).values()) and not any(f.endswith(".m3u8") for f in files()), files())
+    viejo = "Triton Baduk/" + os.path.basename(fil(IDS[2])); os.rename(os.path.join(DEST, fil(IDS[2])), os.path.join(DEST, viejo))      # como estaban hasta ahora: en la raíz del canal
+    con.execute("UPDATE copies SET file=? WHERE video_id=?", (viejo, IDS[2])); con.commit()
+    info = {i: {k: v for k, v in next(x for x in api("/videos/copies?limit=200")["videos"] if x["id"] == i)["copy_info"].items() if k != "file"} for i in IDS[:4]}
+    for i in ("PLcurso00000", "PLrepaso0000", "PLcurso20000"):
+        api("/videos/select", {"playlist": i, "chosen": True})
+    c, o = run("--max", "0")
+    check("--max 0 solo ordena: cada uno en la primera de sus playlists", c == 0 and calls() == [] and [fil(IDS[n]).split("/")[1] for n in (0, 1, 2, 3, 5, 4)] == ["DDK to SDK"] * 3 + ["Repaso", "DDK to SDK (2)", "_Sueltos"], ([fil(i) for i in IDS[:6]], o))
+    check("los ficheros están donde dice el servidor, y no queda ninguno en la raíz del canal", all(os.path.isfile(os.path.join(DEST, fil(i))) for i in IDS) and not any(f.endswith(".mkv") and f.count("/") == 1 for f in files()), files())
+    check("al moverlo no se pierde nada de la copia", all({k: v for k, v in next(x for x in api("/videos/copies?limit=200")["videos"] if x["id"] == i)["copy_info"].items() if k != "file"} == info[i] for i in info))
+    li = leer("DDK to SDK.m3u8")
+    check("lista en el orden del curso", li[0] == "#EXTM3U" and [x.split("[")[1][:11] for x in li if x.startswith("./")] == [IDS[2], IDS[0], IDS[1]] and li[1].startswith("#EXTINF:12,"), li)
+    li = [x for x in leer("Repaso.m3u8") if x.startswith("./")]
+    check("uno que está en dos: la segunda lista lo coge de la carpeta de la primera, y todas las rutas existen", li[0].startswith("./DDK to SDK/") and len(li) == 3 and all(os.path.isfile(os.path.join(DEST, "Triton Baduk", x)) for x in li), li)
+    check("sin lista de la que no se ha elegido", not any("No elegida" in f for f in files()))
+    n = os.stat(os.path.join(DEST, "Triton Baduk", "Repaso.m3u8")).st_mtime_ns; c, o = run("--max", "0")
+    check("la segunda vez no mueve ni reescribe nada", "Ordenados" not in o and os.stat(os.path.join(DEST, "Triton Baduk", "Repaso.m3u8")).st_mtime_ns == n, o)
+    api("/videos/select", {"playlist": "PLnoelegida0", "chosen": True}); run("--max", "0")
+    check("al elegir su playlist, sale de _Sueltos", fil(IDS[4]).split("/")[1] == "No elegida", fil(IDS[4]))
+    api("/videos/select", {"playlist": "PLcurso00000", "chosen": False}); run("--max", "0")
+    check("al dejar de elegirla, no se mueve de su carpeta", fil(IDS[0]).split("/")[1] == "DDK to SDK" and fil(IDS[1]).split("/")[1] == "DDK to SDK")
+    api("/videos/select", {"playlist": "PLcurso00000", "chosen": True})
+    con.execute("UPDATE playlists SET title='Nombre nuevo' WHERE id='PLcurso00000'"); con.commit()
+    os.remove(os.path.join(DEST, fil(IDS[2]))); c, o = run("--max", "5"); calls()
+    check("si YouTube le cambia el nombre, los nuevos van a la misma carpeta", fil(IDS[2]).split("/")[1] == "DDK to SDK" and not any("Nombre nuevo" in f for f in files()), (fil(IDS[2]), o))
+    a = fil(IDS[3]); os.makedirs(os.path.join(DEST, "Mis favoritos")); os.rename(os.path.join(DEST, a), os.path.join(DEST, "Mis favoritos", os.path.basename(a))); c, o = run("--max", "0")
+    check("movido a mano: se apunta dónde está, sin descargarlo otra vez, y su lista lo encuentra", calls() == [] and row(IDS[3])["cp"] == "ok" and fil(IDS[3]) == "Mis favoritos/" + os.path.basename(a) and os.path.isfile(os.path.join(DEST, fil(IDS[3]))) and all(os.path.isfile(os.path.join(DEST, "Triton Baduk", x)) for x in leer("Repaso.m3u8") if x.startswith(".")), (fil(IDS[3]), o))
     # ── disco, dos a la vez, corte ──
     api("/videos/channel", {"id": A, "refresh": True})
     con.execute("DELETE FROM copies WHERE video_id=?", (IDS[1],)); con.commit()
