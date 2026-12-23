@@ -67,8 +67,16 @@ function vdMeta(v, tab) {
   if (v.members) m.push(['members', 'k', 'Only for members of the channel: it cannot be copied']);
   if (v.other) m.push(['other channel', 'r', 'From a channel you do not follow: it is not added with the playlist']);
   if (v.lib && v.cp === 'ok') m.push(['⬇', 'g', 'Copied to your PC']);
+  else if (v.lib && !v.members && v.copy != null && !v.copy) m.push(['no copy', 'r', 'Your PC will not copy it. Open it to change that']);
   m.push([v.channel, '', ''], [vdDate(v.pub), '', '']);
   return m;
+}
+// botón de la copia: dice cómo está, no lo que hace. [texto, tooltip, clase]
+function vdCopyState(v) {
+  if (v.cp === 'ok') return ['⬇ Copied', `On your PC: ${v.cp_file}`, 'ok'];
+  if (!v.copy) return ['⬇ No copy', 'Your PC will not copy it. Press if you want a copy', ''];
+  if (v.cp === 'impossible' || v.cp === 'failed') return ['⬇ Copy failed', `${v.cp_err || ''}\nPress if you do not want a copy`, ''];
+  return ['⬇ Will be copied', 'Your PC will copy it the next time. Press if you do not want a copy', 'on'];
 }
 // filas con sus separadores: en la biblioteca pendiente, «Continue» y «To watch»
 function vdSections(videos, s) {
@@ -518,11 +526,16 @@ function vdRenderInfo() {
   a.append(vdBtn('↗ YouTube', 'Open it on YouTube, at the same second', () => { const p = vdPos(); if (vdPlayer && vdReady && vdPlayer.pauseVideo) vdPlayer.pauseVideo(); window.open(vdYtUrl(v.id, p), '_blank', 'noopener'); }));
   if (v.lib) {
     a.append(vdBtn('✓ Seen', v.seen_at ? `Seen ${vdDate(v.seen_at)}: press to mark it as not seen` : 'Mark as seen. It is also marked by itself near the end', () => vdSetSeen([v], !v.seen_at), v.seen_at ? 'ok' : ''));
-    if (!v.members) a.append(vdBtn(v.cp === 'ok' ? '⬇ Copied' : '⬇ Copy', v.cp === 'ok' ? `On your PC: ${v.cp_file}` : v.cp === 'impossible' || v.cp === 'failed' ? `Not copied: ${v.cp_err || ''}` : v.copy ? 'Your PC will copy it the next time. Press if you do not want a copy' : 'No copy. Press if you want one', async () => {
-      if (v.cp === 'ok') return vdToast(v.cp_file);
-      const r = await vdPost('/videos/state', { id: v.id, copy: !v.copy });
-      if (vdOk(r)) vdApply([v], { copy: r.copy });
-    }, v.cp === 'ok' ? 'ok' : v.copy ? 'on' : ''));
+    if (!v.members && (v.cp === 'ok' || v.copy != null)) {      // copy null: recién añadido, aún no se sabe
+      const [text, title, cls] = vdCopyState(v);
+      a.append(vdBtn(text, title, async () => {
+        if (v.cp === 'ok') return vdToast(v.cp_file);
+        const r = await vdPost('/videos/state', { id: v.id, copy: !v.copy });
+        if (!vdOk(r)) return;
+        vdApply([v], { copy: r.copy });
+        vdToast(r.copy ? 'Your PC will copy this video' : 'This video will not be copied to your PC');
+      }, cls));
+    }
     a.append(vdBtn('🗑', 'Remove from your library. The copy on your PC is not deleted', () => vdRemove([v])));
   }
   const next = vdVideos.some(x => x.id === v.id) || v.ord !== undefined ? vdNext(vdVideos, v) : null;

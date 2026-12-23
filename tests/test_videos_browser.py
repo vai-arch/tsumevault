@@ -249,6 +249,13 @@ try:
         v0 = m.evaluate("P.vid"); m.evaluate("P.t = 500"); m.go_back()
         check("móvil: «atrás» vuelve a la lista, pausa y guarda", until(lambda: m.is_visible("#left") and not m.is_visible("#view")) and m.evaluate("P.st") == 2 and until(lambda: api("/videos/video?id=" + v0)["pos"] == 500))
         check("móvil: y el vídeo sube solo a Continue", until(lambda: titles(m)[0] == v0 and m.inner_text("#list .sec >> nth=0").upper() == "CONTINUE"), titles(m)[:3])
+        # la copia: el botón dice cómo está, avisa al cambiar y se ve en la lista
+        m.tap(f"#list .v[data-id={v0}] .x"); a = until(lambda: m.is_visible("#info >> text=Will be copied")); m.click("#info >> text=Will be copied")
+        b = until(lambda: m.is_visible("#info >> text=No copy") and "will not be copied" in m.inner_text("#toast")) and not api("/videos/video?id=" + v0)["copy"]; ancho = wide(); shot(m, "movil_sin_copia")
+        m.tap("#back"); until(lambda: m.is_visible("#left")); c = "no copy" in m.inner_text(f"#list .v[data-id={v0}]"); shot(m, "movil_sin_copia_lista")
+        m.tap(f"#list .v[data-id={v0}] .x"); m.click("#info >> text=No copy"); d = until(lambda: "Your PC will copy" in m.inner_text("#toast")) and api("/videos/video?id=" + v0)["copy"] == 1
+        m.tap("#back"); until(lambda: m.is_visible("#left"))
+        check("copia: el botón dice cómo está, avisa y se marca en la lista", a and b and c and d and ancho <= 0 and "no copy" not in m.inner_text(f"#list .v[data-id={v0}]"), (a, b, c, d, ancho))
         # con la playlist: a medias arriba, el curso debajo, y «Next» sigue el curso
         api("/videos/state", {"id": "tritonvid11", "pos": 200}); m.evaluate("vdS.pl = 'PLsdktodan00'; vdS.seen = 'all'; vdLoad()")
         check("con playlist: lo que está a medias, arriba", until(lambda: titles(m)[0] == "tritonvid11") and "Continue".upper() in m.inner_text("#list").upper(), titles(m))

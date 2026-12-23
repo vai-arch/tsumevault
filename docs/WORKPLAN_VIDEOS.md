@@ -157,6 +157,7 @@ Un programa de solo lectura, ya retirado del repositorio (está en la rama `vide
 - «Next ▶» pasa al siguiente de la lista que se está viendo: con el filtro de playlist, el siguiente del curso.
 - Quitar y descartar se pueden deshacer desde el aviso.
 - Al reabrir un vídeo a medias no se guarda nada hasta que el reproductor llega a donde se iba, ni durante los anuncios (23-dic: un «segundo 3» había borrado lo visto).
+- El botón de la copia dice cómo está («Will be copied», «No copy», «Copied», «Copy failed») y avisa al cambiarlo; los que no se van a copiar llevan «no copy» en la lista (23-dic: «⬇ Copy» se entendía al revés).
 - Un vídeo que no está en la biblioteca se puede ver, con un aviso de que no se guarda por dónde se va y el botón para añadirlo (decidido el 23-dic).
 - En el móvil, «atrás» vuelve a la lista y pausa; tumbado, el vídeo ocupa la pantalla.
 
