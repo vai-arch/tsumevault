@@ -74,12 +74,11 @@ function ctTries(log) {
 function ctLevel(log) { const l = log.filter(r => r.kind === 'level'); return l.length ? l[l.length - 1].level : 1; }
 const ctDayNum = (day) => Math.round(Date.parse(day + 'T00:00:00Z') / 864e5);
 function ctPending(log, today) {
-  const first = log.find(r => r.kind === 'try'), n = ctTries(log).length;
+  const first = log.find(r => r.kind === 'try'), n = ctTries(log).filter(r => !r.data.extra).length;   // los de más no adelantan los de mañana
   return first ? Math.max(0, (ctDayNum(today) - ctDayNum(first.day) + 1) * CT_PER_DAY - n) : CT_PER_DAY;
 }
 function ctStar(log) {   // la app sugiere subir; decide él
-  const level = ctLevel(log), from = log.map(r => r.kind).lastIndexOf('level');
-  const t = ctTries(log.slice(from + 1)).filter(r => r.level === level).slice(-CT_STAR_LAST);
+  const level = ctLevel(log), t = ctTries(log).filter(r => r.level === level).slice(-CT_STAR_LAST);
   return level < CT_LEVELS && t.length === CT_STAR_LAST && t.filter(r => r.data.ok).length >= CT_STAR_OK;
 }
 // Siguiente tablero: sin usar (los míos antes que los del archivo) y, si no quedan, el que lleve más tiempo sin salir.
@@ -189,8 +188,8 @@ function ctRow(box) {   // la llama renderGlobalPending con la rejilla nombre ·
     s.onclick = () => { if (confirm(`¿Subir a L${level + 1}?\n${CT_TITLES[level + 1]}`)) ctSetLevel(level + 1); };
     box.appendChild(s);
   }
-  const c = psEl('span', `grid-column:4;text-align:right;color:${n ? 'var(--gold)' : 'var(--ok-bright)'};${n ? 'cursor:pointer;' : ''}`, n ? n + ' pending' : '✓ done');
-  c.id = 'ct-count'; if (n) { c.title = 'Empezar'; c.onclick = ctStart; }
+  const c = psEl('span', `grid-column:4;text-align:right;color:${n ? 'var(--gold)' : 'var(--ok-bright)'};cursor:pointer;`, n ? n + ' pending' : '✓ done');
+  c.id = 'ct-count'; c.title = n ? 'Empezar' : 'Hacer más hoy: cuentan para la ★ y la evolución, y mañana vuelven a ser los de siempre'; c.onclick = ctStart;
   box.appendChild(c);
   if (ctFold) box.appendChild(ctFoldBox(log, level));
 }
@@ -225,7 +224,7 @@ let ctSt = null;
 function ctStart() {
   if (ctSt) return;
   ctBuild();
-  ctSt = { done: 0 };
+  ctSt = { done: 0, extra: ctPending(ctLog(), localDateStr()) === 0 };   // extra: ya están los de hoy; se sigue hasta salir
   window.addEventListener('keydown', ctKey, true);
   document.addEventListener('visibilitychange', ctClock);
   window.addEventListener('resize', ctDraw);
@@ -278,7 +277,7 @@ function ctLoad() {   // el tablero a medias, si lo hay; si no, uno nuevo
   Object.assign(ctSt, { cur, d, judge, cuts, map: true, ex: judge ? ctJudgeEx(d, cur.sym, cur.side) : ctExercise(d, level, cur.sym, cur.sel), num: '', half: false, col: 0, shown: false, tryId: null, ms: 0, t0: document.hidden ? null : Date.now(), left: ctPending(log, localDateStr()) });
   document.getElementById('ct-head').textContent = 'L' + level;
   document.getElementById('ct-head').title = CT_TITLES[level];
-  document.getElementById('ct-pos').textContent = `${ctSt.done + 1}/${ctSt.done + Math.max(1, ctSt.left)}`;
+  document.getElementById('ct-pos').textContent = ctSt.extra ? `+${ctSt.done + 1}` : `${ctSt.done + 1}/${ctSt.done + Math.max(1, ctSt.left)}`;
   const info = document.getElementById('ct-info');
   info.textContent = level === 5 ? `●${d.caps[0]} ○${d.caps[1]} · komi ${d.komi}` : ''; info.title = level === 5 ? 'Prisioneros que ha hecho cada uno (las piedras muertas del tablero van aparte) y komi' : '';
   document.getElementById('ct-h').style.display = level === 5 ? '' : 'none';
@@ -356,7 +355,7 @@ function ctShow(msg) {
   res.append(line, steps); ctNextBtn();
 }
 function ctNextBtn() {
-  const last = ctSt.left <= 1, nx = document.getElementById('ct-next'); nx.textContent = last ? '✔' : '→'; nx.title = last ? 'Terminar' : 'Siguiente tablero';
+  const last = !ctSt.extra && ctSt.left <= 1, nx = document.getElementById('ct-next'); nx.textContent = last ? '✔' : '→'; nx.title = last ? 'Terminar' : 'Siguiente tablero';
 }
 function ctInput(k) {
   const st = ctSt; if (!st || st.shown || st.judge) return;
@@ -377,14 +376,14 @@ function ctFinish(ans, truth, ok, more) {   // guarda la respuesta y corrige
   const st = ctSt;
   if (st.t0 != null) st.ms += Date.now() - st.t0;
   Object.assign(st, { ans, truth, ok, shown: true, t0: null });
-  st.tryId = ctAdd('try', st.cur.level, st.cur.id, { sym: st.cur.sym, ans, truth, ok, ms: st.ms, ...more });
+  st.tryId = ctAdd('try', st.cur.level, st.cur.id, { sym: st.cur.sym, ans, truth, ok, ms: st.ms, ...(st.extra ? { extra: true } : {}), ...more });
   lsSet(CT_CUR_KEY, '');
   playSound(st.ok ? 'right' : 'wrong');
   ctDraw(); ctShow();
 }
 function ctNext() {
   const st = ctSt; if (!st || !st.shown) return;
-  if (st.left <= 1) { ctClose(); return; }
+  if (!st.extra && st.left <= 1) { ctClose(); return; }
   st.done++; ctLoad();
 }
 function ctBad() {

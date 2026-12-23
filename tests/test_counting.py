@@ -247,6 +247,11 @@ try:
             check(f"{w}: el tercero, acertado", p.inner_text("#ct-res").startswith("✓"))
             p.click("#ct-next"); check(f"{w}: al acabar vuelve a Review, hecho", p.locator("#ct-overlay").count() == 0 and row() == "✓ done")
             check(f"{w}: todo llega al servidor", until(lambda: sorted(k for k, in sql("SELECT kind FROM count_log")) == ["bad", "try", "try", "try", "try"], 15), sql("SELECT kind FROM count_log"))
+            p.click("#ct-count"); check(f"{w}: con lo de hoy hecho se pueden hacer más", p.inner_text("#ct-pos") == "+1")
+            answer(ex()["truth"]); check(f"{w}: y siguen saliendo hasta que sale", p.inner_text("#ct-next") == "→"); p.click("#ct-next"); check(f"{w}: +2", p.inner_text("#ct-pos") == "+2"); p.click("#ct-close")
+            check(f"{w}: los de más no adelantan los de mañana", row() == "✓ done" and p.evaluate("(() => { const d = new Date(); d.setDate(d.getDate() + 1); return ctPending(ctLog(), localDateStr(d)); })()") == 3)
+            check(f"{w}: pasar por otro nivel no borra la racha", p.evaluate("""(() => { const T = (level, ok) => ({ kind: 'try', level, uuid: Math.random(), data: { ok } }), L = level => ({ kind: 'level', level }), ten = [...Array(10)].map((_, i) => T(1, i > 1));
+                return [ctStar(ten), ctStar([...ten, L(6), T(6, false), L(1)]), ctStar([...ten, L(6), T(6, true)]), ctStar([...ten, T(1, false)])]; })()""") == [True, True, False, True])
             # días sin hacer, ★ y niveles
             p.evaluate("dbExec(\"UPDATE count_log SET day = '2026-01-01' WHERE rowid = (SELECT MIN(rowid) FROM count_log)\"); renderGlobalPending()")
             days = p.evaluate("ctDayNum(localDateStr()) - ctDayNum('2026-01-01') + 1"); check(f"{w}: lo que no se hace se acumula", row() == f"{days * 3 - 3} pending", row())

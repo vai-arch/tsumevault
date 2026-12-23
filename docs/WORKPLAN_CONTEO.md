@@ -10,6 +10,7 @@ Contar una zona suelta es fácil; lo difícil es el tablero entero: muchas zonas
 
 - Fila `counting` al final de los pendientes de Review: nivel, ★ y pendientes. No suma en «All» ni usa el SM-2.
 - 3 tableros al día. Lo que no se hace **se acumula**, desde el día de la primera respuesta.
+- Con los de hoy hechos, tocar «✓ done» da tableros de más, hasta que se sale. Cuentan para la ★ y la evolución, pero no adelantan los de mañana.
 - El ejercicio se abre en su ventana: tablero, teclado propio y ● / ○ (½ en L5). Mientras se cuenta no sale ninguna suma. Al salir a medias, el mismo tablero espera.
 - Corrección: lo que vale cada zona, las piedras muertas con ✕ y lo que se debía llevar tras cada zona. ✕ quita un tablero mal contado: no cuenta y queda anotado.
 - Al tocar `counting` se despliega la evolución (aciertos, desvío medio, tiempo) y los niveles.
@@ -25,7 +26,7 @@ Contar una zona suelta es fácil; lo difícil es el tablero entero: muchas zonas
 | L7 | **Valorar**: ¿cómo vas? Jugada 100 en adelante | 2 |
 
 - El margen de cada nivel se cambia en ⚙ («Conteo ±»), por dispositivo.
-- ★ con 8 aciertos en las últimas 10 del nivel. La app sugiere; sube y baja él.
+- ★ con 8 aciertos en las últimas 10 del nivel, aunque entre medias haya pasado por otros. La app sugiere; sube y baja él.
 - Los tableros salen girados o en espejo al azar. Primero los que no han salido (los suyos antes que los del archivo) y, si se acaban, el que lleve más tiempo sin salir, con otras zonas. Desde L3, antes los que tienen menos zonas.
 
 ### Valorar (L6 y L7)
