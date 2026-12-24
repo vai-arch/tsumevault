@@ -220,10 +220,11 @@ try:
             p.click("#ct-count"); p.wait_for_selector("#ct-board canvas"); shot("1-ejercicio")
             check(f"{w}: L1, 1/3, sin ninguna suma a la vista", p.inner_text("#ct-head") == "L1" and p.inner_text("#ct-pos") == "1/3" and p.inner_text("#ct-res").strip() == "")
             blue = p.evaluate("""(() => { const z = ctSt.ex.zones[0], at = ctLabelAt(z, ctSt.ex.board), c = [...document.querySelectorAll('#ct-board canvas')], k = c[0].width / c[0].clientWidth, b = ctSt.board;
-                let dark = 0, white = 0; for (const cv of c) { const r = b.stoneRadius, d = cv.getContext('2d').getImageData(b.getX(at % 19) - r * .8, b.getY(Math.floor(at / 19)) - r * .8, r * 1.6, r * 1.6).data;
-                for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { if (d[i] > 230 && d[i + 1] > 230) white++; else if ([d[i], d[i + 1], d[i + 2]].join() === (z.c > 0 ? '11,63,125' : '138,28,28')) dark++; } }
-                return [dark, white]; })()""")
+                let dark = 0, white = 0, solid = 0; for (const cv of c.slice(1)) { const r = b.stoneRadius, d = cv.getContext('2d').getImageData(b.getX(at % 19) - r * .8, b.getY(Math.floor(at / 19)) - r * .8, r * 1.6, r * 1.6).data;
+                for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { solid += 1 / (d.length / 4); if (d[i] > 230 && d[i + 1] > 230) white++; else if ([d[i], d[i + 1], d[i + 2]].join() === (z.c > 0 ? '11,63,125' : '138,28,28')) dark++; } }
+                return [dark, white, solid]; })()""")
             check(f"{w}: las zonas llevan su número pintado", blue[0] > 20 and blue[1] > 3, blue)
+            check(f"{w}: y no parece una piedra: es solo la cifra, sin círculo", blue[2] < 0.6, blue)
             check(f"{w}: todo cabe sin desplazar", p.evaluate("(() => { const o = document.getElementById('ct-overlay'); return o.scrollHeight <= o.clientHeight + 1 && o.scrollWidth <= o.clientWidth + 1; })()"))
             ex = lambda: p.evaluate("({ truth: ctSt.ex.truth, zones: ctSt.ex.zones.map(z => z.c), id: ctSt.cur.id, cur: JSON.stringify(ctSt.cur) })")
             def answer(v):

@@ -304,8 +304,10 @@ function ctDraw() {
   if (marked) st.ex.zones.forEach((z, i) => {
     if (st.shown) for (const p of z.d) put(p, function (x, y, r) { const k = r * 0.45; this.strokeStyle = '#e0442a'; this.lineWidth = Math.max(1.5, r / 6); this.beginPath(); this.moveTo(x - k, y - k); this.lineTo(x + k, y + k); this.moveTo(x + k, y - k); this.lineTo(x - k, y + k); this.stroke(); });
     put(ctLabelAt(z, st.ex.board), function (x, y, r) {
-      this.fillStyle = z.c > 0 ? '#0b3f7d' : '#8a1c1c'; this.beginPath(); this.arc(x, y, r * 0.98, 0, 2 * Math.PI); this.fill();
-      this.fillStyle = '#fff'; this.font = `600 ${Math.round(r * 1.15)}px sans-serif`; this.textAlign = 'center'; this.textBaseline = 'middle'; this.fillText(st.shown ? String(z.v) : String(i + 1), x, y + r * 0.06);
+      const t = String(st.shown ? z.v : i + 1);   // solo la cifra, con borde: dentro de un círculo parecía una piedra
+      this.font = `700 ${Math.round(r * (t.length > 1 ? 1.35 : 1.6))}px sans-serif`; this.textAlign = 'center'; this.textBaseline = 'middle'; this.lineJoin = 'round';
+      this.strokeStyle = z.c > 0 ? '#0b3f7d' : '#8a1c1c'; this.lineWidth = r * 0.4; this.strokeText(t, x, y + r * 0.08);
+      this.fillStyle = '#fff'; this.fillText(t, x, y + r * 0.08);
     });
   });
 }
