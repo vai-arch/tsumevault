@@ -1130,7 +1130,7 @@ async function loadLesson(forcedId) {
     if (!jsonRes.ok) throw new Error('JSON not found');
     loadedSgf  = await sgfRes.text();
     loadedJson = await jsonRes.json();
-    audio.src = dir + id + '.ogg';
+    audio.src = dir + id + '.ogg?v=2';     // v=2: audios mejorados (dic. 2026); obliga a soltar los que el navegador tenga en caché
     audio.load();
     try {
       const subRes = await fetch(dir + id + '_subtitles.json', NOCACHE);
