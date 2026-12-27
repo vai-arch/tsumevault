@@ -15,6 +15,9 @@ Los problemas entran en el chapter que ya existe, salvo que ya esté empezado: e
 - `python tools/bajar_audios_guo_juan.py`: todos los audios a `../audios_guo_juan` y `comparacion.csv`. Los mejorados son los subidos desde diciembre de 2026; el resto son los de siempre, y en ellos la diferencia de duración no significa nada.
 - `python tools/cambiar_audio_videos.py`: pone el audio mejorado en los vídeos ya grabados, sin regrabarlos.
 
+- `python tools/poner_audios_guo_juan.py`: los pone en el player, en el PC y en el servidor. Los antiguos quedan en `../audios_guo_juan_antiguos`; con `--restaurar` se vuelve a ellos. Si se cambian otra vez, hay que subir el `?v=` del `.ogg` en `player.html`.
+
 ## A tener en cuenta
+- La 1269 tenía el audio cortado en el minuto 17:17; el mejorado está entero.
 - La web ha retirado 60 lecciones que sí están en el catálogo. No se borran.
 - `guo_juan/all_collections.json` no se actualiza: solo lo usó la importación inicial.
