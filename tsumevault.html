@@ -6704,7 +6704,8 @@
       const srcArg = ((allSources || focusIds) && !setId) ? null : currentSource;
       // FC7: con un Focus elegido, 'Only visible chapters' no se aplica: el Focus ya dice qué
       // capítulos quieres y los En trabajo suelen tener show desactivado hasta promocionarlos.
-      let problems = localGetProblems(srcArg, { set_id: setId ? parseInt(setId) : undefined, chapter_ids: focusIds || (chapIds.length ? chapIds : undefined), onlyVisible: onlyVisible && !focusIds, tags: tagSel.length ? tagSel : undefined });
+      // Tampoco con capítulos marcados: 🧩 deja marcar los ocultos, y lo marcado manda.
+      let problems = localGetProblems(srcArg, { set_id: setId ? parseInt(setId) : undefined, chapter_ids: focusIds || (chapIds.length ? chapIds : undefined), onlyVisible: onlyVisible && !focusIds && !chapIds.length, tags: tagSel.length ? tagSel : undefined });
       if (diffMin) problems = problems.filter(p => p.difficulty_num == null || p.difficulty_num >= parseInt(diffMin));
       if (diffMax) problems = problems.filter(p => p.difficulty_num == null || p.difficulty_num <= parseInt(diffMax));
       if (problemIdFilter) problems = problems.filter(p => String(p.problem_id).toLowerCase().includes(problemIdFilter.toLowerCase()));
