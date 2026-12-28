@@ -42,9 +42,14 @@ for m in ("function dbExec(", "function dbQuery(", "function dbQueryOne(", "func
           "function localFocusSessionStart(", "function localFocusSessionComplete(", "function focusFirstAttempts(",
           "function focusPct(", "function localFocusSessionStats(", "function localFocusProgress(",
           "function localFocusLevels(", "function localFocusLevelInfo(", "function focusDaysSince(",
-          "function localFocusTodayStatus(", "function focusIsStuck(", "function localFocusSplit(",
+          "function localFocusTodayStatus(", "function focusIsStuck(", "function localFocusSplit(", "function localChapterFresh(", "function localFreshCounts(",
+          "function localChapterMastered(", "function localChapterLastRunAt(", "function localFocusTargets(", "function localGetLastRunStats(", "function runItemCounts(", "function localInsertRun(",
           "function focusPendingOrder(", "function focusRunQueue("):
     grab(m)
+for c in ("const RUN_COMPLETED = ", "const PROBLEM_FRESH = "):   # hasta el cierre de la plantilla
+    i = find_line(c); j = i
+    while not lines[j].rstrip().endswith("`;"): j += 1
+    chunks.append("\n".join(lines[i:j + 1]).replace("const ", "var ", 1))
 bundle = "\n\n".join(chunks)
 io.open(os.path.join(_HERE, "focus_bundle.js"), "w", encoding="utf-8", newline="").write(bundle)
 print(f"focus_bundle: {len(bundle)} chars, {len(chunks)} bloques")

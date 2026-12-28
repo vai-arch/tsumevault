@@ -96,7 +96,7 @@ function makeDb(chapters) {
   };
 }
 
-const FN = ['cfSrcScope', 'cfMultiSource', 'cfViewSources', 'initSrcScopeTitles', 'savedSrcScope', 'sourceGroupRank', 'sortSourcesByGroup', 'syncAllSourcesUI', 'populateCollectionDiffFilter', 'applyCollectionFilters',
+const FN = ['cfSrcScope', 'cfMultiSource', 'cfViewSources', 'initSrcScopeTitles', 'savedSrcScope', 'sourceGroupRank', 'sortSourcesByGroup', 'syncAllSourcesUI', 'populateCollectionDiffFilter', 'applyCollectionFilters', 'cfChapterDone',
   'visibleColItems', 'allVisibleExpanded', 'paintExpandAllBtn', 'toggleCollection', 'expandAllVisible', 'diffLabel'];
 for (const f of FN) check(`función ${f} encontrada`, !!fnSource(f));
 // Constantes de nivel superior que usan las funciones extraídas
@@ -110,6 +110,7 @@ function makeCtx({ chapters = [], cols = [], storage = {}, editMostrar = false, 
   const ctx = {
     document: doc, editMostrar, chaptersCache: {}, viewCollections: cols, lastRunStatsAll: {}, PCT_GREEN: 90,
     currentSource: source, CF_MAXDIFF_KEY: 'cf_max_diff', CF_SCOPE_KEY: 'cf_src_scope', CF_ALLSRC_KEY: 'cf_all_sources', Math, Number, String, Map, Set, Object,
+    cfFreshLoose: () => ctx.freshLoose || new Map(),   // FC22: los datos, en test_focus.js; aquí, qué hace el filtro con ellos
     colKey: (s, id) => `${s}|${id}`, dbQuery: makeDb(chapters), store,
     lsGet: k => (k in store ? store[k] : null), lsSet: (k, v) => { store[k] = String(v); },
     renderChapterList: async (col, chapDiv) => {   // pinta los capítulos de la colección (sin plantillas)
@@ -197,6 +198,21 @@ check('el selector tiene tooltip', !!scopeHtml && /title="[^"]+"/.test(scopeHtml
   check('el listener de Max difficulty guarda el valor', !!h && /lsSet\(CF_MAXDIFF_KEY/.test(h) && h.includes('applyCollectionFilters'), h);
   const lc = fnSource('loadCollections');
   check('loadCollections rellena el tope antes de pintar la lista', !!lc && lc.indexOf('populateCollectionDiffFilter()') >= 0 && lc.indexOf('populateCollectionDiffFilter()') < lc.indexOf('renderCollectionsList()'));
+}
+
+// 3b. FC22: Needs work enseña un capítulo en verde si tiene problemas nuevos
+async function section3b() {
+  const chapters = [{ id: 1, source: 'a', set_id: 1, diff_avg: 500, mostrar: 1 }, { id: 2, source: 'a', set_id: 1, diff_avg: 500, mostrar: 1 }], cols = [{ source: 'a', set_id: 1 }];
+  for (const expanded of [false, true]) {
+    const ctx = makeCtx({ chapters, cols }), tag = expanded ? 'abierta' : 'cerrada';
+    ctx.lastRunStatsAll = { 'a|1': { by_chapter: { 1: { pct: 100 }, 2: { pct: 95 } } } };
+    vm.runInContext('populateCollectionDiffFilter()', ctx); if (expanded) await vm.runInContext('expandAllVisible()', ctx);
+    ctx.document.getElementById('cf-needs-work').checked = true;
+    vm.runInContext('applyCollectionFilters()', ctx); check(`(${tag}) todo en verde y sin nuevos: oculta`, !visible(ctx).includes('a|1'));
+    ctx.freshLoose = new Map([[2, 3]]);
+    vm.runInContext('applyCollectionFilters()', ctx); check(`(${tag}) en verde pero con nuevos: visible`, visible(ctx).includes('a|1'));
+    if (expanded) check('(abierta) y dentro, solo ese capítulo', ctx.document.getElementById('col-list').querySelectorAll('.chap-item').map(c => c.style.display).join() === 'none,');
+  }
 }
 
 // 4. Filtro combinado dificultad + visibilidad, y aviso de vacío
@@ -314,7 +330,7 @@ async function section5() {
   }
 }
 (async () => {
-  await section4();
+  await section3b(); await section4();
   await section5();
   console.log(`\n${N - FAILS}/${N} PASS`);
   process.exit(FAILS ? 1 : 0);

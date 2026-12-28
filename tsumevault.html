@@ -2814,7 +2814,7 @@
       // id nuevo se seguian contando en chapDone (refreshColPct), pudiendo
       // superar chapTotal (ej. "24/19"). No se toca runs/run_items: es solo
       // el calculo de esta estadistica agregada.
-      const chapRuns = dbQuery(`SELECT chapter_id,set_id,id,started_at,closed_at,paused_ms FROM (SELECT chapter_id,set_id,id,started_at,closed_at,COALESCE(paused_ms,0) AS paused_ms, ROW_NUMBER() OVER (PARTITION BY chapter_id ORDER BY id DESC) rn FROM runs WHERE source=? AND status='closed' AND chapter_id IS NOT NULL AND chapter_id IN (SELECT id FROM chapters WHERE source=?)) WHERE rn=1`, [source, source]);
+      const chapRuns = dbQuery(`SELECT chapter_id,set_id,id,started_at,closed_at,paused_ms FROM (SELECT chapter_id,set_id,id,started_at,closed_at,COALESCE(paused_ms,0) AS paused_ms, ROW_NUMBER() OVER (PARTITION BY chapter_id ORDER BY id DESC) rn FROM runs WHERE source=? AND status='closed' AND type<>'new' AND chapter_id IS NOT NULL AND chapter_id IN (SELECT id FROM chapters WHERE source=?)) WHERE rn=1`, [source, source]);
       const result = {};
       const _cnt = runItemCounts([...colRuns, ...chapRuns].map(r => r.id));
       for (const row of colRuns) {
@@ -2924,7 +2924,7 @@
     }
     function localGetLastRunStats(source, set_id) {
       const colRun = dbQueryOne(`SELECT id,started_at,closed_at,COALESCE(paused_ms,0) AS paused_ms FROM runs WHERE source=? AND set_id=? AND chapter_id IS NULL AND status='closed' ORDER BY closed_at DESC LIMIT 1`, [source, set_id]);
-      const chapRuns = dbQuery(`SELECT chapter_id,id,started_at,closed_at,paused_ms FROM (SELECT chapter_id,id,started_at,closed_at,COALESCE(paused_ms,0) AS paused_ms, ROW_NUMBER() OVER (PARTITION BY chapter_id ORDER BY id DESC) rn FROM runs WHERE source=? AND set_id=? AND chapter_id IS NOT NULL AND status='closed') WHERE rn=1`, [source, set_id]);
+      const chapRuns = dbQuery(`SELECT chapter_id,id,started_at,closed_at,paused_ms FROM (SELECT chapter_id,id,started_at,closed_at,COALESCE(paused_ms,0) AS paused_ms, ROW_NUMBER() OVER (PARTITION BY chapter_id ORDER BY id DESC) rn FROM runs WHERE source=? AND set_id=? AND chapter_id IS NOT NULL AND status='closed' AND type<>'new') WHERE rn=1`, [source, set_id]);
       const by_chapter = {};
       const _cnt = runItemCounts([...(colRun ? [colRun] : []), ...chapRuns].map(r => r.id));
       for (const row of chapRuns) {
@@ -3092,9 +3092,17 @@
     function localFocusAddChapter(uuid, chapter_id) {
       const f = localFocusGet(uuid); if (!f || f.archived) return { error: 'not_active' };
       if (!dbQueryOne('SELECT 1 FROM chapters WHERE id=?', [chapter_id])) return { error: 'no_chapter' };
-      if (localFocusOfChapter(chapter_id)) return { error: 'in_focus' };
-      focusSetChapterRow(uuid, chapter_id, 0, 1);
+      const m = localFocusOfChapter(chapter_id), fresh = localChapterFresh(chapter_id).length > 0;
+      if (m && !(m.archived && fresh)) return { error: 'in_focus' };
+      if (m) focusSetChapterRow(m.uuid, chapter_id, m.promoted, 0);   // FC22: deja el Focus archivado para aprender los nuevos en este
+      // FC22: dominado y con nuevos → entra como promocionado, y por eso En trabajo solo con los nuevos
+      focusSetChapterRow(uuid, chapter_id, fresh && localChapterMastered(chapter_id) ? 1 : 0, 1);
       return { ok: true };
+    }
+    function localChapterMastered(chapter_id) {   // ultimo Run del capitulo en verde
+      const ch = dbQueryOne('SELECT source, set_id FROM chapters WHERE id=?', [chapter_id]);
+      const cs = ch && localGetLastRunStats(ch.source, ch.set_id).by_chapter[chapter_id];
+      return !!cs && cs.pct != null && cs.pct >= PCT_GREEN;
     }
     function localFocusRemoveChapter(uuid, chapter_id) {
       const f = localFocusGet(uuid); if (!f || f.archived) return { error: 'not_active' };
@@ -3104,13 +3112,29 @@
       return { ok: true };
     }
     // Run del PROPIO capitulo con todos sus problemas contestados (un Run de coleccion no cuenta).
+    const RUN_COMPLETED = `EXISTS (SELECT 1 FROM run_items ri WHERE ri.run_id=r.id)
+        AND NOT EXISTS (SELECT 1 FROM run_items ri WHERE ri.run_id=r.id AND ri.result IS NULL)`;
     function localChapterHasCompletedRun(chapter_id) {
-      return !!dbQueryOne(`SELECT 1 FROM runs r WHERE r.type='chapter' AND r.chapter_id=?
-        AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.run_id=r.id)
-        AND NOT EXISTS (SELECT 1 FROM run_items ri WHERE ri.run_id=r.id AND ri.result IS NULL) LIMIT 1`, [chapter_id]);
+      return !!dbQueryOne(`SELECT 1 FROM runs r WHERE r.type='chapter' AND r.chapter_id=? AND ${RUN_COMPLETED} LIMIT 1`, [chapter_id]);
     }
+    // FC22: problemas NUEVOS de un capitulo con Run completo: visibles y que nunca han entrado en el SM-2
+    // (anadidos despues de ese Run). Sin Run completo no hay nuevos: todo el capitulo esta por hacer.
+    const PROBLEM_FRESH = `p.hidden=0 AND NOT EXISTS (SELECT 1 FROM sm2_state s WHERE s.source=p.source AND s.problem_id=p.problem_id)
+        AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.source=p.source AND a.problem_id=p.problem_id AND a.run_id IS NOT NULL)`;
+    function localChapterFresh(chapter_id) {
+      if (!localChapterHasCompletedRun(chapter_id)) return [];
+      return dbQuery(`SELECT p.source, p.problem_id, p.chapter_id FROM problems p WHERE p.chapter_id=? AND ${PROBLEM_FRESH} ORDER BY p.order_in_chapter`, [chapter_id]);
+    }
+    // Lo mismo para todos los capitulos de una vez (Collections): Map chapter_id -> cuantos.
+    function localFreshCounts() {
+      return new Map(dbQuery(`SELECT p.chapter_id, COUNT(*) AS n FROM problems p
+        WHERE p.chapter_id IN (SELECT r.chapter_id FROM runs r WHERE r.type='chapter' AND r.chapter_id IS NOT NULL AND ${RUN_COMPLETED})
+        AND ${PROBLEM_FRESH} GROUP BY p.chapter_id`, []).map(r => [r.chapter_id, r.n]));
+    }
+    // FC22: un promocionado con problemas nuevos vuelve solo a En trabajo, y solo con ellos.
     function focusChapterState(promoted, chapter_id) {
-      return !promoted ? 'work' : (localChapterHasCompletedRun(chapter_id) ? 'promoted' : 'ready');
+      if (!promoted) return 'work';
+      return !localChapterHasCompletedRun(chapter_id) ? 'ready' : localChapterFresh(chapter_id).length ? 'work' : 'promoted';
     }
     // Promocionar activa el 'show' del capitulo (Review solo incluye capitulos con mostrar=1);
     // devolver a En trabajo no toca show, SM-2 ni historial. Devuelve el estado resultante.
@@ -3123,6 +3147,13 @@
       if (p) setChapterMostrar(chapter_id, 1);
       return { ok: true, state: focusChapterState(p, chapter_id) };
     }
+    function localChapterLastRunAt(chapter_id) {
+      return dbQueryOne(`SELECT MAX(r.closed_at) AS t FROM runs r WHERE r.type IN ('chapter', 'new') AND r.chapter_id=? AND ${RUN_COMPLETED}`, [chapter_id])?.t || '';
+    }
+    // Problemas de un capitulo En trabajo que tocan en la sesion: los nuevos, si vuelve solo por ellos; si no, todos los visibles.
+    function localFocusTargets(c) {
+      return c.fresh ? localChapterFresh(c.chapter_id) : dbQuery('SELECT source, problem_id, chapter_id FROM problems WHERE hidden=0 AND chapter_id=?', [c.chapter_id]);
+    }
     // Capitulos de un Focus con su estado. missing=true: el capitulo ya no existe (reimportado).
     function localFocusChapters(uuid) {
       return dbQuery(`SELECT fc.chapter_id, fc.promoted, fc.updated_at, ch.id AS ch_id, ch.name AS chapter_name, ch.chapter_num, ch.source, ch.set_id,
@@ -3130,8 +3161,10 @@
         FROM focus_chapters fc LEFT JOIN chapters ch ON ch.id=fc.chapter_id
         LEFT JOIN collections c ON c.source=ch.source AND c.set_id=ch.set_id
         WHERE fc.focus_uuid=? AND fc.active=1
-        ORDER BY c.name COLLATE NOCASE, ch.name COLLATE NOCASE, fc.chapter_id`, [uuid]).map(r => ({
-          chapter_id: r.chapter_id, promoted: r.promoted, since: r.updated_at, missing: r.ch_id == null,
+        ORDER BY c.name COLLATE NOCASE, ch.name COLLATE NOCASE, fc.chapter_id`, [uuid]).map(r => ({ ...r, fresh: r.promoted ? localChapterFresh(r.chapter_id).length : 0 })).map(r => ({
+          chapter_id: r.chapter_id, promoted: r.promoted, missing: r.ch_id == null,
+          // FC22: con nuevos, el nivel empieza de cero tras el ultimo Run; load = problemas que tocan (los nuevos, o todos)
+          since: r.fresh ? [r.updated_at, localChapterLastRunAt(r.chapter_id)].sort().pop() : r.updated_at, fresh: r.fresh, load: r.fresh || r.problems,
           chapter_name: r.chapter_name ?? (r.chapter_num != null ? `Ch ${r.chapter_num}` : null),
           collection_name: r.collection_name, source: r.source, set_id: r.set_id, problems: r.problems,
           state: focusChapterState(r.promoted, r.chapter_id)
@@ -3165,9 +3198,7 @@
     }
     // Problemas visibles de los capitulos que tocan en la sesion del Focus, en orden aleatorio.
     function localFocusSessionProblems(uuid, threshold) {
-      const ids = localFocusSplit(uuid, threshold).todo.map(c => c.chapter_id);
-      if (!ids.length) return [];
-      const rows = dbQuery(`SELECT source, problem_id, chapter_id FROM problems WHERE hidden=0 AND chapter_id IN (${ids.map(() => '?').join(',')})`, ids);
+      const rows = localFocusSplit(uuid, threshold).todo.flatMap(localFocusTargets);
       for (let i = rows.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rows[i], rows[j]] = [rows[j], rows[i]]; }
       return rows;
     }
@@ -3232,6 +3263,8 @@
     // un dia anterior a hoy sin ninguna sesion completada del Focus resta 1 (minimo 0), salvo con ⭐:
     // con nivel 3 ya no entra en las sesiones (FC21) y lo conserva hasta que se promocione.
     // Como mucho un cambio por dia. Nivel 3 = sugerencia de promocion (decide Victor).
+    // FC22: con ⭐ y algun problema que no ha salido en ninguna sesion (anadido despues), baja a nivel 2:
+    // vuelve a la sesion y con una buena recupera la ⭐.
     // Devuelve Map chapter_id -> nivel.
     function localFocusLevels(uuid, chapters, threshold, today = localDateStr()) {
       const out = new Map();
@@ -3253,11 +3286,12 @@
       const since = new Map(work.map(c => [c.chapter_id, c.since]));
       const minSince = work.reduce((m, c) => (c.since < m ? c.since : m), work[0].since);
       // chapter_id -> Map(dia -> {idx, ok, total}) de la primera sesion del dia que lo incluyo
-      const firstOfDay = new Map();
+      const firstOfDay = new Map(), seen = new Set();
       const rows = focusFirstAttempts(sess.filter(s => s.started_at >= minSince).map(s => s.uuid));
       for (const r of rows) {
         const sc = since.get(r.chapter_id), s = info.get(r.session_uuid);
         if (sc == null || !s || s.started < sc) continue;
+        seen.add(r.source + '\u0001' + r.problem_id);
         let m = firstOfDay.get(r.chapter_id); if (!m) { m = new Map(); firstOfDay.set(r.chapter_id, m); }
         let c = m.get(s.day);
         if (!c || s.idx < c.idx) { c = { idx: s.idx, ok: 0, total: 0 }; m.set(s.day, c); }
@@ -3275,6 +3309,7 @@
           }
           else if (lvl < 3 && d < today && !sessionDays.has(d)) lvl = Math.max(0, lvl - 1);
         }
+        if (lvl === 3 && localFocusTargets(c).some(p => !seen.has(p.source + '\u0001' + p.problem_id))) lvl = 2; // FC22
         out.set(c.chapter_id, { level: lvl, stuck });
       }
       return out;
@@ -3291,7 +3326,7 @@
       const today = localDateStr();
       return localFocusList(false).map(f => {
         const split = localFocusSplit(f.uuid, threshold);
-        const work = split.todo.length, problems = split.todo.reduce((a, c) => a + c.problems, 0); // FC14: problemas de la sesión
+        const work = split.todo.length, problems = split.todo.reduce((a, c) => a + c.load, 0); // FC14: problemas de la sesión
         const last = dbQueryOne('SELECT MAX(ended_at) AS t FROM focus_sessions WHERE focus_uuid=? AND completed=1', [f.uuid])?.t || '';
         const doneToday = !!last && localDateStr(new Date(last)) === today;
         return { uuid: f.uuid, name: f.name, ...split, work, problems, last, doneToday, pending: work > 0 && !doneToday };
@@ -3710,7 +3745,7 @@
       if (f.type === 'runs') where.push("r.type <> 'review'");
       else if (f.type === 'review') where.push("r.type = 'review'");
       if (f.open) where.push("r.status = 'open'");
-      if (f.weak) { where.push("r.type <> 'review' AND r.status = 'closed' AND COALESCE(st.n, 0) > 0 AND ROUND(st.ok * 100.0 / st.n) < ?"); params.push(PCT_GREEN); }
+      if (f.weak) { where.push("r.type NOT IN ('review', 'new') AND r.status = 'closed' AND COALESCE(st.n, 0) > 0 AND ROUND(st.ok * 100.0 / st.n) < ?"); params.push(PCT_GREEN); }
       return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', params };
     }
     const RUNS_FROM = `FROM runs r
@@ -3724,7 +3759,7 @@
       const w = localRunsWhere(f);
       return dbQuery(`SELECT r.*, c.name AS collection_name, ch.name AS chapter_name, ch.diff_avg,
           CASE WHEN r.type = 'review' THEN 'Repaso'
-               WHEN r.chapter_id IS NOT NULL THEN COALESCE(c.name, '—') || ' · ' || COALESCE(ch.name, '—')
+               WHEN r.chapter_id IS NOT NULL THEN COALESCE(c.name, '—') || ' · ' || COALESCE(ch.name, '—') || CASE WHEN r.type = 'new' THEN ' · nuevos' ELSE '' END
                WHEN r.set_id IS NOT NULL THEN COALESCE(c.name, '—') ELSE 'Run #' || r.id END AS label,
           COALESCE(st.ok, 0) AS ok_count, COALESCE(st.n, 0) AS n_items, ${RUNS_DURATION} AS duration_ms
         ${RUNS_FROM} ${w.sql} ORDER BY r.started_at DESC, r.id DESC LIMIT ? OFFSET ?`, [...w.params, limit, offset]);
@@ -3856,6 +3891,7 @@
 	  if (chapter_id && !set_id) { const ch = dbQueryOne('SELECT set_id FROM chapters WHERE id=?', [chapter_id]); if (ch) set_id = ch.set_id; }
 	  let rows;
 	  if (type === 'chapter' && chapter_id) rows = dbQuery(`SELECT source,problem_id FROM problems WHERE chapter_id=? AND hidden=0 ORDER BY order_in_chapter`, [chapter_id]);
+	  else if (type === 'new' && chapter_id) { rows = localChapterFresh(chapter_id); if (!rows.length) return null; }   // FC22: solo los nuevos
 	  else if (type === 'collection' && set_id) {
 		if (!editMostrar) {
 		  rows = dbQuery(`SELECT p.source,p.problem_id FROM problems p JOIN chapters ch ON ch.id=p.chapter_id WHERE p.source=? AND p.set_id=? AND ch.mostrar=1 AND p.hidden=0 ORDER BY p.order_in_chapter`, [source, set_id]);
@@ -5786,6 +5822,14 @@
       sel.value = saved;
     }
 
+    // FC22: capitulos con problemas nuevos que no estan en ningun Focus activo: necesitan trabajo aunque su % este en verde.
+    function cfFreshLoose() {
+      const m = localFreshCounts(); if (!m.size) return m;
+      for (const [id, f] of localFocusChapterMap()) if (!f.archived) m.delete(id);
+      return m;
+    }
+    function cfChapterDone(cs, id, fresh) { return !!cs && cs.pct != null && cs.pct >= PCT_GREEN && !fresh.has(Number(id)); }
+    function cfPaintFresh(el, n) { el.textContent = n ? `+${n} ` : ''; el.title = n ? focusFreshTip(n) : ''; }
     function applyCollectionFilters() {
       const maxDiff = document.getElementById('cf-diff').value;
       const needsWork = document.getElementById('cf-needs-work').checked;
@@ -5801,7 +5845,7 @@
       conds.push(CH_HAS_VISIBLE); // TVREQ-76: los capitulos sin problemas visibles no cuentan
       const okCnt = conds.length > 1 ? cntMap(`SELECT source,set_id,COUNT(*) AS n FROM chapters WHERE ${conds.join(' AND ')} GROUP BY source,set_id`, condParams) : null;
       // Needs work: ids de los capitulos con problemas visibles de cada coleccion (los vacios no cuentan, aunque tengan stats antiguas)
-      let chapIds = null;
+      let chapIds = null; const fresh = needsWork ? cfFreshLoose() : null;
       if (needsWork) { chapIds = new Map(); for (const r of dbQuery(`SELECT source,set_id,id FROM chapters WHERE ${CH_HAS_VISIBLE}`, [])) { const k = colKey(r.source, r.set_id); if (!chapIds.has(k)) chapIds.set(k, new Set()); chapIds.get(k).add(r.id); } }
       document.querySelectorAll('#col-list .col-item').forEach(item => {
         const key = item.dataset.key;
@@ -5834,7 +5878,7 @@
           // filtro needs-work: ocultar chapter si pct >= PCT_GREEN
           if (needsWork) {
             const cs = s && s.by_chapter[parseInt(chapId)];
-            if (cs && cs.pct != null && cs.pct >= PCT_GREEN) { ci.style.display = 'none'; return; }
+            if (cfChapterDone(cs, chapId, fresh)) { ci.style.display = 'none'; return; }
           }
           ci.style.display = '';
         });
@@ -5849,9 +5893,9 @@
           if (colStats) {
             const ids = chapIds.get(key) || new Set(), total = ids.size;
             if (total > 0) {
-              const live = Object.entries(colStats).filter(([id]) => ids.has(Number(id))).map(([, cs]) => cs);
-              const doneCount = live.filter(cs => cs.pct != null && cs.pct >= PCT_GREEN).length;
-              const triedCount = live.filter(cs => cs.pct != null).length;
+              const live = Object.entries(colStats).filter(([id]) => ids.has(Number(id)));
+              const doneCount = live.filter(([id, cs]) => cfChapterDone(cs, id, fresh)).length;
+              const triedCount = live.filter(([, cs]) => cs.pct != null).length;
               // Ocultar sólo si TODOS los chapters tienen stats y todos >= PCT_GREEN
               if (triedCount === total && doneCount === total) hide = true;
             }
@@ -5953,6 +5997,7 @@
     async function refreshCollectionStats() {
       try {
         lastRunStatsAll = buildRunStatsView(cfViewSources());
+        const freshAll = localFreshCounts(); // FC22
         document.querySelectorAll('.col-item').forEach(item => {
           const key = item.dataset.key;
           refreshColPct(key);
@@ -5970,6 +6015,7 @@
               const chapPctColor = cs ? pctColor(cs.pct) : 'var(--dim2)';
               const pctEl = ci.querySelector('.chap-pct');
               if (pctEl) { pctEl.textContent = chapPctStr; pctEl.style.color = chapPctColor; }
+              const newEl = ci.querySelector('.chap-new'); if (newEl) cfPaintFresh(newEl, freshAll.get(chapId));
             });
           }
         });
@@ -6149,6 +6195,7 @@
         const runStats = lastRunStatsAll[key] || localGetLastRunStats(col.source, col.set_id);   // perf: lastRunStatsAll ya esta fresco (se refresca al volver a la pestaña / cerrar run)
         chaptersCache[key] = chapters;
         refreshColPct(key);
+        const freshAll = localFreshCounts(), freshLoose = cfFreshLoose(); // FC22
         const focusMap = localFocusChapterBadges(PCT_GREEN); // FC4/FC19: una vez para todos los capítulos
         const llLessonsOf = new Map();   // LP2: chapter_id -> [lessonId] (guo_juan, una consulta por colección)
         if (col.source === LL_LESSON_SOURCE) {
@@ -6168,7 +6215,7 @@
           else if (maxDiff !== '' && chap.diff_avg != null && chap.diff_avg > Number(maxDiff)) { ci.style.display = 'none'; }
           else if (document.getElementById('cf-needs-work').checked) {
             const csNw = runStats && runStats.by_chapter[chap.id];
-            if (csNw && csNw.pct != null && csNw.pct >= PCT_GREEN) ci.style.display = 'none';
+            if (cfChapterDone(csNw, chap.id, freshLoose)) ci.style.display = 'none';
           }
           const diffStr = chap.diff_avg != null ? diffLabel(chap.diff_avg) : (chap.diff_min != null ? `${diffLabel(chap.diff_min)}–${diffLabel(chap.diff_max)}` : '—');
           const cs = runStats && runStats.by_chapter[chap.id];
@@ -6180,7 +6227,7 @@
           else if (isLL) ci.dataset.llLessons = (llLessonsOf.get(chap.id) || []).join(',');
           const chapTitle = esc(chap.name || `Ch ${chap.chapter_num}`);
           ci.innerHTML = `<span class="chap-name">${isLL ? `<span class="ll-glyph"></span><a class="ll-title">${chapTitle}</a>` : chapTitle} <span style="color:var(--dim2)">(${esc(diffStr)})</span></span>
-        <span class="chap-stats">${chap.visible_problems}p <span class="chap-pct" style="color:${chapPctColor}">${chapPctStr}</span></span>
+        <span class="chap-stats">${chap.visible_problems}p <span class="chap-new" style="color:var(--gold)"></span><span class="chap-pct" style="color:${chapPctColor}">${chapPctStr}</span></span>
         ${editMostrar ? `<label style="display:flex;align-items:center;gap:3px;cursor:pointer;font-family:var(--mono);font-size:9px;color:var(--dim);flex-shrink:0;white-space:nowrap;" title="Mostrar esta lección">
 		  <input type="checkbox" class="chap-mostrar-chk" data-chapid="${chap.id}" ${chap.mostrar ? 'checked' : ''} style="accent-color:var(--gold);cursor:pointer;">
 		  show
@@ -6188,6 +6235,7 @@
         <button class="chap-btn" data-chapid="${chap.id}" title="Run (cuenta para SM-2 y stats)">▶</button>
         <button class="chap-btn chap-free-btn" data-chapid="${chap.id}" title="Free practice (sin run, no cuenta en stats)">🧩</button>
         <button class="chap-btn chap-focus-btn" data-chapid="${chap.id}">🎯</button>`;
+          cfPaintFresh(ci.querySelector('.chap-new'), freshAll.get(chap.id));
           ci.querySelector('.chap-mostrar-chk').addEventListener('change', async e => {
             e.stopPropagation();
             const val = e.target.checked ? 1 : 0;
@@ -7316,8 +7364,8 @@
         pop.appendChild(b);
       };
       const m = localFocusOfChapter(chapterId);
-      if (m && m.archived) { note(`En el Focus archivado «${m.name}».`); note('Para volver a trabajarlo, reabre ese Focus en la pestaña Focus.'); }
-      else if (m) { note(`En el Focus «${m.name}».`); item('✕ Sacar del Focus', () => { if (!focusAlertErr(localFocusRemoveChapter(m.uuid, chapterId))) focusAfterChange(); }); }
+      if (m && m.archived && !localChapterFresh(chapterId).length) { note(`En el Focus archivado «${m.name}».`); note('Para volver a trabajarlo, reabre ese Focus en la pestaña Focus.'); }
+      else if (m && !m.archived) { note(`En el Focus «${m.name}».`); item('✕ Sacar del Focus', () => { if (!focusAlertErr(localFocusRemoveChapter(m.uuid, chapterId))) focusAfterChange(); }); }
       else {
         const list = localFocusList(false);
         note(list.length ? 'Añadir a:' : 'Aún no hay ningún Focus.');
@@ -7489,6 +7537,7 @@
       card.appendChild(body);
       return card;
     }
+    function focusFreshTip(n) { return `${n} problema${n === 1 ? '' : 's'} nuevo${n === 1 ? '' : 's'} en un capítulo ya dominado`; }
     function renderFocusChapterRow(f, c, prog, info, el, btn, pctChip) {
       const row = el('div', 'display:flex;align-items:center;gap:6px;padding:4px 0 4px 10px;font-family:var(--mono);font-size:10px;flex-wrap:wrap;');
       if (info != null) { const st = focusStar(info.level); st.title = FOCUS_LEVEL_TIPS[info.level]; row.appendChild(st); } // FC16
@@ -7505,6 +7554,7 @@
       }
       else {
         name.textContent = `${c.collection_name || '—'} · ${c.chapter_name || '—'} `; name.appendChild(el('span', 'color:var(--dim2)', `${c.source} · ${c.problems}p`));
+        if (c.fresh) { const nw = el('span', 'color:var(--gold)', ` +${c.fresh}`); nw.title = focusFreshTip(c.fresh) + ': aquí se trabajan solo esos'; name.appendChild(nw); } // FC22
         if (c.state === 'work') { const dd = focusDaysSince(c.since); if (dd != null) name.title = `En trabajo desde hace ${dd} día${dd === 1 ? '' : 's'} (${localDateStr(new Date(c.since))})`; } // FC18
       }
       row.appendChild(name);
@@ -7547,6 +7597,7 @@
       if (!focusAlertErr(localFocusArchive(f.uuid))) focusAfterChange();
     }
     async function focusPromote(f, c) {
+      if (c.fresh) return focusLaunchReady({ ...c, focus_uuid: f.uuid, focus_name: f.name }); // FC22: ya promocionado; falta el Run de los nuevos
       const r = localFocusSetPromoted(f.uuid, c.chapter_id, true);
       if (focusAlertErr(r)) return;
       syncChapterShowUI(c.chapter_id);
@@ -7556,12 +7607,12 @@
     // Run de un capitulo de cualquier fuente sin salir de la pestaña (Focus y Review).
     async function launchChapterRun(c) {
       if (c.source !== currentSource) await changeSource(c.source, { keepTab: true });
-      startRun({ source: c.source, type: 'chapter', chapter_id: c.chapter_id, colName: `${c.collection_name || '—'} · ${c.chapter_name || '—'}` });
+      startRun({ source: c.source, type: c.fresh ? 'new' : 'chapter', chapter_id: c.chapter_id, colName: `${c.collection_name || '—'} · ${c.chapter_name || '—'}${c.fresh ? ' · nuevos' : ''}` });
     }
     // FC21: el ⭐ de Review. Promociona el capítulo (si seguía En trabajo) y lanza su Run, preguntando antes.
     async function focusLaunchReady(c) {
       const nl = String.fromCharCode(10), work = c.state === 'work';
-      if (!confirm(`«${c.collection_name || '—'} · ${c.chapter_name || '—'}» (${c.focus_name}, ${c.problems} problema${c.problems === 1 ? '' : 's'})${nl}¿${work ? 'Promocionarlo y lanzar' : 'Lanzar'} su Run?`)) return;
+      if (!confirm(`«${c.collection_name || '—'} · ${c.chapter_name || '—'}» (${c.focus_name}, ${c.load} problema${c.load === 1 ? '' : 's'}${c.fresh ? ` nuevo${c.fresh === 1 ? '' : 's'}` : ''})${nl}¿${work && !c.fresh ? 'Promocionarlo y lanzar' : 'Lanzar'} su Run?`)) return;
       if (work) {
         if (focusAlertErr(localFocusSetPromoted(c.focus_uuid, c.chapter_id, true))) return;
         syncChapterShowUI(c.chapter_id);

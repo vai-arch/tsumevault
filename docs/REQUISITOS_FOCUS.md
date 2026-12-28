@@ -186,3 +186,17 @@ El capítulo conserva su pertenencia al Focus tras promocionarse (historial de q
 - El color por % sale de una función única (`pctColor`) con el umbral `PCT_GREEN`.
 - La visibilidad de capítulos (`mostrar`) ya se sincroniza entre dispositivos (T34).
 - Mantener el flujo de trabajo de `INSTRUCCIONES_DELEGACION.md` (análisis técnico antes de código; Victor avisará cuando pasemos a generar código).
+
+---
+
+## 12. Problemas nuevos en capítulos ya dominados (28-dic-2026)
+
+**Nuevo** = problema visible que nunca ha entrado en el SM-2, en un capítulo que ya tiene un Run completo (p. ej. ramas añadidas a un joseki). Se calcula; no se guarda nada en la BD.
+
+- **Vuelve solo:** un capítulo promocionado de un Focus activo con problemas nuevos pasa a En trabajo, con «+N» en su fila. La sesión, los pendientes y la ⭐ cuentan **solo los nuevos**; los demás siguen en Review. El nivel empieza de cero desde el último Run.
+- **Run corto:** con la ⭐ (o con «Promocionar»), un Run de tipo `new` con solo los nuevos. No cambia el % del capítulo ni cuenta como flojo; en la lista de Runs sale como «· nuevos». Al completarlo, el capítulo queda promocionado. A medias, los que falten siguen siendo nuevos y la ⭐ se conserva.
+- **Sin Focus activo:** en Collections sale «+N» y el capítulo entra en Needs work aunque su % esté en verde. Con 🎯 entra solo con los nuevos si su último Run está en verde; si es flojo, entra entero. También si su Focus está archivado: pasa al nuevo. No hay aviso en Review.
+- **⭐ sin Run y se añaden problemas:** baja a ⅔ y vuelve a la sesión entero; una sesión buena con todos la recupera.
+- Un capítulo devuelto a mano a En trabajo se trabaja entero, tenga o no nuevos.
+
+Pruebas: `tests/test_focus.js` (datos), `tests/test_focus_new.py` (Chrome).

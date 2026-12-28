@@ -24,6 +24,9 @@ function check(name, cond, extra = '') { N++; console.log((cond ? 'PASS ' : 'FAI
   vm.runInContext(BUNDLE, ctx, { filename: 'focus_bundle.js' });
   ctx.db = new SQL.Database();
   ctx.createSchema();
+  // Los Runs de prueba se escriben a mano: como en la app, un problema contestado en un Run entra en el SM-2 (si no, FC22 lo ve «nuevo»)
+  for (const ev of ['INSERT', 'UPDATE']) ctx.db.run(`CREATE TRIGGER t_sm2_${ev} AFTER ${ev} ON run_items WHEN NEW.result IS NOT NULL BEGIN
+    INSERT OR IGNORE INTO sm2_state (source,problem_id,due_date,updated_at) VALUES (NEW.source, NEW.problem_id, '2099-01-01', '2026-01-01'); END`);
   const run = (c) => vm.runInContext(c, ctx);
   check('localFocusChapterBadges extraída', typeof ctx.localFocusChapterBadges === 'function');
   run(`

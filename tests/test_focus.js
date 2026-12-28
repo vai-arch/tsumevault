@@ -18,6 +18,9 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
   vm.runInContext(BUNDLE, ctx, { filename: 'focus_bundle.js' });
   ctx.db = new SQL.Database();
   ctx.createSchema();
+  // Los Runs de prueba se escriben a mano: como en la app, un problema contestado en un Run entra en el SM-2 (si no, FC22 lo ve «nuevo»)
+  for (const ev of ['INSERT', 'UPDATE']) ctx.db.run(`CREATE TRIGGER t_sm2_${ev} AFTER ${ev} ON run_items WHEN NEW.result IS NOT NULL BEGIN
+    INSERT OR IGNORE INTO sm2_state (source,problem_id,due_date,updated_at) VALUES (NEW.source, NEW.problem_id, '2099-01-01', '2026-01-01'); END`);
   const run = (c) => vm.runInContext(c, ctx);
   const q1 = (sql, p = []) => ctx.dbQueryOne(sql, p);
   const J = (x) => JSON.stringify(x);
@@ -364,6 +367,77 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
     check('FC21: al completar la sesión de hoy sale de la lista', order() === 'dbafe', order());
     ses(d, 0, {});
     check('FC21: near = capítulos a un paso de ⭐', ctx.focusPendingOrder(ctx.localFocusTodayStatus(90)).find(x => x.name === 'O b').near === 1 && order() === 'bafe', order());
+  }
+
+  // ── FC22: problemas nuevos en capítulos ya dominados ──
+  {
+    ctx.PCT_GREEN = 90;
+    const day = (n, h = 12) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, 0, 0, 0); return d.toISOString().replace(/\.\d+Z$/, 'Z'); };
+    run(`dbExec("INSERT INTO collections (source,set_id,name,folder) VALUES ('jk',20,'Joseki','j')", [])`);
+    const prob = (id, ch) => run(`dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path) VALUES ('jk','${id}',20,${ch},1,'x')", [])`);
+    const chap = (ch, n) => { run(`dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name) VALUES (${ch},'jk',20,${ch},0,'J${ch}')", [])`); for (let i = 1; i <= n; i++) prob(`${ch}-${i}`, ch); };
+    let rk = 0;
+    const doRun = (ch, type, ids, when, results = {}) => {   // Run contestado (null = sin contestar)
+      const u = 'fr22-' + (++rk);
+      run(`dbExec("INSERT INTO runs (source,set_id,chapter_id,type,status,total,done,started_at,closed_at,uuid) VALUES ('jk',20,${ch},'${type}','closed',${ids.length},${ids.length},'${when}','${when}','${u}')", [])`);
+      const id = q1('SELECT id FROM runs WHERE uuid=?', [u]).id;
+      ids.forEach((p, i) => { const r = p in results ? results[p] : 'correct'; run(`dbExec("INSERT INTO run_items (run_id,source,problem_id,order_in_run,result) VALUES (${id},'jk','${p}',${i},${r ? `'${r}'` : 'NULL'})", [])`);
+        if (r) run(`dbExec("INSERT OR REPLACE INTO sm2_state (source,problem_id,due_date,updated_at) VALUES ('jk','${p}','2099-01-01','${when}')", [])`); });
+      return id;
+    };
+    const pids = (l) => J(l.map(p => p.problem_id).sort());
+    let sk = 0;
+    const ses = (f, n, res) => { const u = 's22-' + (++sk), t = day(n);
+      run(`dbExec("INSERT INTO focus_sessions (uuid,focus_uuid,started_at,ended_at,completed,updated_at,synced) VALUES (?,?,?,?,1,?,0)", ['${u}','${f}','${t}','${t}','${t}'])`);
+      for (const [p, r] of Object.entries(res)) run(`localInsertAttempt('jk','${p}',null,'${r}',100,'${u}')`); };
+    chap(200, 4); chap(201, 2);
+    const U = ctx.localFocusCreate('Con nuevos').uuid;
+    ctx.localFocusAddChapter(U, 200); ctx.localFocusAddChapter(U, 201);
+    const ch = (id) => ctx.localFocusChapters(U).find(c => c.chapter_id === id), lv = (id) => ctx.localFocusLevelInfo(U, ctx.localFocusChapters(U), 90).get(id)?.level;
+    check('FC22: sin Run completo no hay «nuevos»: todo el capítulo está por hacer', ctx.localChapterFresh(200).length === 0 && ch(200).fresh === 0 && ch(200).load === 4);
+    run(`dbExec("UPDATE focus_chapters SET updated_at='${day(-40)}' WHERE focus_uuid=?", ['${U}'])`);
+    for (const n of [-33, -32, -31]) ses(U, n, { '200-1': 'correct', '200-2': 'correct', '200-3': 'correct', '200-4': 'correct', '201-1': 'wrong', '201-2': 'wrong' });
+    ctx.localFocusSetPromoted(U, 200, true); run(`dbExec("UPDATE focus_chapters SET updated_at='${day(-30)}' WHERE chapter_id=200", [])`);
+    doRun(200, 'chapter', ['200-1', '200-2', '200-3', '200-4'], day(-29));
+    check('FC22: promocionado con su Run y sin nuevos → promoted, como siempre', ch(200).state === 'promoted' && ctx.localFreshCounts().size === 0);
+    prob('200-5', 200); prob('200-6', 200);
+    check('FC22: al añadir problemas vuelve solo a En trabajo, con 2 nuevos', ch(200).state === 'work' && ch(200).fresh === 2 && ch(200).load === 2 && ch(200).problems === 6, J(ch(200)));
+    check('FC22: la sesión lleva solo los nuevos (y entero el otro capítulo)', pids(ctx.localFocusSessionProblems(U, 90)) === J(['200-5', '200-6', '201-1', '201-2']), pids(ctx.localFocusSessionProblems(U, 90)));
+    check('FC22: los pendientes suman los nuevos, no el capítulo', ctx.localFocusTodayStatus(90).find(s => s.uuid === U).problems === 4);
+    check('FC22: Collections cuenta lo mismo', ctx.localFreshCounts().get(200) === 2 && ctx.localFreshCounts().size === 1);
+    check('FC22: un oculto no cuenta', (() => { run(`dbExec("UPDATE problems SET hidden=1 WHERE problem_id='200-6'", [])`); const n = ch(200).fresh; run(`dbExec("UPDATE problems SET hidden=0 WHERE problem_id='200-6'", [])`); return n === 1; })());
+    check('FC22: la ⭐ de antes no vale: el nivel empieza en 0', lv(200) === 0);
+    const N5 = { '200-5': 'correct', '200-6': 'correct' };
+    ses(U, -3, N5); ses(U, -2, N5); check('FC22: sube con los nuevos (dos buenos y ayer sin sesión)', lv(200) === 1, String(lv(200)));
+    ses(U, -1, N5); check('FC22: tres días buenos → ⭐ y a la cola de Run con sus 2', lv(200) === 3 && ctx.focusRunQueue(ctx.localFocusTodayStatus(90)).find(c => c.chapter_id === 200)?.load === 2);
+    // Run solo de los nuevos (código real), a medias y luego completo
+    const r1 = ctx.localInsertRun('jk', 'new', { chapter_id: 200 });
+    check('FC22: el Run corto lleva solo los nuevos', r1.total === 2 && J(ctx.dbQuery('SELECT problem_id FROM run_items WHERE run_id=? ORDER BY 1', [r1.run_id]).map(x => x.problem_id)) === J(['200-5', '200-6']));
+    run(`dbExec("UPDATE run_items SET result='wrong' WHERE run_id=${r1.run_id} AND problem_id='200-5'", []); dbExec("UPDATE runs SET status='closed', closed_at='${day(0)}' WHERE id=${r1.run_id}", [])`);
+    check('FC22: dejado a medias, el que falta sigue siendo nuevo y conserva la ⭐', ch(200).fresh === 1 && ch(200).state === 'work' && lv(200) === 3, J([ch(200), lv(200)]));
+    check('FC22: un Run corto con fallos no cambia el % del capítulo', ctx.localGetLastRunStats('jk', 20).by_chapter[200].pct === 100 && ctx.localGetLastRunStats('jk', 20).by_chapter[200].total === 4);
+    const r2 = ctx.localInsertRun('jk', 'new', { chapter_id: 200 });
+    run(`dbExec("UPDATE run_items SET result='correct' WHERE run_id=${r2.run_id}", []); dbExec("UPDATE runs SET status='closed', closed_at='${day(0)}' WHERE id=${r2.run_id}", [])`);
+    check('FC22: al completarlo, promocionado otra vez', r2.total === 1 && ch(200).state === 'promoted' && ch(200).fresh === 0 && ctx.localInsertRun('jk', 'new', { chapter_id: 200 }) === null);
+    prob('200-7', 200);
+    check('FC22: segunda vuelta: la ⭐ de los nuevos anteriores tampoco vale', ch(200).state === 'work' && lv(200) === 0, String(lv(200)));
+    // ⭐ sin Run y le añaden problemas
+    run(`dbExec("UPDATE focus_chapters SET updated_at='${day(-10)}' WHERE chapter_id=201", [])`);
+    const O = { '201-1': 'correct', '201-2': 'correct' }; for (const n of [-9, -8, -7]) ses(U, n, O);
+    check('FC22: (previo) el otro capítulo tiene ⭐ y espera su Run', lv(201) === 3);
+    prob('201-3', 201);
+    check('FC22: ⭐ con un problema sin practicar → ⅔, y vuelve a la sesión entero', lv(201) === 2 && pids(ctx.localFocusSessionProblems(U, 90).filter(p => p.chapter_id === 201)) === J(['201-1', '201-2', '201-3']), String(lv(201)));
+    ses(U, 0, { ...O, '201-3': 'correct' }); check('FC22: una sesión buena con todos la recupera', lv(201) === 3, String(lv(201)));
+    // sin Focus / Focus archivado
+    chap(202, 3); doRun(202, 'chapter', ['202-1', '202-2', '202-3'], day(-5)); prob('202-4', 202);
+    ctx.localFocusAddChapter(U, 202); check('FC22: dominado sin Focus: con 🎯 entra solo con los nuevos', ch(202).fresh === 1 && ch(202).load === 1 && ch(202).state === 'work', J(ch(202)));
+    chap(203, 3); doRun(203, 'chapter', ['203-1', '203-2', '203-3'], day(-5), { '203-1': 'wrong', '203-2': 'wrong' }); prob('203-4', 203);
+    ctx.localFocusAddChapter(U, 203); check('FC22: con el último Run flojo entra entero', ch(203).fresh === 0 && ch(203).load === 4, J(ch(203)));
+    chap(204, 2); const V = ctx.localFocusCreate('Archivo').uuid; ctx.localFocusAddChapter(V, 204); ctx.localFocusSetPromoted(V, 204, true); doRun(204, 'chapter', ['204-1', '204-2'], day(-5)); ctx.localFocusArchive(V);
+    check('FC22: promocionado en un Focus archivado y sin nuevos: no entra en otro', ctx.localFocusAddChapter(U, 204).error === 'in_focus');
+    prob('204-3', 204); check('FC22: con nuevos sí, y deja el archivado', ctx.localFocusAddChapter(U, 204).ok && ctx.localFocusOfChapter(204).uuid === U && ch(204).fresh === 1 && ctx.localFocusReopen(V).ok && ctx.localFocusChapters(V).length === 0);
+    check('FC22: devolver a mano un capítulo dominado lo trabaja entero', (() => { ctx.localFocusSetPromoted(U, 204, false); return ch(204).fresh === 0 && ch(204).load === 3; })());
+    run(`dbExec("INSERT INTO runs (source,set_id,chapter_id,type,status,total,done,started_at,closed_at,uuid) VALUES ('jk',20,200,'chapter','closed',1,1,'${day(0)}','${day(0)}','x')", [])`);
   }
 
   console.log('\n' + (fails.length === 0 ? 'TODO OK' : `FALLOS: ${fails.length}`));

@@ -435,7 +435,7 @@ _AUDIT_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
 _AUDIT_RUN_STATUS = ("open", "closed")
 # 'review' es un tipo REAL creado por startReview() en el cliente (corrección
 # T20 sobre el spec original, que solo listaba chapter/collection/virtual).
-_AUDIT_RUN_TYPES = ("chapter", "collection", "virtual", "review")
+_AUDIT_RUN_TYPES = ("chapter", "collection", "virtual", "review", "new")   # new (FC22): solo los problemas nuevos de un capítulo; no cuenta para su %
 
 
 def _audit_has_table(con, name):
@@ -583,7 +583,7 @@ def run_audit(con, limit=20, skip_integrity=False):
     rows = q("SELECT id, uuid, type, status, started_at FROM runs WHERE type NOT IN (%s)" % ph_t,
              _AUDIT_RUN_TYPES)
     add("9b", "RUNS", "runs.type con valor inesperado", rows, "WARNING",
-        note="valores conocidos: chapter, collection, virtual, review", t=t)
+        note="valores conocidos: chapter, collection, virtual, review, new", t=t)
 
     t = time.perf_counter()
     rows = q("""SELECT id, uuid, type, status, started_at, closed_at FROM runs
@@ -1773,7 +1773,7 @@ def handle_get_last_run_stats(qs):
         chap_runs = con.execute(
             """
             SELECT chapter_id, MAX(id) AS id FROM runs
-            WHERE source=? AND set_id=? AND chapter_id IS NOT NULL AND status='closed'
+            WHERE source=? AND set_id=? AND chapter_id IS NOT NULL AND status='closed' AND type<>'new'
             GROUP BY chapter_id
         """,
             (source, int(set_id)),
@@ -1836,7 +1836,7 @@ def handle_get_last_run_stats_all(qs):
               SELECT chapter_id, set_id, id,
                      ROW_NUMBER() OVER (PARTITION BY chapter_id ORDER BY id DESC) rn
               FROM runs
-              WHERE source=? AND status='closed' AND chapter_id IS NOT NULL
+              WHERE source=? AND status='closed' AND chapter_id IS NOT NULL AND type<>'new'
             ) WHERE rn=1
         """,
             (source,),
