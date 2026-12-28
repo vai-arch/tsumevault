@@ -52,6 +52,7 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   const ctx = { console, document, localStorage, db: new SQL.Database(), changeSourceCalls: [] };
   ctx.ctRow = () => false;   // la fila de conteo (js/counting.js) tiene sus pruebas en test_counting.py
+  ctx.jdRow = () => false; ctx.jdShowCfg = () => { };   // josekis del día: test_joseki_daily.*
   ctx.rvFocusRow = () => false;   // la de Focus, en test_focus_review.py
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr',

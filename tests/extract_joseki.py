@@ -38,7 +38,7 @@ def grab(marker):
 for m in ("function jsXform(", "function jsXformInv(", "function jsMarkInfo(", "function jsOptions(",
           "function jsIsEndpoint(", "function jsSignal(", "function jsNamePath(", "function jsGhostsVisible(",
           "function jsNumbers(", "function jsXy(", "function jsIsCleanNode(", "function jsIsCleanLeaf(",
-          "function jsOppSym(", "function jsBranchPoints(", "function jsOverlaps(", "function jsPrCheck(",
+          "function jsOppSym(", "function jsBranchPoints(", "function jsOverlaps(", "function jsMirrorSym(", "function jsSymmetricUntil(", "function jsPrCheck(",
           "function jsMoveNumberAt(", "function jsPrNextMode(", "function jsCleanLeaves(", "function jsSente(",
           "function jsTenukis(", "function jsCaptured(", "function jsHintText("):
     grab(m)

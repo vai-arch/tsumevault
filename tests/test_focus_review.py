@@ -68,7 +68,7 @@ with sync_playwright() as pw:
         p.on("pageerror", lambda e: errs.append(str(e))); p.on("dialog", lambda d: (asks.append(d.message), d.accept() if yes[0] else d.dismiss()))
         p.goto(ORIGIN + "/tsumevault/tsumevault.html")
         p.wait_for_function("(() => { try { return !!dbQueryOne('SELECT 1 AS x', []); } catch (e) { return false; } })()", timeout=40000); p.wait_for_timeout(500)
-        p.evaluate("dbExec(\"INSERT INTO sm2_state (source,problem_id,due_date,updated_at) VALUES ('zz','a1','2099-01-01','2026-01-01T00:00:00Z')\", []); renderGlobalPending()")
+        p.evaluate("dbExec(\"INSERT INTO sm2_state (source,problem_id,due_date,updated_at) VALUES ('zz','a1','2099-01-01','2026-01-01T00:00:00Z')\", []); jdAdd('perday', null, { n: 0 }); renderGlobalPending()")   # sin la fila de josekis
         check(f"{w}: sin Focus ni conteo no hay fila ni separador", p.locator("#rv-focus-count").count() == 0 and p.evaluate("document.getElementById('rv-global-pending').lastChild.style.borderTopStyle") != "solid")
         p.evaluate("dbExec(\"DELETE FROM sm2_state\", [])"); p.evaluate(SEED); p.evaluate("changeSource('go_problems')"); p.wait_for_timeout(300)
         panel = lambda tab="review": (p.evaluate("if (typeof switchToPanel === 'function') switchToPanel()"), p.click(f'.tab[data-tab="{tab}"]'))

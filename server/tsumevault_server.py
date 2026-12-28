@@ -56,6 +56,8 @@ Endpoints:
     POST /sync/game_reviews/push           {game_reviews:[{id, reviewed_at, result, updated_at}]}   (LWW)
     GET  /sync/counting/pull?since=&log_since= -> {positions:[...], judge:[...], log:[...]}   (CT1/CT3, conteo; judge_since=)
     POST /sync/counting/push               {log:[{uuid, at, day, kind, position_id, level, data}]}   (solo añade)
+    GET  /sync/joseki_log/pull?since=ISO   -> {log:[...]}   (JD2, josekis del día)
+    POST /sync/joseki_log/push             {log:[{uuid, at, day, kind, branch, data}]}   (solo añade)
 
     PC (análisis hecho en el PC con tools/mejorar_analisis.py; tabla game_analysis):
     GET  /ai/pc/pending   -> {model, visits, games:[{id, label, key, pos}], skipped}   (las más recientes primero)
@@ -1391,7 +1393,22 @@ def _migrate_v14_judge(con):
     con.execute("CREATE INDEX IF NOT EXISTS idx_count_judge_server_at ON count_judge(server_at)")
     con.execute("PRAGMA user_version = 14")  # CT3: sellar la version
     con.commit()
-    log.info("[migrate] Migraciones completadas (schema_version=14).")
+    _migrate_v15_joseki_log(con)  # JD2: encadenar v15
+
+
+def _migrate_v15_joseki_log(con):
+    """JD2: schema v15 — josekis del día (docs/WORKPLAN_JOSEKI_DIARIO.md).
+
+    joseki_log: lo que hago en la app (kind: try = rama completada, branch = su secuencia, data = {ok, extra?}; perday =
+    cambio de cuántas al día, data = {n}). Solo se añade, nunca se cambia. Idempotente.
+    """
+    con.execute("""CREATE TABLE IF NOT EXISTS joseki_log (
+            uuid TEXT PRIMARY KEY, at TEXT NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, branch TEXT,
+            data TEXT NOT NULL, server_at TEXT NOT NULL)""")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_joseki_log_server_at ON joseki_log(server_at)")
+    con.execute("PRAGMA user_version = 15")  # JD2: sellar la version
+    con.commit()
+    log.info("[migrate] Migraciones completadas (schema_version=15).")
 
 
 def migrate_db():
@@ -1401,8 +1418,12 @@ def migrate_db():
         # CREATE ... IF NOT EXISTS y dedup re-ejecutable) quedan bajo la
         # version 1. Migraciones futuras: "if version < N: ...; sellar N".
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 14:
+        if version >= 15:
             log.info("[migrate] schema_version=%d — nada que migrar.", version)
+            return
+        if version >= 14:
+            # JD2: v14 ya aplicada — solo falta v15 (josekis del día).
+            _migrate_v15_joseki_log(con)
             return
         if version >= 13:
             # CT3: v13 ya aplicada — solo falta v14 (valorar a mitad de partida).
@@ -3664,6 +3685,47 @@ def handle_sync_counting_push(body):
     return {"ok": True, "applied": applied}
 
 
+# ── JD: josekis del día (docs/WORKPLAN_JOSEKI_DIARIO.md) ──────────────────────
+
+_JOSEKI_LOG_COLS = ("uuid", "at", "day", "kind", "branch", "data")
+
+
+def handle_sync_joseki_log_pull(qs):
+    since = qs.get("since", ["1970-01-01T00:00:00Z"])[0]
+    with db_connect() as con:
+        return {"log": rows_to_list(con.execute(
+            f"SELECT {', '.join(_JOSEKI_LOG_COLS)}, server_at FROM joseki_log WHERE server_at >= ? ORDER BY server_at", (since,)).fetchall())}
+
+
+def _joseki_log_ok(r):
+    if not isinstance(r, dict) or not _focus_str(r.get("uuid")) or not _focus_str(r.get("at"), 40) or not _AUDIT_DATE_RE.match(str(r.get("day"))):
+        return False
+    try:
+        data = json.loads(r["data"]) if isinstance(r.get("data"), str) and len(r["data"]) <= 1000 else None
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    if r.get("kind") == "try":
+        return _focus_str(r.get("branch"), 2000) and isinstance(data.get("ok"), bool)
+    n = data.get("n")
+    return r.get("kind") == "perday" and r.get("branch") is None and isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 99
+
+
+def handle_sync_joseki_log_push(body):
+    """Solo añade: una fila ya guardada no cambia. Valida todo antes de escribir nada."""
+    rows = body.get("log", [])
+    if not isinstance(rows, list) or not all(_joseki_log_ok(r) for r in rows):
+        return {"error": "invalid joseki log"}, 400
+    now = now_iso()
+    with db_connect() as con:
+        applied = sum(con.execute(
+            f"INSERT OR IGNORE INTO joseki_log ({', '.join(_JOSEKI_LOG_COLS)}, server_at) VALUES (?,?,?,?,?,?,?)",
+            tuple(r.get(c) for c in _JOSEKI_LOG_COLS) + (now,)).rowcount for r in rows)
+        con.commit()
+    return {"ok": True, "applied": applied}
+
+
 def _count_next_mine():
     """La más reciente de mis partidas terminadas que falte por mirar."""
     with DB_LOCK, db_connect() as con:
@@ -4288,6 +4350,7 @@ GET_ROUTES = {
     "/sync/my_games/pull": handle_sync_my_games_pull,  # FP4
     "/sync/game_reviews/pull": handle_sync_game_reviews_pull,  # RP1
     "/sync/counting/pull": handle_sync_counting_pull,  # CT1
+    "/sync/joseki_log/pull": handle_sync_joseki_log_pull,  # JD2
     "/sync/game_metrics/pull": handle_sync_game_metrics_pull,  # ES1
 }
 
@@ -4311,6 +4374,7 @@ POST_ROUTES = {
     "/sync/my_games/push": handle_sync_my_games_push,  # FP4
     "/sync/game_reviews/push": handle_sync_game_reviews_push,  # RP1
     "/sync/counting/push": handle_sync_counting_push,  # CT1
+    "/sync/joseki_log/push": handle_sync_joseki_log_push,  # JD2
 }
 
 PUT_ROUTES = {

@@ -151,10 +151,10 @@ def until(fn, s=40):
 
 srv = start()
 try:
-    check("migración a v14", sql("PRAGMA user_version")[0][0] == 14)
+    check("migración a v15", sql("PRAGMA user_version")[0][0] == 15)
     srv.terminate(); srv.wait(timeout=8)
     sql("DROP TABLE count_positions"); sql("DROP TABLE count_log"); sql("DROP TABLE count_judge"); sql("PRAGMA user_version = 12")
-    srv = start(); check("v12 → v14 en una BD que ya existía", sql("PRAGMA user_version")[0][0] == 14 and sql("SELECT COUNT(*) FROM count_log")[0][0] == 0)
+    srv = start(); check("v12 → v15 en una BD que ya existía", sql("PRAGMA user_version")[0][0] == 15 and sql("SELECT COUNT(*) FROM count_log")[0][0] == 0)
     check("sin partidas mías, sale una del archivo", until(lambda: sql("SELECT state FROM count_positions WHERE id=?", "ar:" + AID) == [("ok",)]), sql("SELECT id, state FROM count_positions"))
     game = {"uuid": "g1", "played_at": "2026-12-20T10:00:00Z", "my_color": "B", "ai_level": "katago:rank_10k", "model": "m", "handicap": 0, "rules": "japanese", "komi": 6.5, "end_type": "passes", "score": -6.5,
             "sgf": SGF % "W+6.5", "deleted": 0, "updated_at": "2026-12-20T10:00:00Z"}

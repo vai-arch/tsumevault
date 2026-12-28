@@ -103,10 +103,22 @@
     }
 
 // ── function jsOverlaps( ──
-    function jsOverlaps(stack, t) {
+    function jsOverlaps(stack, t, tp = jsOppSym(t)) {
       const pts = jsBranchPoints(stack);
-      const a = pts.map(m => jsXy(jsXform(m, t))), b = pts.map(m => jsXy(jsXform(m, jsOppSym(t))));
+      const a = pts.map(m => jsXy(jsXform(m, t))), b = pts.map(m => jsXy(jsXform(m, tp)));
       return a.some(p => b.some(q => Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1));
+    }
+
+// ── function jsMirrorSym( ──
+    function jsMirrorSym(t, stack) {
+      const p = jsXy(jsBranchPoints(stack)[0]);
+      return t ^ ((p.x > 9) === (p.y > 9) ? 4 : 7);
+    }
+
+// ── function jsSymmetricUntil( ──
+    function jsSymmetricUntil(stack, idx) {
+      const t = jsMirrorSym(0, stack), same = m => jsXform(m, t) === m;
+      return stack.slice(0, idx).every(n => n.ctx ? ['B', 'W'].every(c => (n.ctx[c] || []).every(m => n.ctx[c].includes(jsXform(m, t)))) : n.m === 'pass' || same(n.m));
     }
 
 // ── function jsPrCheck( ──
