@@ -1,6 +1,6 @@
 # WORKPLAN_JOSEKI_DIARIO — Josekis del día en Review
 
-Estado: **programado y probado el 28-dic-2026 en la rama `joseki-fotos`. Pendiente de desplegar y de que Victor lo pruebe.**
+Estado: **desplegado el 28-dic-2026 (rama `joseki-fotos`); el aviso de tenuki, en la rama `joseki-tenuki-icono`. Pendiente de que Victor lo dé por bueno.**
 
 ## 1. Para qué
 
@@ -25,6 +25,7 @@ La rama se identifica por su secuencia de jugadas: cambiar comentarios no la afe
 
 - La foto sale en una de las 8 orientaciones, al azar.
 - **Valen los dos lados** de la diagonal: mientras la posición es simétrica, la jugada que rompe la simetría fija el lado del resto. Sin indicador. También en la práctica de la pestaña Joseki.
+- La barra de la práctica avisa con ⤳● o ⤳○ si en la rama hay tenuki y de quién, sin decir cuándo.
 - Si una piedra de contexto rompe antes la simetría, esa ya marca el lado (hoy, una rama de 4-4).
 
 ## 5. Piezas

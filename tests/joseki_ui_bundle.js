@@ -678,6 +678,13 @@
       jsLeaveModes();
       jsRender(null);
     }
+    // Aviso ⤳● / ⤳○ de que en la rama hay tenuki y de quién (foto y práctica); no dice cuándo.
+    function jsPaintTenuki(id, st) {
+      const tk = jsTenukis(st), te = document.getElementById(id);
+      te.style.display = tk.length ? '' : 'none';
+      te.textContent = tk.map(c => '⤳' + (c === 'B' ? '●' : '○')).join(' ');
+      te.title = tk.length ? 'Tenuki en esta rama: ' + tk.map(c => (c === 'B' ? 'negras' : 'blancas')).join(', ') + ' juegan en otro sitio' : '';
+    }
     function jsPhRender(notice) {
       if (!jsPh || !wgoBoard) return;
       const st = jsPh.list[jsPh.i], t = jsSym;
@@ -709,10 +716,7 @@
       se.textContent = '⚑' + (sente === 'B' ? '●' : '○');
       se.title = 'Sente: ' + col(sente) + '. La última jugada de la rama fue de ' + col(sente === 'B' ? 'W' : 'B')
         + ', así que ' + col(sente) + ' tienen la iniciativa y pueden jugar donde quieran';
-      const tk = jsTenukis(st), te = document.getElementById('js-ph-tenuki');
-      te.style.display = tk.length ? '' : 'none';
-      te.textContent = tk.map(c => '⤳' + (c === 'B' ? '●' : '○')).join(' ');
-      te.title = tk.length ? 'Tenuki en esta rama: ' + tk.map(col).join(', ') + ' juegan en otro sitio' : '';
+      jsPaintTenuki('js-ph-tenuki', st);
       const nb = document.getElementById('js-ph-nums');
       nb.classList[jsShowNums ? 'add' : 'remove']('active');
       nb.setAttribute('aria-pressed', jsShowNums ? 'true' : 'false');
@@ -773,6 +777,7 @@
         document.getElementById('js-pr-prev').disabled = jsPrFind(-1) < 0;
         document.getElementById('js-pr-next').disabled = jsPrFind(1) < 0;
       }
+      jsPaintTenuki('js-pr-tenuki', jsPr ? jsPr.stack : []);
       const idle = !!jsPr && !jsPr.done;
       document.getElementById('js-pr-hint').disabled = !idle;
       document.getElementById('js-pr-pass').disabled = !idle;
