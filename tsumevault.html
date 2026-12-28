@@ -3146,9 +3146,16 @@
       return { ok: true };
     }
     // ── Sesiones ──
-    // Problemas visibles de los capitulos En trabajo (existentes) del Focus, en orden aleatorio.
-    function localFocusSessionProblems(uuid) {
-      const ids = localFocusChapters(uuid).filter(c => c.state === 'work' && !c.missing).map(c => c.chapter_id);
+    // FC21: reparto de los capitulos de un Focus con problemas visibles. todo = entran en la sesion
+    // (En trabajo sin ⭐); run = esperan su Run (promocionados sin Run, o En trabajo con ⭐).
+    function localFocusSplit(uuid, threshold) {
+      const chapters = localFocusChapters(uuid), levels = localFocusLevelInfo(uuid, chapters, threshold);
+      const live = chapters.filter(c => !c.missing && c.problems > 0), star = (c) => levels.get(c.chapter_id)?.level === 3;
+      return { chapters, levels, todo: live.filter(c => c.state === 'work' && !star(c)), run: live.filter(c => c.state === 'ready' || (c.state === 'work' && star(c))) };
+    }
+    // Problemas visibles de los capitulos que tocan en la sesion del Focus, en orden aleatorio.
+    function localFocusSessionProblems(uuid, threshold) {
+      const ids = localFocusSplit(uuid, threshold).todo.map(c => c.chapter_id);
       if (!ids.length) return [];
       const rows = dbQuery(`SELECT source, problem_id, chapter_id FROM problems WHERE hidden=0 AND chapter_id IN (${ids.map(() => '?').join(',')})`, ids);
       for (let i = rows.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rows[i], rows[j]] = [rows[j], rows[i]]; }
@@ -3212,7 +3219,8 @@
     // Dia a dia (dia local) desde que entro en En trabajo (since = updated_at de su fila;
     // anadir, devolver o sacar y volver a meter reinicia a 0): la PRIMERA sesion completada
     // del dia que lo incluyo decide (% primer intento >= threshold: +1 hasta 3; si no: 0);
-    // un dia anterior a hoy sin ninguna sesion completada del Focus resta 1 (minimo 0).
+    // un dia anterior a hoy sin ninguna sesion completada del Focus resta 1 (minimo 0), salvo con ⭐:
+    // con nivel 3 ya no entra en las sesiones (FC21) y lo conserva hasta que se promocione.
     // Como mucho un cambio por dia. Nivel 3 = sugerencia de promocion (decide Victor).
     // Devuelve Map chapter_id -> nivel.
     function localFocusLevels(uuid, chapters, threshold, today = localDateStr()) {
@@ -3255,7 +3263,7 @@
             lvl = focusPct(f.ok, f.total) >= threshold ? Math.min(3, lvl + 1) : 0;
             stuck = lvl === 3 ? 0 : stuck + 1; // FC18
           }
-          else if (d < today && !sessionDays.has(d)) lvl = Math.max(0, lvl - 1);
+          else if (lvl < 3 && d < today && !sessionDays.has(d)) lvl = Math.max(0, lvl - 1);
         }
         out.set(c.chapter_id, { level: lvl, stuck });
       }
@@ -3267,17 +3275,29 @@
       const [y1, m1, d1] = localDateStr(new Date(since)).split('-').map(Number), [y2, m2, d2] = today.split('-').map(Number);
       return Math.max(0, Math.round((new Date(y2, m2 - 1, d2, 12) - new Date(y1, m1 - 1, d1, 12)) / 86400000));
     }
-    // Estado de hoy de cada Focus activo. work = capitulos En trabajo con problemas visibles;
-    // pending = hay algo que hacer y ninguna sesion suya se ha completado hoy (dia local).
-    function localFocusTodayStatus() {
+    // Estado de hoy de cada Focus activo, con su reparto (localFocusSplit). work = capitulos que
+    // tocan en la sesion; pending = hay algo que hacer y ninguna sesion suya se ha completado hoy (dia local).
+    function localFocusTodayStatus(threshold) {
       const today = localDateStr();
       return localFocusList(false).map(f => {
-        const workCh = localFocusChapters(f.uuid).filter(c => c.state === 'work' && !c.missing && c.problems > 0);
-        const work = workCh.length, problems = workCh.reduce((a, c) => a + c.problems, 0); // FC14: problemas de la sesión
-        const doneToday = dbQuery('SELECT ended_at FROM focus_sessions WHERE focus_uuid=? AND completed=1 AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 5', [f.uuid])
-          .some(s => localDateStr(new Date(s.ended_at)) === today);
-        return { uuid: f.uuid, name: f.name, work, problems, doneToday, pending: work > 0 && !doneToday };
+        const split = localFocusSplit(f.uuid, threshold);
+        const work = split.todo.length, problems = split.todo.reduce((a, c) => a + c.problems, 0); // FC14: problemas de la sesión
+        const last = dbQueryOne('SELECT MAX(ended_at) AS t FROM focus_sessions WHERE focus_uuid=? AND completed=1', [f.uuid])?.t || '';
+        const doneToday = !!last && localDateStr(new Date(last)) === today;
+        return { uuid: f.uuid, name: f.name, ...split, work, problems, last, doneToday, pending: work > 0 && !doneToday };
       });
+    }
+    // FC21: Focus pendientes hoy en el orden en que los lanza Review: mas capitulos a un paso de ⭐
+    // (nivel 2), luego mas en nivel 1, luego el que lleva mas tiempo sin una sesion completada.
+    function focusPendingOrder(status) {
+      const n = (s, lv) => s.todo.filter(c => s.levels.get(c.chapter_id)?.level === lv).length;
+      return status.filter(s => s.pending).map(s => ({ ...s, near: n(s, 2), mid: n(s, 1) }))
+        .sort((a, b) => b.near - a.near || b.mid - a.mid || (a.last < b.last ? -1 : a.last > b.last ? 1 : 0));
+    }
+    // FC21: capitulos que esperan su Run en todos los Focus; primero los ya promocionados.
+    function focusRunQueue(status) {
+      const all = status.flatMap(s => s.run.map(c => ({ ...c, focus_uuid: s.uuid, focus_name: s.name })));
+      return [...all.filter(c => c.state === 'ready'), ...all.filter(c => c.state === 'work')];
     }
     function localGetProblem(source, problem_id) {
       return dbQueryOne(`
@@ -6928,7 +6948,42 @@
         row.appendChild(cntSpan);
         container.appendChild(row);
       }
-      ctRow(container);   // CT2: entrenar el conteo (js/counting.js)
+      const sep = document.createElement('div');
+      sep.style.cssText = 'grid-column:1/-1;border-top:1px solid var(--border);margin:3px 0;';
+      container.appendChild(sep);
+      const focusShown = rvFocusRow(container), countShown = ctRow(container);   // CT2: entrenar el conteo (js/counting.js)
+      if (!focusShown && !countShown) sep.remove();
+    }
+    // FC21: fila de Focus en los pendientes (misma rejilla): ⭐ N capítulos que esperan su Run · ▶ N Focus
+    // pendientes hoy · suma de sus problemas. Devuelve false si no hay nada de Focus que enseñar.
+    function rvFocusRow(box) {
+      const status = localFocusTodayStatus(PCT_GREEN), pend = focusPendingOrder(status), runs = focusRunQueue(status);
+      if (!runs.length && !status.some(s => s.work)) return false;
+      const el = (tag, id, css, text, title, fn) => {
+        const e = document.createElement(tag); e.style.cssText = css; e.textContent = text;
+        if (id) e.id = id; if (title) e.title = title; if (fn) e.addEventListener('click', fn);
+        box.appendChild(e); return e;
+      };
+      const btnCss = 'background:transparent;border:1px solid var(--border2);color:var(--gold);cursor:pointer;font-size:10px;line-height:1;padding:2px 6px;border-radius:2px;';
+      const s = pend[0], start = () => startFocusSession(s.uuid);
+      const c = runs[0], toRun = () => focusLaunchReady(c);
+      el('span', null, 'color:var(--dim);', 'focus');
+      if (c) {
+        const b = el('button', 'rv-focus-run', `grid-column:2;display:inline-flex;align-items:center;gap:3px;justify-self:end;${btnCss}`, '',
+          `${runs.length} capítulo${runs.length === 1 ? '' : 's'} para su Run. Toca: ${c.collection_name || '—'} · ${c.chapter_name || '—'} (${c.focus_name})`, toRun);
+        b.appendChild(focusStar(3, 11)); b.appendChild(document.createTextNode(String(runs.length)));
+      }
+      let tip = '';
+      if (s) {
+        tip = `${s.name} · ${s.problems} problema${s.problems === 1 ? '' : 's'}` + (s.near ? ` · ${s.near} capítulo${s.near === 1 ? '' : 's'} a un paso de ⭐` : '');
+        el('button', 'rv-focus-play', `grid-column:3;${btnCss}`, `▶ ${pend.length}`, tip, start);
+      }
+      const total = pend.reduce((a, x) => a + x.problems, 0);
+      const cntCss = (color) => `grid-column:4;text-align:right;color:${color};`;
+      if (s) el('span', 'rv-focus-count', cntCss('var(--gold)') + 'cursor:pointer;', total + ' pending', tip, start);
+      else if (c) el('span', 'rv-focus-count', cntCss('var(--gold)') + 'cursor:pointer;', runs.length + ' to run', 'Sesiones de hoy hechas; quedan capítulos para su Run', toRun);
+      else el('span', 'rv-focus-count', cntCss('var(--ok-bright)'), '✓ done');
+      return true;
     }
 
     // Tocar «N pending» de una fuente: la selecciona y empieza su review completo (sin filtro de
@@ -7188,7 +7243,10 @@
       tryAutoSync(true).then(ok => { if (ok) refreshFocusViews(); }).catch(() => { });
     }
     function refreshFocusTabIfActive() { if (document.getElementById('tab-focus')?.classList.contains('active')) renderFocusTab(); }
-    function refreshFocusViews() { refreshFocusTabIfActive(); paintAllFocusButtons(); renderFreeFocusOptions(); }
+    function refreshFocusViews() {
+      refreshFocusTabIfActive(); paintAllFocusButtons(); renderFreeFocusOptions();
+      if (document.getElementById('tab-review')?.classList.contains('active')) renderGlobalPending(); // FC21
+    }
     // Promocionar activa 'show': reflejarlo en los checkboxes ya pintados de Collections.
     function syncChapterShowUI(chId) {
       for (const k in chaptersCache) for (const ch of chaptersCache[k]) if (ch.id === chId) ch.mostrar = 1;
@@ -7296,13 +7354,12 @@
       const pctChip = (pct) => el('span', `color:${pctColor(pct)};flex-shrink:0;font-family:var(--mono);font-size:10px;`, pct != null ? pct + '%' : '—');
       const scroll = pane.scrollTop;
       pane.textContent = '';
-      const today = localFocusTodayStatus(); // pendiente hoy: se ve en el ▶ de cada ficha (FC17)
+      const today = localFocusTodayStatus(PCT_GREEN); // pendiente hoy: se ve en el ▶ de cada ficha (FC17)
       // Datos de cada Focus
       const focuses = localFocusList(true).filter(f => focusShowArchived || !f.archived).sort((a, b) => a.archived - b.archived);
       const data = focuses.map(f => {
-        const chapters = localFocusChapters(f.uuid);
-        return { f, chapters, progress: localFocusProgress(f.uuid), levels: localFocusLevelInfo(f.uuid, chapters, PCT_GREEN), // FC16 + FC18
-          today: today.find(t => t.uuid === f.uuid),
+        const st = today.find(t => t.uuid === f.uuid), { chapters, levels } = st || localFocusSplit(f.uuid, PCT_GREEN); // FC16 + FC18
+        return { f, chapters, progress: localFocusProgress(f.uuid), levels, today: st,
           hasSessions: !!dbQueryOne('SELECT 1 FROM focus_sessions WHERE focus_uuid=?', [f.uuid]) };
       });
       const counts = { work: 0, ready: 0, promoted: 0 };
@@ -7340,7 +7397,7 @@
     const FOCUS_PENDING_COLOR = 'var(--accent)'; // ▶ de un Focus pendiente hoy
     const FOCUS_STUCK_COLOR = 'var(--accent)'; // FC18: ⚠ de capítulo atascado
     function focusIsStuck(info) { return !!info && info.level < 3 && info.stuck >= FOCUS_STUCK; }
-    const FOCUS_LEVEL_TIPS = ['Nivel 0 de 3: sin días buenos seguidos', 'Nivel 1 de 3', 'Nivel 2 de 3', 'Nivel 3: listo para promocionar'];
+    const FOCUS_LEVEL_TIPS = ['Nivel 0 de 3: sin días buenos seguidos', 'Nivel 1 de 3', 'Nivel 2 de 3', 'Nivel 3: listo para promocionar (ya no sale en las sesiones)'];
     let focusStarSeq = 0;
     function focusStar(level, size = 16) {
       const P = 'M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z';
@@ -7373,10 +7430,9 @@
           w.title = `${nStuck} capítulo${nStuck === 1 ? '' : 's'} atascado${nStuck === 1 ? '' : 's'}: ${FOCUS_STUCK} o más sesiones sin llegar a ⭐ (repasar la lección, investigar...)`;
           head.appendChild(w);
         }
-        const workProblems = chapters.filter(c => c.state === 'work' && !c.missing).reduce((a, c) => a + c.problems, 0);
-        const pending = !!(today && today.pending);
+        const workProblems = today.problems, pending = today.pending; // FC21: sin los capítulos con ⭐
         const play = el('button', `flex-shrink:0;margin:0;padding:2px 10px;${pending ? `background:${FOCUS_PENDING_COLOR};border-color:${FOCUS_PENDING_COLOR};color:var(--bg);` : ''}`, pending ? `▶ ${workProblems}` : '▶', 'chap-btn'); // FC17: nº de problemas pendientes dentro del ▶
-        if (workProblems === 0) { play.disabled = true; play.style.opacity = '.4'; play.style.cursor = 'default'; play.title = 'Sin capítulos En trabajo'; }
+        if (workProblems === 0) { play.disabled = true; play.style.opacity = '.4'; play.style.cursor = 'default'; play.title = today.run.length ? 'Solo quedan capítulos para su Run' : 'Sin capítulos En trabajo'; }
         else {
           play.title = pending ? `Empezar la sesión de hoy (${workProblems} problemas)` : `Sesión de hoy hecha; otra más es práctica extra (${workProblems} problemas)`;
           play.addEventListener('click', e => { e.stopPropagation(); startFocusSession(f.uuid); });
@@ -7488,6 +7544,17 @@
       if (c.source !== currentSource) await changeSource(c.source, { keepTab: true });
       startRun({ source: c.source, type: 'chapter', chapter_id: c.chapter_id, colName: `${c.collection_name || '—'} · ${c.chapter_name || '—'}` });
     }
+    // FC21: el ⭐ de Review. Promociona el capítulo (si seguía En trabajo) y lanza su Run, preguntando antes.
+    async function focusLaunchReady(c) {
+      const nl = String.fromCharCode(10), work = c.state === 'work';
+      if (!confirm(`«${c.collection_name || '—'} · ${c.chapter_name || '—'}» (${c.focus_name}, ${c.problems} problema${c.problems === 1 ? '' : 's'})${nl}¿${work ? 'Promocionarlo y lanzar' : 'Lanzar'} su Run?`)) return;
+      if (work) {
+        if (focusAlertErr(localFocusSetPromoted(c.focus_uuid, c.chapter_id, true))) return;
+        syncChapterShowUI(c.chapter_id);
+        focusAfterChange();
+      }
+      return focusLaunchRun(c);
+    }
     async function focusLaunchRun(c) {
       if (c.missing) return;
       return launchChapterRun(c);
@@ -7497,8 +7564,8 @@
     function focusSessionActive() { return (focusSession && freeMode && !runMode) ? focusSession : null; }
     function startFocusSession(uuid) {
       const f = localFocusGet(uuid); if (!f || f.archived) return;
-      const probs = localFocusSessionProblems(uuid);
-      if (!probs.length) { alert('Este Focus no tiene problemas En trabajo.'); return; }
+      const probs = localFocusSessionProblems(uuid, PCT_GREEN);
+      if (!probs.length) { alert('Este Focus no tiene problemas para una sesión.'); return; }
       const s = localFocusSessionStart(uuid); if (!s) return;
       closeMobilePanel();
       scheduleSaveDB(); tryAutoSync(true).catch(() => { });

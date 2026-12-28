@@ -101,7 +101,7 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
 
   // ── sesiones y % (primer intento) ──
   run(`dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path) VALUES ('th','p6',1,2,2,'g')", [])`);
-  const sp = ctx.localFocusSessionProblems(F).map(p => p.problem_id).sort();
+  const sp = ctx.localFocusSessionProblems(F, 90).map(p => p.problem_id).sort();
   check('problemas de sesión = visibles de los capítulos En trabajo', J(sp) === J(['p1', 'p2', 'p3', 'p6']), J(sp));
   const S1 = ctx.localFocusSessionStart(F);
   check('iniciar sesión crea la fila (no completada, synced=0)', J(q1('SELECT completed, ended_at, synced FROM focus_sessions WHERE uuid=?', [S1])) === J({ completed: 0, ended_at: null, synced: 0 }));
@@ -137,23 +137,23 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
   check('capítulo sin sesiones completadas → sin entrada en byChapter', ctx.localFocusAddChapter(F, 4).ok && !(4 in ctx.localFocusProgress(F).byChapter));
 
   // ── pendiente hoy ──
-  const t1 = ctx.localFocusTodayStatus();
+  const t1 = ctx.localFocusTodayStatus(90);
   const byName = (n) => t1.find(x => x.name === n);
   check('Focus con sesión completada hoy → no pendiente', byName('Corner patterns').doneToday === true && byName('Corner patterns').pending === false);
   check('Focus con capítulos en trabajo y sin sesión hoy → pendiente', byName('Lateral patterns').pending === true && byName('Lateral patterns').work === 1);
   check('FC14: "pendiente hoy" incluye el nº de problemas de la sesión (visibles de los En trabajo)',
-    byName('Lateral patterns').problems === ctx.localFocusSessionProblems(G).length && byName('Lateral patterns').problems === 1
+    byName('Lateral patterns').problems === ctx.localFocusSessionProblems(G, 90).length && byName('Lateral patterns').problems === 1
     && byName('Vacío').problems === 0, J(t1));
   check('Focus sin capítulos en trabajo → no pendiente', byName('Vacío').work === 0 && byName('Vacío').pending === false);
   run(`dbExec("UPDATE focus_sessions SET ended_at=? WHERE uuid=?", [new Date(Date.now() - 36 * 3600 * 1000).toISOString().replace(/\\.\\d+Z$/, 'Z'), '${S2}'])`);
-  check('sesión completada ayer → vuelve a estar pendiente hoy', ctx.localFocusTodayStatus().find(x => x.name === 'Corner patterns').pending === true);
+  check('sesión completada ayer → vuelve a estar pendiente hoy', ctx.localFocusTodayStatus(90).find(x => x.name === 'Corner patterns').pending === true);
 
   // ── capítulo desaparecido (reimportación) ──
   run(`dbExec("INSERT INTO focus_chapters (focus_uuid,chapter_id,promoted,active,updated_at,synced) VALUES (?,777,0,1,'2026-11-01T00:00:00Z',1)", ['${G}'])`);
   const gm = ctx.localFocusChapters(G).find(c => c.chapter_id === 777);
   check('capítulo que ya no existe → missing=true (se avisa, no falla)', gm && gm.missing === true && gm.state === 'work');
   check('un capítulo desaparecido no entra en la sesión ni cuenta como trabajo pendiente',
-    ctx.localFocusSessionProblems(G).every(p => p.chapter_id === 5) && ctx.localFocusTodayStatus().find(x => x.name === 'Lateral patterns').work === 1);
+    ctx.localFocusSessionProblems(G, 90).every(p => p.chapter_id === 5) && ctx.localFocusTodayStatus(90).find(x => x.name === 'Lateral patterns').work === 1);
 
   // ── archivar / reabrir ──
   ctx.localFocusSetPromoted(F, 3, true);
@@ -166,7 +166,7 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
     && J(arch.freed.map(c => c.chapter_id).sort()) === J([1, 4])
     && ctx.localFocusOfChapter(1) === null && ctx.localFocusOfChapter(2)?.uuid === F && ctx.localFocusOfChapter(2)?.archived === 1, J(arch));
   check('archivado: fuera de la lista diaria, dentro con includeArchived', !ctx.localFocusList(false).some(f => f.uuid === F) && ctx.localFocusList(true).some(f => f.uuid === F));
-  check('archivado: fuera de "pendiente hoy"', !ctx.localFocusTodayStatus().some(x => x.uuid === F));
+  check('archivado: fuera de "pendiente hoy"', !ctx.localFocusTodayStatus(90).some(x => x.uuid === F));
   check('un Promocionado de un Focus archivado no puede entrar en otro', ctx.localFocusAddChapter(G, 2).error === 'in_focus');
   check('un En trabajo liberado sí puede entrar en otro', ctx.localFocusAddChapter(G, 1).ok);
   check('en un Focus archivado no se puede añadir, sacar ni promocionar',
@@ -310,6 +310,60 @@ function check(name, cond, extra = '') { console.log((cond ? 'PASS ' : 'FAIL ') 
       `${ctx.focusDaysSince('2026-11-01T10:00:00Z', '2026-11-24')}`);
     check('FC18: cruzando el cambio de hora (oct → nov) sigue contando días enteros',
       ctx.focusDaysSince('2026-10-20T10:00:00Z', '2026-11-03') === 14, `${ctx.focusDaysSince('2026-10-20T10:00:00Z', '2026-11-03')}`);
+  }
+
+  // ── FC21: los capítulos con ⭐ esperan su Run fuera de las sesiones; orden de los pendientes ──
+  {
+    const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(12, 0, 0, 0); return d.toISOString().replace(/\.\d+Z$/, 'Z'); };
+    let k = 0, ch = 100;
+    const mk = (name, nCh) => {
+      const u = ctx.localFocusCreate(name).uuid, ids = [];
+      for (let i = 0; i < nCh; i++) {
+        const id = ++ch; ids.push(id);
+        run(`dbExec("INSERT INTO chapters (id,source,set_id,chapter_num,mostrar,name) VALUES (${id},'th',10,${id},0,'C${id}')", []); dbExec("INSERT INTO problems (source,problem_id,set_id,chapter_id,order_in_chapter,sgf_path) VALUES ('th','z${id}',10,${id},1,'x'),('th','y${id}',10,${id},2,'x')", [])`);
+        ctx.localFocusAddChapter(u, id);
+      }
+      run(`dbExec("UPDATE focus_chapters SET updated_at=? WHERE focus_uuid=?", ['${day(-20)}','${u}'])`);
+      return { u, ids };
+    };
+    const ses = (f, n, res) => {   // res: {capítulo: 'correct'|'wrong'}
+      const u = 'fr-' + (++k), t = day(n);
+      run(`dbExec("INSERT INTO focus_sessions (uuid,focus_uuid,started_at,ended_at,completed,updated_at,synced) VALUES (?,?,?,?,1,?,0)", ['${u}','${f.u}','${t}','${t}','${t}'])`);
+      for (const [id, r] of Object.entries(res)) for (const l of ['z', 'y']) run(`localInsertAttempt('th', '${l}${id}', null, '${r}', 100, '${u}')`);
+    };
+    const S = mk('R z estrella', 2), [s1, s2] = S.ids;
+    for (const n of [-6, -5, -4]) ses(S, n, { [s1]: 'correct', [s2]: n === -5 ? 'wrong' : 'correct' });
+    const split = () => ctx.localFocusSplit(S.u, 90), ids = (l) => J(l.map(c => c.chapter_id));
+    check('FC21: la ⭐ no se pierde en los días sin sesión; los demás niveles sí bajan', split().levels.get(s1).level === 3 && split().levels.get(s2).level === 0, J([...split().levels]));
+    check('FC21: el capítulo con ⭐ espera su Run y no entra en la sesión', ids(split().todo) === J([s2]) && ids(split().run) === J([s1])
+      && ctx.localFocusSessionProblems(S.u, 90).length === 2 && ctx.localFocusSessionProblems(S.u, 90).every(p => p.chapter_id === s2));
+    const st = (u) => ctx.localFocusTodayStatus(90).find(x => x.uuid === u);
+    check('FC21: sus problemas no suman en los pendientes', st(S.u).problems === 2 && st(S.u).work === 1 && st(S.u).pending === true, J(st(S.u)));
+    ses(S, -3, { [s1]: 'wrong', [s2]: 'correct' });
+    check('FC21: una sesión mala sí quita la ⭐', split().levels.get(s1).level === 0 && split().run.length === 0, J([...split().levels]));
+    const T = mk('R solo estrella', 1), t1 = T.ids[0];
+    for (const n of [-4, -3, -2]) ses(T, n, { [t1]: 'correct' });
+    check('FC21: un Focus con solo capítulos ⭐ no está pendiente', st(T.u).pending === false && st(T.u).work === 0 && st(T.u).run.length === 1 && st(T.u).doneToday === false, J(st(T.u)));
+    ctx.localFocusSetPromoted(S.u, s2, true);
+    const mine = (l) => l.filter(c => c.focus_uuid === S.u || c.focus_uuid === T.u);
+    check('FC21: cola de Run: primero los ya promocionados sin Run, luego los ⭐', J(mine(ctx.focusRunQueue(ctx.localFocusTodayStatus(90))).map(c => [c.chapter_id, c.state, c.focus_name])) === J([[s2, 'ready', 'R z estrella'], [t1, 'work', 'R solo estrella']]));
+    ctx.localFocusSetPromoted(T.u, t1, true);
+    run(`dbExec("INSERT INTO runs (id,source,set_id,chapter_id,type,status,total,done,started_at,uuid) VALUES (90,'th',10,${t1},'chapter','closed',2,2,'${day(0)}','r-t1')", []); dbExec("INSERT INTO run_items (run_id,source,problem_id,order_in_run,result) VALUES (90,'th','z${t1}',1,'wrong'),(90,'th','y${t1}',2,'correct')", [])`);
+    check('FC21: con su Run hecho sale de la cola', !ctx.focusRunQueue(ctx.localFocusTodayStatus(90)).some(c => c.chapter_id === t1));
+    // orden
+    const a = mk('O a', 3), b = mk('O b', 3), c = mk('O c', 2), d = mk('O d', 2), e = mk('O e', 1), f = mk('O f', 1);
+    const good = (x, n) => Object.fromEntries(x.ids.slice(0, n).map(i => [i, 'correct']));
+    ses(a, -1, good(a, 3));                               // a: tres en ⅓
+    ses(b, -2, good(b, 1)); ses(b, -1, good(b, 1));       // b: uno en ⅔
+    ses(c, -2, good(c, 2)); ses(c, -1, good(c, 2));       // c: dos en ⅔
+    ses(d, -2, good(d, 1)); ses(d, -1, good(d, 2));       // d: uno en ⅔ y uno en ⅓
+    ses(e, -5, good(e, 1));                               // e: a 0, última sesión hace 5 días; f: ninguna sesión
+    const order = () => ctx.focusPendingOrder(ctx.localFocusTodayStatus(90)).filter(x => x.name.startsWith('O ')).map(x => x.name.slice(2)).join('');
+    check('FC21: orden: más ⅔, luego más ⅓, luego más tiempo sin sesión', order() === 'cdbafe', order());
+    ses(c, 0, good(c, 2));
+    check('FC21: al completar la sesión de hoy sale de la lista', order() === 'dbafe', order());
+    ses(d, 0, {});
+    check('FC21: near = capítulos a un paso de ⭐', ctx.focusPendingOrder(ctx.localFocusTodayStatus(90)).find(x => x.name === 'O b').near === 1 && order() === 'bafe', order());
   }
 
   console.log('\n' + (fails.length === 0 ? 'TODO OK' : `FALLOS: ${fails.length}`));

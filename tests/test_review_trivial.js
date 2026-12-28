@@ -26,7 +26,8 @@ class El {
   constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.textContent = ''; this.title = ''; this.listeners = {}; this.id = ''; }
   set innerHTML(v) { this.children = []; this._html = v; }
   get innerHTML() { return this._html || ''; }
-  appendChild(c) { this.children.push(c); return c; }
+  appendChild(c) { this.children.push(c); c.parent = this; return c; }
+  remove() { this.parent.children = this.parent.children.filter(x => x !== this); }
   setAttribute(k, v) { (this.attrs = this.attrs || {})[k] = String(v); }
   addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }
 }
@@ -50,7 +51,8 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   const store = {};
   const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   const ctx = { console, document, localStorage, db: new SQL.Database(), changeSourceCalls: [] };
-  ctx.ctRow = () => { };   // la fila de conteo (js/counting.js) tiene sus pruebas en test_counting.py
+  ctx.ctRow = () => false;   // la fila de conteo (js/counting.js) tiene sus pruebas en test_counting.py
+  ctx.rvFocusRow = () => false;   // la de Focus, en test_focus_review.py
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr',
     'trivialHorizonStr', 'localTrivialIds', 'trivSetting', 'trivialEnabled', 'syncTrivialCheck', 'trivialTitle', 'localGetReviewProblems', 'localCountReviewPending',

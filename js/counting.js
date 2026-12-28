@@ -172,11 +172,10 @@ async function syncCounting(cursorUpdates) {
 
 // ── Fila en Review ──
 let ctFold = false;   // evolución desplegada (solo de sesión)
-function ctRow(box) {   // la llama renderGlobalPending con la rejilla nombre · nivel · ▶ · pendientes
+function ctRow(box) {   // la llama renderGlobalPending con la rejilla nombre · nivel · ▶ · pendientes; false = sin fila
   let log;
-  try { if (!dbQueryOne('SELECT 1 AS x FROM count_positions LIMIT 1', [])) return; log = ctLog(); } catch (e) { return; }
+  try { if (!dbQueryOne('SELECT 1 AS x FROM count_positions LIMIT 1', [])) return false; log = ctLog(); } catch (e) { return false; }
   const n = ctPending(log, localDateStr()), level = ctLevel(log);
-  box.appendChild(psEl('div', 'grid-column:1/-1;border-top:1px solid var(--border);margin:3px 0;'));
   const name = psEl('span', `color:${ctFold ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;`, 'counting');
   name.id = 'ct-name'; name.title = 'Entrenar el conteo. Toca para ver la evolución y cambiar de nivel';
   name.onclick = () => { ctFold = !ctFold; renderGlobalPending(); };
@@ -192,6 +191,7 @@ function ctRow(box) {   // la llama renderGlobalPending con la rejilla nombre ·
   c.id = 'ct-count'; c.title = n ? 'Empezar' : 'Hacer más hoy: cuentan para la ★ y la evolución, y mañana vuelven a ser los de siempre'; c.onclick = ctStart;
   box.appendChild(c);
   if (ctFold) box.appendChild(ctFoldBox(log, level));
+  return true;
 }
 function ctSetLevel(level) { ctAdd('level', level, null, null); renderGlobalPending(); }
 function ctFoldBox(log, level) {

@@ -127,6 +127,13 @@ El capítulo conserva su pertenencia al Focus tras promocionarse (historial de q
 - Un Focus está **pendiente hoy si no se ha completado ninguna sesión suya ese día**.
 - Si se añade un capítulo a un Focus **después** de haber completado la sesión del día, el Focus **no** vuelve a pendiente; el capítulo entra en la sesión de mañana (para probarlo hoy, está Free).
 
+### 6.4 bis Focus en Review y capítulos con ⭐ (28-dic-2026)
+- Los capítulos **En trabajo con ⭐** (nivel 3) **no entran en las sesiones** ni suman en los pendientes, y **conservan la ⭐** los días sin sesión, hasta que Victor los promocione. Un Focus al que solo le quedan esos no está pendiente.
+- En los pendientes de Review hay una fila `focus`: **⭐ N** (capítulos que esperan su Run: los promocionados sin Run, primero, y los que tienen ⭐), **▶ N** (Focus pendientes hoy) y la **suma de problemas** de esos Focus. La fila All no los suma.
+- **▶** (o tocar «N pending») lanza la sesión del siguiente Focus: el que tiene más capítulos a un paso de ⭐ (⅔); a igualdad, más en ⅓; a igualdad, el que lleva más tiempo sin una sesión completada.
+- **⭐** pregunta, promociona el capítulo si hace falta y lanza su Run. Nada se promociona solo.
+- Mientras queden capítulos para su Run la fila no pone «✓ done», sino «N to run».
+
 ### 6.5 Fase 2 (no se hace ahora)
 - Mapa de calor tipo GitHub de sesiones de Focus (ya existe uno de intentos en Stats > Activity; uno específico de sesiones sería un añadido pequeño).
 
