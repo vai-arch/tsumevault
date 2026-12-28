@@ -131,6 +131,12 @@ try:
             check(f"{w}: girar el móvil no saca de la práctica", "jsPrMove" in p.evaluate("String(window._boardClickHandler)") and st()["idx"] == i)
             p.click("#js-pr-repeat"); check(f"{w}: empezar de nuevo no borra el fallo", st()["miss"] and st()["idx"] == 0 and not st()["flip"])
             play(); shot("5-fallos"); check(f"{w}: con fallos", "con fallos" in hint() and until(lambda: sorted(json.loads(d)["ok"] for d, in sql("SELECT data FROM joseki_log")) == [False, True]), hint())
+            # aviso de tenuki en la barra
+            tk = p.evaluate("jdSt.branches.map(b => { jsPrSet(b.stack, 'review'); jsPrUpdateControls(); const e = document.getElementById('js-pr-tenuki'); return [jsTenukis(b.stack).join(''), e.style.display === 'none' ? '' : e.textContent]; })")
+            check(f"{w}: ⤳● / ⤳○ solo en las ramas con tenuki, con su color", all(b == {"": "", "B": "⤳●", "W": "⤳○"}[a] for a, b in tk) and {"B", "W", ""} == {a for a, _ in tk}, tk)
+            p.evaluate("(() => { const b = jdSt.branches.find(b => jsTenukis(b.stack).length); jsPrSet(b.stack, 'review'); jsPrRun(null); })()"); shot("7-tenuki")
+            check(f"{w}: con el aviso la barra cabe", p.is_visible("#js-pr-tenuki") and p.evaluate("(() => { const e = document.getElementById('js-pr-controls'); return e.scrollWidth <= e.clientWidth + 1; })()"))
+            p.evaluate("jdPut(); jsPr.done = jsPr.saved = true; jsShowBar(); jsPrRender(null)")
             # a medias: cambiar de pestaña y volver
             p.click("#js-pr-next"); d3 = st(); p.evaluate(TAP, {"k": 1}); m3 = st(); check(f"{w}: una piedra antes de tiempo cuenta como fallo y no avanza", m3["miss"] and m3["idx"] == 0, m3)
             panel(); check(f"{w}: al irse sigue pendiente", row() == "1 pending"); p.click("#jd-count"); p.wait_for_timeout(200); check(f"{w}: y vuelve donde estaba", st()["id"] == d3["id"] and st()["miss"] and cnt() == "3/3", st())
