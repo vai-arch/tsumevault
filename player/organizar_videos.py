@@ -31,7 +31,7 @@ import shutil
 # =========================
 
 LESSONS_FILE = "all_lessons.json"
-VIDEOS_DIR   = "D:\\Go\\GoVideos\\Guo Juan"
+VIDEOS_DIR   = "D:\\Go\\GoVideos\\Lecciones"
 
 # =========================
 # HELPERS

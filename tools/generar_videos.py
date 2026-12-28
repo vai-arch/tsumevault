@@ -8,7 +8,7 @@
 - Abre player.html en Chrome (sin ventana) con los ficheros del PC, le pide el tablero en cada momento en que
   cambia algo (jugadas, marcas, puntero, dibujo a mano del profesor) y monta las imagenes con ffmpeg.
 - Pinta el propio player: piedras, marcas y dibujo salen igual que en pantalla.
-- El video va a ../GoVideos/Generados/<tipo>/<coleccion>/<leccion>. Lo ya hecho se salta.
+- El video va a ../GoVideos/Lecciones/<tipo>/<coleccion>/<leccion>. Lo ya hecho se salta.
 - Con --fuente, antes comprueba que cada leccion del PC es igual que la del servidor. Las que no, se avisan
   y no se hacen (--sin-comprobar lo evita).
 Necesita ffmpeg, playwright y Chrome.
@@ -227,7 +227,7 @@ def main():
     ap.add_argument('--sin-puntero', action='store_true')
     ap.add_argument('--sin-comprobar', action='store_true')
     ap.add_argument('--lecciones', type=Path, default=REPO / 'player' / 'lessons')
-    ap.add_argument('--out', type=Path, default=GO / 'GoVideos' / 'Generados')
+    ap.add_argument('--out', type=Path, default=GO / 'GoVideos' / 'Lecciones')
     args = ap.parse_args()
     filas = {r['lessonId']: r for r in json.loads((REPO / 'player' / 'all_lessons.json').read_text(encoding='utf-8'))['rows']}
     if args.ids:
