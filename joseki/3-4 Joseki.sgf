@@ -53,8 +53,8 @@ Occupies the from 2 extend 3 high point];W[qe];B[re];W[pd];B[qc];W[qf];B[rf];W[q
 (;W[rc]BM[1]C[Invade 3-2];B[rd]C[Block
 White doesn't have space]))
 (;W[pd]C[Extend];B[pc];W[qe]
-(;B[qc];W[nd];B[mc])
-(;B[nc];W[rd];B[qc]
+(;B[qc]C[Connect];W[nd];B[mc])
+(;B[nc]C[Extend];W[rd];B[qc]
 ;W[pf]C[White wants the right side]))
 (;W[pc]BM[1];B[pd]TE[1]
 (;W[nc]C[Atari from Outside];B[ob]TE[1]C[The marked stone needs to survive]TR[oc]
@@ -77,7 +77,25 @@ Wrong, Black can't tenuki];W[pd];B[qc];W[qf];B[qe];W[pf];B[rf];W[rg];B[re]
 (;W[lc]BM[1]C[2 space extension];B[pe]
 ;W[tt]C[White Tenuki]BM[1];B[od];W[nc]
 ;B[jc]C[Really good for black]))
-(;B[pe]C[Kosumi])
+(;B[pe]C[Kosumi]
+(;W[lc]BM[1]C[2 space extension
+Not very good it is better to extend 3 in this case but more complicated];B[pc]C[Kick];W[od]C[White is overconcentrated];B[pg])
+(;W[qc]C[Attach]
+(;B[rc]C[Hane];W[pc]
+(;B[re]C[Tiger mouth];W[lc])
+(;B[rb]C[Extend];W[lc]
+(;B[qh]C[Okeima])
+(;B[tt]C[Tenuki]BM[1];W[qf]C[Strong attack];B[pf];W[qh];B[pg];W[re];B[rd]
+;W[pj]C[Black is not alive in the corner]))
+(;B[lc]C[2 space attack]BM[1];W[rb]C[Hane];B[rd]C[Connect];C[Come out]W[oe]))
+(;B[pc]BM[1]C[Wedge];W[pb];B[pd]
+(;W[rb]C[Tiger Mouth];B[rc]
+;W[qb]C[White is already alive])
+(;W[rc]BM[1]C[Extend
+Very bad, black can cut];B[ob]
+(;W[nb]C[Capture];B[qb];W[oa]
+;B[rb]C[White has lost the corner])
+(;W[qa]C[Live in the corner];B[nb]C[Black has strong influence outside])))))
 (;B[mc]C[Pincer 1 space low];W[pe]C[Keima attack];B[qg]BM[1]C[Trick move];W[qe];B[re]
 (;W[rf]BM[1]C[Hane
 White has fallen into the trap];B[rd]
