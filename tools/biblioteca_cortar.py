@@ -4,17 +4,21 @@ dobles y quita los bordes. No toca las imagenes (solo mueve el marco de cada
 pagina, sin perder calidad) ni el PDF original.
 
     biblioteca_cortar.bat 94             analiza el libro 94 de Calibre y abre la vista previa
-    biblioteca_cortar.bat 94 --aplicar   crea el PDF cortado
+    biblioteca_cortar.bat 94 --aplicar   guarda el original y crea el PDF cortado
     biblioteca_cortar.bat C:\\ruta\\libro.pdf
 
 Todo se escribe en biblioteca_revisar\\<libro>\\. Las correcciones a mano van en
 correcciones.txt, en esa misma carpeta (las instrucciones estan dentro).
+El original queda en la subcarpeta original\\: si ya esta ahi, se parte siempre de
+el, porque en Calibre puede estar ya el PDF cortado.
 """
 import argparse
 import html
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -407,30 +411,66 @@ def buscar_libro(que):
     return p, f"{fila[2]} ({que})"
 
 
+def carpeta_de(que, titulo):
+    """La carpeta del libro; por su numero, aunque se le haya cambiado el titulo en Calibre."""
+    if que.isdigit():
+        hechas = sorted(p for p in SALIDA.glob(f"* ({que})") if p.is_dir())
+        if hechas:
+            return hechas[0]
+        titulo = titulo.rsplit(" (", 1)[0][:80] + f" ({que})"
+    return SALIDA / re.sub(r"[^\w .()-]", "_", titulo).strip(" .")
+
+
+def original_guardado(carpeta):
+    pdfs = sorted((carpeta / "original").glob("*.pdf"))
+    if len(pdfs) > 1:
+        sys.exit(f"Hay mas de un PDF en {carpeta / 'original'}: deja solo el original.")
+    return pdfs[0] if pdfs else None
+
+
+def guardar_original(ruta, carpeta):
+    destino = carpeta / "original" / ruta.name
+    destino.parent.mkdir(exist_ok=True)
+    tmp = destino.with_suffix(".tmp")
+    shutil.copy2(ruta, tmp)
+    if tmp.read_bytes() != ruta.read_bytes():
+        sys.exit("El original no se ha copiado bien: no sigo.")
+    os.replace(tmp, destino)
+    return destino
+
+
 def main():
     ap = argparse.ArgumentParser(description="Separa paginas dobles y quita bordes de un PDF.")
     ap.add_argument("libro", help="numero del libro en Calibre, o ruta de un PDF")
     ap.add_argument("--aplicar", action="store_true", help="crear el PDF cortado")
-    ap.add_argument("--no-abrir", action="store_true", help="no abrir la vista previa")
+    ap.add_argument("--no-abrir", action="store_true", help="no abrir la vista previa ni la carpeta")
     a = ap.parse_args()
     ruta, titulo = buscar_libro(a.libro)
-    nombre = re.sub(r"[^\w .()-]", "_", titulo).strip(" .")[:90]
-    carpeta = SALIDA / nombre
+    nombre_pdf = re.sub(r"[^\w .()-]", "_", ruta.stem) + ".pdf"
+    carpeta = carpeta_de(a.libro, titulo)
     carpeta.mkdir(parents=True, exist_ok=True)
     f_corr = carpeta / "correcciones.txt"
     if not f_corr.exists():
         f_corr.write_text(AYUDA, encoding="utf-8")
     corr, derecha = leer_correcciones(f_corr)
     print(titulo)
+    guardado = original_guardado(carpeta)
+    if guardado:
+        ruta = guardado
+        print(f"  Uso el original guardado: {guardado}")
     datos, comun = analizar(ruta, corr)
     salen, dudosas = vista_previa(ruta, datos, carpeta, titulo, derecha)
     print(f"  {len(datos)} paginas -> {salen}. Dudosas: {dudosas}. Lomo del libro: {comun * 100:.1f} %")
     if a.aplicar:
-        destino = carpeta / (re.sub(r"[^\w .()-]", "_", ruta.stem) + ".pdf")
+        destino = carpeta / nombre_pdf
         if destino.resolve() == ruta.resolve():
             sys.exit("El resultado pisaria el original.")
+        if not guardado:
+            print(f"  Original guardado: {guardar_original(ruta, carpeta)}")
         n = crear_pdf(ruta, datos, destino, derecha)
         print(f"  PDF nuevo, {n} paginas: {destino}")
+        if not a.no_abrir and os.name == "nt":
+            subprocess.Popen(f'explorer /select,"{destino}"')
     else:
         print(f"  Vista previa: {carpeta / 'vista.html'}")
         if not a.no_abrir and hasattr(os, "startfile"):

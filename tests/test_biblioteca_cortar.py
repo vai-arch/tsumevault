@@ -146,5 +146,35 @@ try:
 except SystemExit:
     prueba("un numero que no existe avisa", True)
 
+# El programa entero: guarda el original y, si se repite, parte de el y no del ya cortado
+B.SALIDA = tmp / "revisar"
+
+
+def lanzar(*args):
+    sys.argv = ["x", *args, "--no-abrir"]
+    s = io.StringIO()
+    with contextlib.redirect_stdout(s):
+        B.main()
+    return s.getvalue()
+
+
+en_calibre = B.BIBLIOTECA / "Autor/Libro (7)/Libro - Autor.pdf"
+original = en_calibre.read_bytes()
+lanzar("7")
+prueba("sin --aplicar no se crea ni se guarda ningun PDF", not list(B.SALIDA.rglob("*.pdf")))
+lanzar("7", "--aplicar")
+guardado = B.SALIDA / "Libro (7)/original/Libro - Autor.pdf"
+nuevo = B.SALIDA / "Libro (7)/Libro - Autor.pdf"
+prueba("guarda el original identico y no toca Calibre", guardado.read_bytes() == original == en_calibre.read_bytes())
+prueba("crea el cortado", len(PdfReader(str(nuevo)).pages) == 8)
+en_calibre.write_bytes(nuevo.read_bytes())                    # se arrastra el nuevo a Calibre
+con = sqlite3.connect(B.BIBLIOTECA / "metadata.db")
+con.execute("UPDATE books SET title = 'Otro titulo'")         # y se le cambia el titulo
+con.commit()
+con.close()
+sale = lanzar("7", "--aplicar")
+prueba("al repetir parte del original, no del cortado", "Uso el original" in sale and "4 paginas -> 8" in sale)
+prueba("el original guardado no se pisa", guardado.read_bytes() == original and len(list(B.SALIDA.iterdir())) == 1)
+
 print(f"\n{ok} PASS, {mal} FAIL")
 sys.exit(bool(mal))

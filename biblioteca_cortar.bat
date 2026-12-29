@@ -1,7 +1,7 @@
 @echo off
 rem Separa las paginas dobles y quita los bordes de un libro en PDF, para leerlo en el movil.
 rem   .\biblioteca_cortar.bat 94             analiza el libro 94 de Calibre y abre la vista previa
-rem   .\biblioteca_cortar.bat 94 --aplicar   crea el PDF cortado
+rem   .\biblioteca_cortar.bat 94 --aplicar   guarda el original, crea el PDF cortado y abre su carpeta
 rem   .\biblioteca_cortar.bat "C:\ruta\libro.pdf"
 rem El original no se toca. Todo queda en biblioteca_revisar\<libro>\ (correcciones.txt: cortes a mano)
 setlocal
