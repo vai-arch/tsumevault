@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VS1–VS5: biblioteca de vídeos en el servidor (server/videos_api.py y videos_yt.py), con el servidor de verdad y un
 YouTube simulado.  python tests/test_videos_api.py"""
-import json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import hashlib, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -388,10 +388,13 @@ try:
     check("si los vídeos no cargan, el servidor sigue", s[0] == 200 and s[1]["ok"] and s[1]["videos"] is None and req("/videos/library")[0] == 404)
 finally:
     srv.terminate(); srv.wait(10)
-# ninguna clave de Google en el repositorio
+# ninguna clave de Google en el repositorio, salvo la de la web de Awesome Baduk (_sources_scripts/awesome_baduk): es la de su
+# aplicación Firebase, que la propia web entrega a cualquiera que la visita. Se reconoce por su huella, así que otra clave en esos ficheros sí salta
+PUBLIC_KEYS = {"1f067549deba7d78cb6566f0ce272e35d936f8f63c97041e5ced85ddd083b355"}
 root = os.path.dirname(HERE)
 files = subprocess.run(["git", "ls-files", "*.py", "*.js", "*.html", "*.bat", "*.md", "*.sh", "*.ini", "*.txt"], cwd=root, capture_output=True, text=True).stdout.split("\n")
-hits = [f for f in files if f and os.path.isfile(os.path.join(root, f)) and re.search(r"AIza(?!PRUEBA)[0-9A-Za-z_-]{35}", open(os.path.join(root, f), encoding="utf-8", errors="replace").read())]
+hits = [f for f in files if f and os.path.isfile(os.path.join(root, f)) and any(
+    hashlib.sha256(k.encode()).hexdigest() not in PUBLIC_KEYS for k in re.findall(r"AIza(?!PRUEBA)[0-9A-Za-z_-]{35}", open(os.path.join(root, f), encoding="utf-8", errors="replace").read()))]
 check("ninguna clave de Google en git", not hits, hits)
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\nRESULTADO VIDEOS: {N - len(FAILS)}/{N} PASS" + ("" if not FAILS else "  FALLAN: " + "; ".join(FAILS)))

@@ -72,6 +72,8 @@ with sync_playwright() as pw:
         check(f"{w}: sin Focus ni conteo no hay fila ni separador", p.locator("#rv-focus-count").count() == 0 and p.evaluate("document.getElementById('rv-global-pending').lastChild.style.borderTopStyle") != "solid")
         p.evaluate("dbExec(\"DELETE FROM sm2_state\", [])"); p.evaluate(SEED); p.evaluate("changeSource('go_problems')"); p.wait_for_timeout(300)
         panel = lambda tab="review": (p.evaluate("if (typeof switchToPanel === 'function') switchToPanel()"), p.click(f'.tab[data-tab="{tab}"]'))
+        # la sesión, con su primer problema ya en pantalla: en el móvil el tablero tapa el panel al terminar de cargar
+        opened = lambda name: p.wait_for_function("(n) => focusSession && focusSession.name === n && currentProblem && allProblems.some(x => x.problem_id === currentProblem.problem_id) && (!isMobilePortrait() || document.getElementById('app').classList.contains('mob-board'))", arg=name)
         txt = lambda i: p.inner_text("#rv-focus-" + i).strip() if p.locator("#rv-focus-" + i).count() else None
         row = lambda: (txt("run"), txt("play"), txt("count"))
         shot = lambda n: SHOTS and (os.makedirs(SHOTS, exist_ok=True), p.wait_for_timeout(250), p.screenshot(path=os.path.join(SHOTS, f"{w}-{n}.png")))
@@ -84,12 +86,12 @@ with sync_playwright() as pw:
         panel("focus"); shot("2-focus"); cards = p.inner_text("#tab-focus")
         check(f"{w}: en la pestaña Focus, los mismos números en los ▶", all(x in cards for x in ("▶ 4", "▶ 2")) and p.evaluate("[...document.querySelectorAll('#tab-focus button')].filter(b => b.disabled && b.textContent === '▶').map(b => b.title).join()") == "Solo quedan capítulos para su Run", cards)
         # ▶: lanza el siguiente
-        panel(); p.click("#rv-focus-play"); p.wait_for_function("currentProblem && focusSession")
+        panel(); p.click("#rv-focus-play"); opened("Esquinas")
         check(f"{w}: ▶ abre la sesión del Focus con más capítulos en ⅔", p.evaluate("[focusSession.name, focusSession.total].join()") == "Esquinas,4")
         p.wait_for_timeout(300); shot("3-sesion"); p.evaluate(FINISH, "correct")
         check(f"{w}: al completarla la fila se actualiza sola (los dos llegan a ⭐)", row() == ("4", "▶ 2", "4 pending"), row())
-        panel(); p.click("#rv-focus-count"); p.wait_for_function("focusSession && focusSession.name === 'Laterales'"); check(f"{w}: tocar «N pending» lanza el siguiente", True)
-        p.evaluate(FINISH, "wrong"); panel(); p.click("#rv-focus-play"); p.wait_for_function("focusSession && focusSession.name === 'Nuevo'")
+        panel(); p.click("#rv-focus-count"); opened("Laterales"); check(f"{w}: tocar «N pending» lanza el siguiente", True)
+        p.evaluate(FINISH, "wrong"); panel(); p.click("#rv-focus-play"); opened("Nuevo")
         check(f"{w}: el promocionado no entra en la sesión", p.evaluate("allProblems.every(x => x.chapter_id === 5)")); p.evaluate(FINISH, "wrong"); panel(); shot("4-solo-run")
         check(f"{w}: sesiones hechas, pero quedan Run: no pone done", row() == ("4", None, "4 to run"), row())
         # ⭐: Run
