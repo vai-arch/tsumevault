@@ -230,6 +230,11 @@ try:
     o = dia("pc"); check("diario con conflicto: lo dice, no pregunta y sigue", "Biblioteca: conflicto" in o and "CODIGO 0" in o and arbol(bib("pc")) == mio, o)
     o = dia("sinbib"); check("diario donde no está la biblioteca: no la baja sin pedirlo", "no está en este ordenador" in o and "CODIGO 0" in o, o)
 
+    # ── los .bat: con saltos de línea de Linux, cmd se come el principio de las órdenes ──
+    bats = subprocess.run(["git", "-C", ROOT, "ls-files", "*.bat"], capture_output=True, text=True).stdout.split("\n")[:-1]
+    r = subprocess.run(["git", "-C", ROOT, "check-attr", "eol", "--", *bats], capture_output=True, text=True).stdout
+    check("todos los .bat salen de git con saltos de línea de Windows", len(bats) > 20 and r.count("eol: crlf") == len(bats), r[:300])
+
     # ── nada de esto en git ──
     r = subprocess.run(["git", "-C", ROOT, "ls-files", "biblioteca/*", "biblioteca_revisar/*", "*.pdf", "*metadata.db"], capture_output=True, text=True).stdout
     check("ni libros ni catálogo en git", r == "", r[:300])

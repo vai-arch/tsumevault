@@ -27,7 +27,7 @@ for /f "delims=" %%V in ('git -C "%~dp0." log -1 "--date=format-local:%%Y-%%m-%%
 git -C "%~dp0." diff --quiet HEAD -- server ":(exclude)server/tsumeVault.db" || set "VERS=%VERS% +"
 >"%VERF%" echo(%VERS%
 scp "%VERF%" root@46.225.97.185:/opt/tsumevault/server_version.txt
-rem Archivo en el servidor: el código de kifumaster (scripts, configuración y la pasada diaria) en un tar
+rem Archivo en el servidor: el codigo de kifumaster (scripts, configuracion y la pasada diaria) en un tar
 python "%~dp0kifumaster\kifu_sync.py" codigo
 scp "%~dp0server\Caddyfile" root@46.225.97.185:/opt/tsumevault/
 rem -n en los ssh: no leer del teclado (en Windows se quedaba esperando un Intro)
