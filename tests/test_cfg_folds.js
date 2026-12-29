@@ -86,7 +86,7 @@ check('tabla de claves encontrada', !!keysLine);
 check('Servidor y Tablero conservan sus claves de antes', /'cfg-srv': 'srv_status_open'/.test(keysLine) && /'cfg-board': 'cfg_board_open'/.test(keysLine));
 check('ya no quedan las constantes sueltas', !/SRV_STATUS_OPEN_KEY|BOARD_CFG_OPEN_KEY/.test(src));
 const openCfg = fnSource('openConfig');
-check('openConfig engancha los plegables y verifica la caché', !!openCfg && /^\s*cfgInitFolds\(\);/m.test(openCfg) && /^\s*cfgVerifyCache\(\);/m.test(openCfg));
+check('openConfig engancha los plegables y verifica la caché', !!openCfg && /^\s*initFolds\(CFG_FOLD_KEYS\);/m.test(openCfg) && /^\s*cfgVerifyCache\(\);/m.test(openCfg));
 
 function el(id) {
   const ls = [];
@@ -105,23 +105,23 @@ function ctxWith(els, extra) {
   return ctx;
 }
 
-// a) cfgInitFolds
+// a) initFolds
 {
   const els = Object.fromEntries(SECTIONS.map(([id]) => [id, el(id)]));
   const ctx = ctxWith(els, { store: [['srv_status_open', '1'], ['cfg_tags_open', '0']] });
-  vm.runInContext(keysLine + '\n' + fnSource('cfgInitFolds'), ctx);
-  ctx.cfgInitFolds();
+  vm.runInContext(keysLine + '\n' + fnSource('initFolds'), ctx);
+  vm.runInContext('initFolds(CFG_FOLD_KEYS)', ctx);
   check('aplica el estado guardado (Servidor abierto, el resto cerrado)', els['cfg-srv'].open === true && SECTIONS.filter(s => s[0] !== 'cfg-srv').every(([id]) => els[id].open === false));
   els['cfg-params'].open = true; els['cfg-params'].fire('toggle');
   els['cfg-srv'].open = false; els['cfg-srv'].fire('toggle');
   check('al plegar/desplegar guarda su propia clave', ctx.store.get('cfg_params_open') === '1' && ctx.store.get('srv_status_open') === '0' && !ctx.store.has('cfg_sync_open'));
-  ctx.cfgInitFolds();
+  vm.runInContext('initFolds(CFG_FOLD_KEYS)', ctx);
   check('volver a abrir ⚙ no engancha dos veces', SECTIONS.every(([id]) => els[id]._ls.length === 1), SECTIONS.map(([id]) => els[id]._ls.length).join(','));
   check('al volver a abrir ⚙ no pisa el estado actual', els['cfg-params'].open === true);
   const els2 = Object.fromEntries(SECTIONS.map(([id]) => [id, el(id)]));
   const ctx2 = ctxWith(els2, { store: [...ctx.store] });
-  vm.runInContext(keysLine + '\n' + fnSource('cfgInitFolds'), ctx2);
-  ctx2.cfgInitFolds();
+  vm.runInContext(keysLine + '\n' + fnSource('initFolds'), ctx2);
+  vm.runInContext('initFolds(CFG_FOLD_KEYS)', ctx2);
   check('recargando la app, cada sección vuelve como se dejó', els2['cfg-params'].open === true && els2['cfg-srv'].open === false && els2['cfg-sync'].open === false);
 }
 // b) indicador de Sync

@@ -42,7 +42,7 @@ const document = {
   getElementById: id => byId[id] || null,
 };
 for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily', 'rv-fl-label', 'rv-global-pending',
-  'rv-col', 'rv-count', 'rv-maturity', 'rv-mat-label', 'rv-mat-coverage', 'rv-mat-historic', 'rv-trivial', 'rv-pending-label']) { byId[id] = document.createElement('div'); byId[id].id = id; }
+  'rv-maturity', 'rv-mat-label', 'rv-mat-coverage', 'rv-mat-historic', 'rv-trivial', 'rv-pending-label']) { byId[id] = document.createElement('div'); byId[id].id = id; }
 
 const rowsText = el => el.children.map(r => r.children.map(c => c.textContent || (c.children || []).map(x => x.textContent).join(' ')).join(' | '));
 
@@ -53,6 +53,7 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   const ctx = { console, crypto: require('crypto').webcrypto, document, localStorage, db: new SQL.Database(), changeSourceCalls: [] };
   ctx.ctRow = () => false;   // la fila de conteo (js/counting.js) tiene sus pruebas en test_counting.py
   ctx.jdRow = () => false; ctx.jdShowCfg = () => { };   // josekis del día: test_joseki_daily.*
+  ctx.rlRows = () => false;   // vídeo y partida: test_review_links.*
   ctx.rvFocusRow = () => false;   // la de Focus, en test_focus_review.py
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr',
@@ -104,7 +105,7 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   // Fuente c: 60 triviales para el límite de 50 por sesión.
   for (let i = 0; i < 60; i++) P('c', 'c' + String(i).padStart(2, '0'), { set: 4, ch: 5, due: i % 20, att: ok3 });
 
-  const ids = (s, o = {}) => [...run(`localTrivialIds(${J(s)}, ${J(o)})`)].sort();
+  const ids = s => [...run(`localTrivialIds(${J(s)})`)].sort();
 
   // ---------- modo normal intacto ----------
   check('check apagado: el recuento es el de Review normal (vence hoy o antes, visible, no oculto)',
@@ -124,7 +125,6 @@ const rowsText = el => el.children.map(r => r.children.map(c => c.textContent ||
   check('anti-vacío: t5 existe en sm2_state pero fuera de la ventana', run(`dbQueryOne("SELECT due_date FROM sm2_state WHERE source='a' AND problem_id='t5'", [])`).due_date > run(`trivialHorizonStr()`));
 
   check('recuento con el check = nº de triviales', run(`localCountReviewPending('a')`) === 5);
-  check('filtro de colección (set 2) → solo t10', J(ids('a', { set_id: 2 })) === J(['t10']) && run(`localCountReviewPending('a', { set_id: 2 })`) === 1);
   check('fuentes separadas: b tiene su propio t1', J(ids('b')) === J(['t1']));
   const sess = run(`localGetReviewProblems('a')`);
   check('sesión: los mismos 5, ordenados por vencimiento (atrasado primero)', J(sess.map(r => r.problem_id)) === J(['t9', 't11', 't10', 't15', 't1']), J(sess.map(r => r.problem_id)));

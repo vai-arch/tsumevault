@@ -216,6 +216,14 @@ function aiHandicapStatus(cells, t, strengths) {
   }
   return out;
 }
+// Partidas que faltan para superar el nivel t: [{level, h}]. Una por handicap pendiente y la
+// igualada contra KataGo de ese nivel mientras no esté cerrada (ladder = aiLadder).
+function aiPendingGames(cells, ladder, t, strengths) {
+  const out = aiHandicapStatus(cells, t, strengths).filter(r => !r.done).map(r => ({ level: typeof r.i === 'string' ? r.i : aiRankLevel(r.i), h: r.hReq }));
+  const own = ladder.find(r => r.i === t);
+  if (!own || !own.closed) out.push({ level: aiRankLevel(t), h: 0 });
+  return out;
+}
 // Reglas de cierre por defecto: puntos de control sobre TODAS las partidas igualadas del nivel,
 // en orden. Las primeras se evalúan solo al llegar exactamente a n partidas; la última, de n en
 // adelante. Cierra si % victorias ≥ pct y media > avg. Un nivel cerrado no se reabre.

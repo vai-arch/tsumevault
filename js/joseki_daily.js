@@ -129,5 +129,5 @@ function jdExit() {   // vuelve a Review y deja el visor de la pestaña como est
   const s = jdSt.saved;
   jdSt = null; jsLeaveModes();
   jsEntry = s.jsEntry; jsData = s.jsData; jsStack = s.jsStack; jsSym = s.jsSym;
-  switchTab('review'); renderGlobalPending(); refreshReviewMaturity(); switchToPanel();
+  switchTab('review'); renderGlobalPending(); renderMaturity(); switchToPanel();
 }

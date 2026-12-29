@@ -44,7 +44,7 @@ const document = {
   getElementById: id => byId[id] || null,
 };
 for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily', 'rv-fl-label', 'rv-global-pending',
-  'rv-col', 'rv-count', 'rv-maturity', 'rv-mat-label', 'rv-mat-coverage', 'rv-mat-historic']) { byId[id] = document.createElement('div'); byId[id].id = id; }
+  'rv-maturity', 'rv-mat-label', 'rv-mat-coverage', 'rv-mat-historic']) { byId[id] = document.createElement('div'); byId[id].id = id; }
 
 (async () => {
   const SQL = await initSqlJs();
@@ -52,12 +52,13 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   const ctx = { console, document, db: new SQL.Database(), changeSourceCalls: [], localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } } };
   ctx.ctRow = () => false;   // la fila de conteo (js/counting.js) tiene sus pruebas en test_counting.py
   ctx.jdRow = () => false; ctx.jdShowCfg = () => { };   // josekis del día: test_joseki_daily.*
+  ctx.rlRows = () => false;   // vídeo y partida: test_review_links.*
   ctx.rvFocusRow = () => false;   // la de Focus, en test_focus_review.py
   vm.createContext(ctx);
   const names = ['dbExec', 'dbQuery', 'dbQueryOne', 'createSchema', 'localDateStr', 'localCountReviewPending',
     'localGetFutureLoadWeekly', 'localGetFutureLoadDaily', 'localGetTodayTomorrowFails', 'futureLoadColor',
     'renderFutureLoad', 'renderGlobalPending', 'bylevelLoad', 'bylevelPick', 'localGetSourceLevels',
-    'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity', 'refreshReviewMaturity',   // TVREQ-77
+    'localGetMaturity', 'localGetMaturityAllSources', 'renderMaturity',   // TVREQ-77
     'sourceGroupRank', 'sortSourcesByGroup', 'isRunFromReviewSource',
     'diffLabel', 'runItemCounts', 'localGetLastRunStatsAll', 'localRunCandidates', 'rvRunButton', 'localSourceRunDoneToday', 'runCandidateTitle', 'launchChapterRun', 'launchSourceReview'];   // Run desde Review: orden de filas (fuentes 'a'/'b' sin grupo → sin ▶)
   vm.runInContext(names.map(n => (src.includes('async function ' + n + '(') ? 'async ' : '') + fnSource(n)).join('\n\n'), ctx);
@@ -68,7 +69,7 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
     async function changeSource(src, opts) { changeSourceCalls.push(src); await null; currentSource = src; }
     var BYLEVEL_KEY = 'bylevel_selections';
     var LL_SOURCES = new Set(['awesome_lessons', 'guo_juan']); function localLessonCandidates() { return []; } function llSourceStudiedToday() { return false; } function rvLessonButton() { return null; }   // 📖: tests/test_review_lesson.js
-    var sourceReviewStarting = false, reviewCalls = []; async function startReview() { reviewCalls.push(currentSource + '|' + document.getElementById('rv-col').value); await null; }
+    var sourceReviewStarting = false, reviewCalls = []; async function startReview() { reviewCalls.push(currentSource); await null; }
     var startRunCalls = []; function startRun(o) { startRunCalls.push(o); }`, ctx);
   const run = c => vm.runInContext(c, ctx);
   ctx.createSchema();
@@ -151,25 +152,17 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   // a: 4 visibles (p5 oculto, p6 en capítulo no visible), 3 vistos, 0 dominados (p2: 1 de 2 < 80 %)
   // b: 2 visibles, 1 visto (p1 correcto) → 1 dominado. All: 6 visibles, 4 vistos, 1 dominado.
   const mat = () => [byId['rv-mat-coverage'].textContent, byId['rv-mat-historic'].textContent].join(' | ');
-  byId['rv-col'].value = '';
-  run(`rvFutureLoadAll = false; currentSource = 'a'`); ctx.refreshReviewMaturity();
+  run(`rvFutureLoadAll = false; currentSource = 'a'`); ctx.renderMaturity();
   check('(77) fuente a: Coverage 75% · 3, Mastery 0% · 0', mat() === '75% · 3 | 0% · 0', mat());
   check('(77) etiqueta sin All', byId['rv-mat-label'].textContent === 'Source maturity');
   check('(77) tooltips con el total de visibles', byId['rv-mat-coverage'].title === '3 of 4 visible problems seen' && byId['rv-mat-historic'].title === '0 of 4 visible problems mastered', byId['rv-mat-coverage'].title);
-  run(`currentSource = 'b'`); ctx.refreshReviewMaturity();
+  run(`currentSource = 'b'`); ctx.renderMaturity();
   check('(77) Mastery sobre VISIBLES: b = 1 de 2 → 50% (sobre vistos sería 100%)', mat() === '50% · 1 | 50% · 1', mat());
   run(`currentSource = 'a'`);
   ctx.renderGlobalPending(); byId['rv-global-pending'].children[0].children[0].click();
   check('(77) tocar All: madurez suma todas las fuentes, ponderada (67% · 4 | 17% · 1; la media de % daría 63% / 25%)', mat() === '67% · 4 | 17% · 1', mat());
   check('(77) etiqueta · All', byId['rv-mat-label'].textContent === 'Source maturity · All');
   check('(77) All: tooltip con el total de todas las fuentes', byId['rv-mat-coverage'].title === '4 of 6 visible problems seen');
-  byId['rv-col'].value = '1'; ctx.refreshReviewMaturity();
-  check('(77) All ignora el filtro Collection', mat() === '67% · 4 | 17% · 1', mat());
-  byId['rv-col'].value = '99'; ctx.refreshReviewMaturity();
-  check('(77) anti-vacío: All con una colección inexistente sigue mostrando todo', mat() === '67% · 4 | 17% · 1' && byId['rv-maturity'].style.display === '', mat());
-  run(`rvFutureLoadAll = false`); ctx.refreshReviewMaturity();
-  check('(77) anti-vacío: por fuente esa colección sí filtra (sin problemas → bloque oculto)', byId['rv-maturity'].style.display === 'none');
-  byId['rv-col'].value = '';
   ctx.renderGlobalPending(); byId['rv-global-pending'].children[0].children[0].click(); byId['rv-global-pending'].children[1].children[0].click();
   check('(77) volver a la fuente actual: madurez otra vez de la fuente', mat() === '75% · 3 | 0% · 0' && byId['rv-mat-label'].textContent === 'Source maturity', mat());
 
@@ -207,14 +200,14 @@ for (const id of ['rv-futureload', 'rv-fl-content', 'rv-fl-weekly', 'rv-fl-daily
   const cells3 = () => [...rows()].map(r => r.children[r.children.length - 1]);
   check('Columnas: todos los contadores en la 4.ª, el ▶ en la 3.ª y el nivel en la 2.ª', cells3().length === 5 && cells3().every(c => c.style['grid-column'] === '4') && rows()[1].children[2].style['grid-column'] === '3' && rows()[1].children[1].style['grid-column'] === '2');
   const tap = async (c, times = 1) => { for (let i = 0; i < times; i++) (c.listeners.click || []).forEach(f => f({ stopPropagation() { } })); await new Promise(r => setTimeout(r, 5)); };
-  run(`currentSource = 'a'; rvFutureLoadAll = false; changeSourceCalls.length = 0`); byId['rv-col'].value = '1';
+  run(`currentSource = 'a'; rvFutureLoadAll = false; changeSourceCalls.length = 0`);
   ctx.renderGlobalPending();
   check('(no vacío) b tiene pendientes y tsumego_hero no', /pending/.test(cells3()[4].textContent) && cells3()[1].textContent === '✓ done');
   await tap(cells3()[4], 2);
-  check('Tocar «N pending» de otra fuente: la selecciona y empieza UN review de ella, sin filtro de colección', J(ctx.changeSourceCalls) === J(['b']) && J(run('reviewCalls')) === J(['b|']), J(run('reviewCalls')));
-  run(`reviewCalls.length = 0; changeSourceCalls.length = 0; currentSource = 'a'; rvFutureLoadAll = true`); byId['rv-col'].value = '1'; ctx.renderGlobalPending();
+  check('Tocar «N pending» de otra fuente: la selecciona y empieza UN review de ella', J(ctx.changeSourceCalls) === J(['b']) && J(run('reviewCalls')) === J(['b']), J(run('reviewCalls')));
+  run(`reviewCalls.length = 0; changeSourceCalls.length = 0; currentSource = 'a'; rvFutureLoadAll = true`); ctx.renderGlobalPending();
   await tap(cells3()[3]);
-  check('Tocar «N pending» de la fuente actual: review completo sin cambiar de fuente', J(run('reviewCalls')) === J(['a|']) && !ctx.changeSourceCalls.length && run('rvFutureLoadAll') === false);
+  check('Tocar «N pending» de la fuente actual: review completo sin cambiar de fuente', J(run('reviewCalls')) === J(['a']) && !ctx.changeSourceCalls.length && run('rvFutureLoadAll') === false);
   run(`reviewCalls.length = 0`); await tap(cells3()[1]); await tap(cells3()[0]);
   check('«✓ done» y el total de All no lanzan nada', run('reviewCalls.length') === 0);
 

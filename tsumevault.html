@@ -828,7 +828,7 @@
     .tag-chip { display:inline-flex; align-items:center; gap:5px; font-family:var(--mono); font-size:9px; color:var(--gold); border:1px solid var(--gold-dim); border-radius:10px; padding:2px 7px; line-height:1.4; }
     .tag-chip .tag-x { cursor:pointer; color:var(--dim2); font-size:10px; }
     .tag-chip .tag-x:hover { color:#e5484d; }
-    /* SP1/C2/C3: secciones plegables de ⚙; .fold-ind = indicador junto al título (cerrada) */
+    /* SP1/C2/C3: secciones plegables de ⚙ y de Review; .fold-ind = indicador junto al título (cerrada) */
     .cfg-fold > summary { list-style:none; display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none; }
     .cfg-fold > summary::-webkit-details-marker { display:none; }
     .cfg-fold:not([open]) > summary { margin-bottom:0; }
@@ -1865,18 +1865,8 @@
           </div>
           <div id="rv-global-pending" style="font-family:var(--mono);font-size:10px;display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:4px 8px;"></div>
         </div>
-        <div class="fp-section">
-          <div class="fp-label">Collection</div>
-          <select class="fsel" id="rv-col">
-            <option value="">All</option>
-          </select>
-        </div>
-        <div class="fp-section">
-          <button class="fp-btn" id="rv-start">▶ Start review</button>
-          <div id="rv-count" style="font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:6px;text-align:center;min-height:14px;"></div>
-        </div>
-        <div class="fp-section" id="rv-maturity" style="display:none">
-          <div class="fp-label" style="margin-bottom:6px" id="rv-mat-label">Source maturity</div>
+        <details class="fp-section cfg-fold" id="rv-maturity" style="display:none">
+          <summary class="fp-label"><span class="fold-arrow">▸</span><span id="rv-mat-label">Source maturity</span></summary>
           <div style="display:flex;flex-direction:column;gap:5px;font-family:var(--mono);font-size:10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span style="color:var(--dim)">Coverage</span>
@@ -1887,17 +1877,15 @@
               <span id="rv-mat-historic" style="color:var(--text)">—</span>
             </div>
           </div>
-        </div>
-        <div class="fp-section" id="rv-futureload" style="display:none">
-          <div class="fp-label" style="margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
-            <span id="rv-fl-label">Scheduled ahead</span>
-            <span style="display:flex;gap:4px;">
-              <button id="rv-fl-weekly" class="rv-fl-toggle-btn" style="font-family:var(--mono);font-size:9px;background:transparent;border:1px solid var(--gold);color:var(--gold);padding:2px 6px;cursor:pointer;border-radius:2px;">Weekly</button>
-              <button id="rv-fl-daily" class="rv-fl-toggle-btn" style="font-family:var(--mono);font-size:9px;background:transparent;border:1px solid var(--border2);color:var(--dim);padding:2px 6px;cursor:pointer;border-radius:2px;">Daily (4w)</button>
-            </span>
+        </details>
+        <details class="fp-section cfg-fold" id="rv-futureload" style="display:none">
+          <summary class="fp-label"><span class="fold-arrow">▸</span><span id="rv-fl-label">Scheduled ahead</span></summary>
+          <div style="display:flex;justify-content:flex-end;gap:4px;margin-bottom:6px;">
+            <button id="rv-fl-weekly" class="rv-fl-toggle-btn" style="font-family:var(--mono);font-size:9px;background:transparent;border:1px solid var(--gold);color:var(--gold);padding:2px 6px;cursor:pointer;border-radius:2px;">Weekly</button>
+            <button id="rv-fl-daily" class="rv-fl-toggle-btn" style="font-family:var(--mono);font-size:9px;background:transparent;border:1px solid var(--border2);color:var(--dim);padding:2px 6px;cursor:pointer;border-radius:2px;">Daily (4w)</button>
           </div>
           <div id="rv-fl-content" style="font-family:var(--mono);font-size:9px;max-height:260px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border2) transparent;"></div>
-        </div>
+        </details>
       </div>
       <div class="tab-pane" id="tab-games">
         <div class="fp-section">
@@ -2105,6 +2093,7 @@
   <script src="js/review_mistakes.js"></script>
   <script src="js/counting.js"></script>
   <script src="js/joseki_daily.js"></script>
+  <script src="js/review_links.js"></script>
   <script src="js/game_stats.js"></script>
   <script>
     // ══════════════════════════════════════════════════════════════
@@ -3434,7 +3423,7 @@
         GROUP BY source, problem_id
         HAVING SUM(result = 'wrong') > 0`, params).map(r => `${r.source}\u0001${r.problem_id}`);
     }
-    // RT: problemas triviales de una fuente (opcionalmente de una coleccion): vencen
+    // RT: problemas triviales de una fuente: vencen
     // de hoy a TRIV_WEEKS semanas (incl. atrasados), capitulo visible, no ocultos, todos
     // sus intentos en Runs y Review son aciertos, al menos TRIV_MIN, y la mediana de
     // time_ms (>0) < TRIV_SECS. Sin tiempos guardados no es trivial. Devuelve un Set de problem_id.
@@ -3443,7 +3432,7 @@
       const d = new Date(); d.setDate(d.getDate() + 7 * TRIV_WEEKS);
       return localDateStr(d);
     }
-    function localTrivialIds(source, { set_id } = {}) {
+    function localTrivialIds(source) {
       let sql = `
         SELECT s.problem_id, a.result, a.time_ms, a.created_at
         FROM sm2_state s
@@ -3455,7 +3444,6 @@
           AND ch.mostrar = 1
           AND p.hidden = 0`;
       const params = [source, trivialHorizonStr()];
-      if (set_id) { sql += ` AND p.set_id = ?`; params.push(set_id); }
       const by = new Map(), today = localDateStr();
       for (const r of dbQuery(sql, params)) {
         let g = by.get(r.problem_id);
@@ -3475,9 +3463,9 @@
       }
       return ids;
     }
-    function localGetReviewProblems(source, { set_id } = {}) {
+    function localGetReviewProblems(source) {
       if (rvTrivial) {   // RT: mismos datos que Review, ventana de semanas y solo triviales
-        const ids = localTrivialIds(source, { set_id });
+        const ids = localTrivialIds(source);
         let sql = `
           SELECT
             p.source, p.problem_id, p.set_id, p.chapter_id,
@@ -3488,7 +3476,6 @@
           JOIN problems p ON p.source = s.source AND p.problem_id = s.problem_id
           WHERE s.source = ? AND s.due_date <= ? AND p.hidden = 0`;
         const params = [source, trivialHorizonStr()];
-        if (set_id) { sql += ` AND p.set_id = ?`; params.push(set_id); }
         sql += ` ORDER BY s.due_date ASC`;
         return dbQuery(sql, params).filter(r => ids.has(r.problem_id)).slice(0, 50);
       }
@@ -3507,13 +3494,12 @@
           AND ch.mostrar = 1
           AND p.hidden = 0`;
       const params = [source, today];
-      if (set_id) { sql += ` AND p.set_id = ?`; params.push(set_id); }
       sql += ` ORDER BY s.due_date ASC LIMIT 50`;
       return dbQuery(sql, params);
     }
 
-    function localCountReviewPending(source, { set_id } = {}) {
-      if (rvTrivial) return localTrivialIds(source, { set_id }).size;   // RT
+    function localCountReviewPending(source) {
+      if (rvTrivial) return localTrivialIds(source).size;   // RT
       const today = localDateStr(); // T2/3.6: dia local, no UTC
       let sql = `
         SELECT COUNT(*) AS n
@@ -3525,7 +3511,6 @@
           AND ch.mostrar = 1
           AND p.hidden = 0`;
       const params = [source, today];
-      if (set_id) { sql += ` AND p.set_id = ?`; params.push(set_id); }
       return dbQueryOne(sql, params)?.n ?? 0;
     }
     // TVREQ-77: madurez de todas las fuentes sumando sus recuentos (no media de porcentajes)
@@ -4978,7 +4963,7 @@
         srvBtn.dataset.bound = '1';
         srvBtn.addEventListener('click', e => { e.preventDefault(); renderServerStatus(); });   // dentro del summary: que no pliegue
       }
-      cfgInitFolds();            // C3: secciones plegables (estado recordado)
+      initFolds(CFG_FOLD_KEYS);  // C3: secciones plegables (estado recordado)
       const tagAdd = document.getElementById('cfg-tag-add'), tagNew = document.getElementById('cfg-tag-new');
       if (!tagAdd.dataset.bound) { tagAdd.dataset.bound = '1'; tagAdd.addEventListener('click', cfgAddTag); }
       if (!tagNew.dataset.bound) { tagNew.dataset.bound = '1'; tagNew.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); cfgAddTag(); } }); }
@@ -5721,7 +5706,7 @@
     }
     function refreshTrivialUI() {
       syncTrivialCheck();
-      renderGlobalPending(); refreshReviewMaturity();
+      renderGlobalPending(); renderMaturity();
     }
     document.getElementById('rv-trivial').addEventListener('change', e => { rvTrivial = e.target.checked; refreshTrivialUI(); });
     jdInitCfg();   // JD: josekis al día (js/joseki_daily.js)
@@ -5769,7 +5754,7 @@
           ? srcs.flatMap(sr => sr === currentSource ? allCollections : localGetCollections(sr))
           : allCollections;
         lastRunStatsAll = buildRunStatsView(srcs);
-        populateCollectionDiffFilter(); renderCollectionsList(); populateFreeFilters(); populateReviewFilters(); clearSidebar();
+        populateCollectionDiffFilter(); renderCollectionsList(); populateFreeFilters(); renderGlobalPending(); renderMaturity(); clearSidebar();
         refreshFocusTabIfActive(); // FC5
       } catch (e) {
         document.getElementById('col-list').innerHTML = `<div style="padding:24px 14px;font-family:var(--mono);font-size:9px;color:var(--accent);text-align:center">Error: ${esc(e.message)}</div>`;
@@ -5977,7 +5962,7 @@
         if (col) await renderChapterList(col, chapDiv);
       }
       applyCollectionFilters();
-      populateReviewFilters();
+      renderGlobalPending(); renderMaturity();
     });
     paintEditMostrarBtn();
 
@@ -6187,7 +6172,9 @@
     function rvRefreshLessons() { llLoad(true).then(() => renderGlobalPending()); }
     // Al volver a la app (p. ej. tras marcar Done en la pestaña de lecciones) se refrescan los glifos y el 📖 de Review.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && llCourses) llLoad(true).then(() => { llPaint(); renderGlobalPending(); });
+      if (document.visibilityState !== 'visible') return;
+      if (llCourses) llLoad(true).then(() => { llPaint(); renderGlobalPending(); });
+      if (document.getElementById('tab-review').classList.contains('active')) rlRefresh();
     });
     async function renderChapterList(col, chapDiv) {
       chapDiv.innerHTML = `<div style="padding:8px 24px;font-family:var(--mono);font-size:8px;color:var(--dim2)">Loading…</div>`;
@@ -6945,8 +6932,7 @@
       }
       container.innerHTML = '';
       // Fila All: total de hoy; al tocarla, Scheduled ahead suma todas las
-      // fuentes sin cambiar currentSource (Collection/Start review/maturity
-      // siguen en la fuente actual). Tocar una fuente vuelve a la vista por fuente.
+      // fuentes sin cambiar currentSource. Tocar una fuente vuelve a la vista por fuente.
       const counts = sources.map(({ source }) => ({ source, n: localCountReviewPending(source) }));
       const total = counts.reduce((acc, c) => acc + c.n, 0);
       // Las filas reparten sus celdas en la rejilla del contenedor (nombre · nivel · ▶ · pendientes): así los ▶
@@ -6957,7 +6943,7 @@
       allName.textContent = 'All';
       allName.style.cssText = `color:${rvFutureLoadAll ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;${rvFutureLoadAll ? 'font-weight:600;' : ''}`;
       allName.title = rvFutureLoadAll ? 'Maturity and Scheduled ahead: all sources' : 'Show maturity and Scheduled ahead for all sources';
-      if (!rvFutureLoadAll) allName.addEventListener('click', () => { rvFutureLoadAll = true; renderGlobalPending(); refreshReviewMaturity(); });
+      if (!rvFutureLoadAll) allName.addEventListener('click', () => { rvFutureLoadAll = true; renderGlobalPending(); renderMaturity(); });
       const allCnt = document.createElement('span');
       allCnt.style.cssText = `grid-column:4;text-align:right;color:${total > 0 ? 'var(--gold)' : 'var(--ok-bright)'};`;
       allCnt.textContent = total > 0 ? total + (rvTrivial ? ' trivial' : ' pending') : '✓ done';
@@ -6977,7 +6963,7 @@
         nameSpan.textContent = source;
         nameSpan.style.cssText = `color:${lit ? 'var(--gold)' : 'var(--dim)'};cursor:pointer;${lit ? 'font-weight:600;' : ''}`;
         nameSpan.title = lit ? 'Current source' : isCur ? 'Show maturity and Scheduled ahead for this source' : 'Switch to this source';
-        if (isCur && rvFutureLoadAll) nameSpan.addEventListener('click', () => { rvFutureLoadAll = false; renderGlobalPending(); refreshReviewMaturity(); });
+        if (isCur && rvFutureLoadAll) nameSpan.addEventListener('click', () => { rvFutureLoadAll = false; renderGlobalPending(); renderMaturity(); });
         else if (!isCur) nameSpan.addEventListener('click', () => changeSource(source, { keepTab: true }));
         const cntSpan = document.createElement('span');
         cntSpan.style.cssText = `grid-column:4;text-align:right;color:${color};${n > 0 ? 'cursor:pointer;' : ''}`;
@@ -7014,7 +7000,7 @@
       const sep = document.createElement('div');
       sep.style.cssText = 'grid-column:1/-1;border-top:1px solid var(--border);margin:3px 0;';
       container.appendChild(sep);
-      const shown = [rvFocusRow(container), jdRow(container), ctRow(container)];   // JD: js/joseki_daily.js · CT2: js/counting.js
+      const shown = [rvFocusRow(container), jdRow(container), ctRow(container), rlRows(container)];   // JD: js/joseki_daily.js · CT2: js/counting.js · js/review_links.js
       if (!shown.some(Boolean)) sep.remove();
       jdShowCfg();
     }
@@ -7059,66 +7045,15 @@
       try {
         if (source !== currentSource) await changeSource(source, { keepTab: true });
         else if (rvFutureLoadAll) { rvFutureLoadAll = false; renderGlobalPending(); }
-        document.getElementById('rv-col').value = '';
         await startReview();
       } finally { sourceReviewStarting = false; }
     }
 
-    async function populateReviewFilters() {
-      renderGlobalPending();
-      const sel = document.getElementById('rv-col');
-      sel.innerHTML = '<option value="">All</option>';
-      let visibleCols = allCollections;
-      if (!editMostrar) {
-        const visibleSetIds = new Set(
-          dbQuery(`SELECT DISTINCT set_id FROM chapters WHERE source=? AND mostrar=1`, [currentSource])
-            .map(r => r.set_id)
-        );
-        visibleCols = allCollections.filter(c => visibleSetIds.has(c.set_id));
-      }
-      for (const col of visibleCols) {
-        const o = document.createElement('option');
-        o.value = col.set_id;
-        o.textContent = col.name;
-        sel.appendChild(o);
-      }
-      // T3/3.7: registro unico (ver nota en populateFreeFilters). Aqui era mas
-      // grave: cada click fantasma en rv-start creaba e insertaba UN RUN de
-      // review en la DB, que ademas se sincronizaba. El handler de rv-col lee
-      // e.target.value en el momento del evento: nada del closure se congela.
-      const rvStart = document.getElementById('rv-start'), rvCol = document.getElementById('rv-col');
-      if (!rvStart.dataset.bound) { rvStart.dataset.bound = '1'; rvStart.addEventListener('click', startReview); }
-      if (!rvCol.dataset.bound) {
-        rvCol.dataset.bound = '1';
-        rvCol.addEventListener('change', e => {
-          const setId = e.target.value ? parseInt(e.target.value) : undefined;
-          renderMaturity(setId);
-        });
-      }
-      renderMaturity();
-    }
-    // F6: relee el filtro rv-col vigente y repinta madurez/contador.
-    function refreshReviewMaturity() {
-      const rvSel = document.getElementById('rv-col');
-      renderMaturity(rvSel && rvSel.value ? parseInt(rvSel.value) : undefined);
-    }
-    function renderMaturity(set_id) {
-      renderFutureLoad(); // F9: independiente del filtro de coleccion (set_id)
+    function renderMaturity() {   // madurez y carga futura
+      renderFutureLoad();
       try {
-        // Contador de pendientes SM-2
-        const pending = localCountReviewPending(currentSource, set_id != null ? { set_id } : {});
-        const countEl = document.getElementById('rv-count');
-        if (countEl) {
-          if (pending === 0) {
-            countEl.textContent = rvTrivial ? 'No trivial problems' : 'No problems due today';
-            countEl.style.color = 'var(--ok-bright)';
-          } else {
-            countEl.textContent = rvTrivial ? `${pending} trivial problem${pending === 1 ? '' : 's'}` : `${pending} problem${pending === 1 ? '' : 's'} due today`;
-            countEl.style.color = pending > 0 ? 'var(--gold)' : 'var(--dim)';
-          }
-        }
-        // TVREQ-77: en «All» suma todas las fuentes (ponderado por problemas) e ignora el filtro Collection
-        const m = rvFutureLoadAll ? localGetMaturityAllSources() : localGetMaturity(currentSource, set_id ?? null);
+        // TVREQ-77: en «All» suma todas las fuentes (ponderado por problemas)
+        const m = rvFutureLoadAll ? localGetMaturityAllSources() : localGetMaturity(currentSource, null);
         const lblEl = document.getElementById('rv-mat-label');
         if (lblEl) lblEl.textContent = rvFutureLoadAll ? 'Source maturity · All' : 'Source maturity';
         const el = document.getElementById('rv-maturity');
@@ -7231,14 +7166,11 @@
       }
     }
     async function startReview() {
-      const setId = document.getElementById('rv-col').value;
-      const setIdInt = setId ? parseInt(setId) : undefined;
       await pullSm2State(); // T15: refresco best-effort antes de decidir que esta pendiente
       try {
-        const problems = localGetReviewProblems(currentSource, { set_id: setIdInt });
-        renderMaturity(setIdInt);
+        const problems = localGetReviewProblems(currentSource);
+        renderMaturity();
         if (!problems.length) {
-          document.getElementById('rv-count').textContent = '0 problems match';
           document.getElementById('board-wrap').style.display = 'none';
           document.getElementById('comment-box').textContent = '';
           document.getElementById('result-flash').className = '';
@@ -7251,7 +7183,6 @@
           document.getElementById('cfg-pill-no').textContent = '0✗';
           return;
         }
-        document.getElementById('rv-count').textContent = `${problems.length} problems`;
         document.getElementById('st-total').textContent = problems.length;
         document.getElementById('st-total-wrap').style.display = '';
         runMode = false; freeMode = false; runItems = [];
@@ -7779,7 +7710,7 @@
           // F6: refrescar pendientes tras la review. SM-2 se actualiza por
           // intento, pero la UI (lista global + contador due today) solo se
           // repintaba via loadCollections: quedaba stale hasta cambiar de tab.
-          renderGlobalPending(); refreshReviewMaturity();
+          renderGlobalPending(); renderMaturity();
           return;
         }
         probMeta = allProblems[runIdx];
@@ -7914,7 +7845,7 @@
       retryQueue = []; retryQueued = new Set(); retryPhase = false; // F3
       showSessionEnd(); loadRuns(); refreshCollectionStats();
       refreshFocusViews(); // FC5: un Run de capítulo puede promocionar un capítulo de un Focus
-      renderGlobalPending(); refreshReviewMaturity(); // Run desde Review: el ▶ de la fuente desaparece al volver sin cambiar de pestaña
+      renderGlobalPending(); renderMaturity(); // Run desde Review: el ▶ de la fuente desaparece al volver sin cambiar de pestaña
     }
     function showSessionEnd() {
       window._studyRedraw = null; window._studyGhostsRefresh = null; // T5/3.9: el hook muere con la sesion (T37: tambien el de Ghosts)
@@ -8665,8 +8596,9 @@
       'cfg-board': 'cfg_board_open', 'cfg-sync': 'cfg_sync_open', 'cfg-srv': 'srv_status_open',
       'cfg-params': 'cfg_params_open', 'cfg-tags': 'cfg_tags_open', 'cfg-cache': 'cfg_cache_open',
     };
-    function cfgInitFolds() {
-      for (const [id, key] of Object.entries(CFG_FOLD_KEYS)) {
+    const RV_FOLD_KEYS = { 'rv-maturity': 'rv_maturity_open', 'rv-futureload': 'rv_futureload_open' };   // Review
+    function initFolds(keys) {
+      for (const [id, key] of Object.entries(keys)) {
         const box = document.getElementById(id);
         if (!box || box.dataset.bound) continue;   // el modal persiste: se engancha una vez
         box.dataset.bound = '1';
@@ -8674,6 +8606,7 @@
         box.addEventListener('toggle', () => lsSet(key, box.open ? '1' : '0'));
       }
     }
+    initFolds(RV_FOLD_KEYS);
     function paintSrvDot(color, tip) {
       const dot = document.getElementById('cfg-srv-dot'); if (!dot) return;
       dot.style.color = color; dot.title = tip;
@@ -10513,7 +10446,7 @@
       if (name === 'focus') renderFocusTab(); if (name === 'collections') refreshCollectionStats(); // FC3/FC5
       // F6: refrescar pendientes al entrar en review (cubre runs normales u
       // otros flujos que tocaron SM-2 fuera de la pestana).
-      if (name === 'review') { renderGlobalPending(); refreshReviewMaturity(); rvRefreshLessons(); }
+      if (name === 'review') { renderGlobalPending(); renderMaturity(); rvRefreshLessons(); rlRefresh(); }
     }));
 
     // ══ RESPONSIVE ══
@@ -10559,8 +10492,8 @@
 
     // F6: cambio de source unificado. keepTab=true (click en un source de
     // "pending today") mantiene la pestana actual; el dropdown conserva su
-    // flujo previo (saltar a collections). loadCollections -> populateReviewFilters
-    // ya reconstruye rv-col y re-renderiza pendientes/madurez del nuevo source.
+    // flujo previo (saltar a collections). loadCollections ya
+    // re-renderiza pendientes/madurez del nuevo source.
     // Si el source viene de sm2_state y no existe en el dropdown, se cambia
     // igualmente currentSource y el dropdown se deja como esta.
     async function changeSource(src, { keepTab = false } = {}) {

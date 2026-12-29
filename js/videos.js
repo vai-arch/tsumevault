@@ -580,6 +580,13 @@ async function vdPlay(v) {
   vdPlayer.vdId = v.id;
 }
 
+// videos.html#v=ID (la fila «video» de Review): abre ese vídeo por donde se dejó
+async function vdOpenHash() {
+  const id = new URLSearchParams(location.hash.slice(1)).get('v');
+  if (!id) return;
+  history.replaceState(null, '', location.pathname);       // al recargar o volver, la lista
+  try { await vdOpen(await vdGet('/videos/video?id=' + encodeURIComponent(id))); } catch (e) { vdToast(e.message); }
+}
 function vdInit() {
   try { vdS = vdSanitizeState(JSON.parse(lsGet(VD_STATE_KEY) || 'null')); } catch (e) { vdS = vdEmptyState(); }
   for (const b of $('tabs').children) b.onclick = () => { if (vdS.tab === b.dataset.tab && vdS.tab === 'ch') vdS.cv = null; vdS.tab = b.dataset.tab; vdHead = null; vdLoad(); $('list').scrollTop = 0; };
@@ -592,6 +599,7 @@ function vdInit() {
   vdLoadTags().then(() => { if (vdS.tab === 'lib' && vdHead) vdBar(); });
   vdRefreshNews();
   vdLoad();
+  vdOpenHash();
   if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration('/tsumevault/').then(reg => { if (!reg) navigator.serviceWorker.register('/tsumevault/sw.js'); }).catch(() => { });
 }
 // los tests cargan el fichero con globalThis.VD_NO_INIT = true para probar solo las funciones puras

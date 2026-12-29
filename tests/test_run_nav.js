@@ -25,7 +25,7 @@ function harness() {
   const c = {
     console: { log() { }, warn() { } }, Math, Date, Promise, parseInt, Error, Set, Map, confirm: () => true, String,
     document: { querySelector: el, getElementById: el }, window: {}, timers: [], loads: [], shown: [], broken: new Set(), ended: 0, completed: 0,
-    renderFreeList() { }, updateSessionUI() { }, scheduleSaveDB() { }, refreshFocusViews() { }, renderFreeNavLabel() { }, snapshotDailyStats() { }, refreshReviewMaturity() { },
+    renderFreeList() { }, updateSessionUI() { }, scheduleSaveDB() { }, refreshFocusViews() { }, renderFreeNavLabel() { }, snapshotDailyStats() { }, renderMaturity() { },
     renderGlobalPending() { }, updateRunProgress() { }, loadRuns() { }, alert() { }, tryAutoSync: () => Promise.resolve(), saveDB: () => Promise.resolve(),
     localUpdateRunStatus() { }, dbExec() { }, dbQueryOne: () => ({ status: 'open', type: 'chapter' }),
     localFocusSessionComplete() { c.completed++; }, localFocusSessionStats: () => ({ ok: 0, total: 0, pct: 0 }),
