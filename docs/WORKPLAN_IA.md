@@ -517,7 +517,7 @@ Requisitos (Notion, 23-nov): GNU Go primero; después Fuego y Pachi. Cada motor 
 - **Cliente (`tsumevault.html`):**
   - `aiLevelName(level, labels)` (pura) y `aiLevelLabel(level)` con `aiLabels`: las últimas etiquetas del servidor, guardadas en `localStorage['ai_level_labels']` para verlas sin conexión. Sin etiqueta: `gnugo 10`.
   - `aiIsExtraLevel`, `aiExtraLevels(games, serverLevels)`: filas extra de la rejilla (primero las del servidor en su orden, luego las que solo están en partidas).
-  - `aiGrid` guarda las casillas extra como `motor:nivel|h`; `aiHandicapStatus`, la escalera y el nivel objetivo no cambian.
+  - `aiGrid` guarda las casillas extra como `motor:nivel|h`; `aiHandicapStatus`, la escalera y el nivel objetivo no cambian. **Desde el 29-dic-2026** los motores extra sí entran en los handicaps para superar un nivel, según su `strength`: `aiHandicapStatus(cells, t, strengths)`. Las reglas de cierre de igualadas siguen siendo solo contra KataGo.
   - Rejilla: fila por motor bajo las de KataGo, separada por una línea, con las casillas pulsables. `aiStartFromCell` y `aiCellGameParams` reciben el nivel en lugar del índice de rango.
   - En el SGF, el rival es la etiqueta del motor ("GNU Go 10"), sin el prefijo "KataGo".
 - **Pruebas:**

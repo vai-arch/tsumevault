@@ -147,7 +147,7 @@ check('rejilla extra: media por casilla del motor (igualada +12 y -4 -> 4), borr
   cellsX['gnugo:10|0']?.n === 2 && cellsX['gnugo:10|0']?.avg === 4 && cellsX['gnugo:10|-3']?.avg === 20 && !('gnugo:10|2' in cellsX)
   && cellsX['fuego:x|9']?.avg === -30 && Object.keys(cellsX).length === 5 + 3, J(Object.keys(cellsX)));
 ctx.__cellsX = cellsX;
-check('rejilla extra: no cambia la diagonal para superar niveles',
+check('rejilla extra: sin fuerzas publicadas no cambia la diagonal para superar niveles',
   J(f('aiHandicapStatus(__cellsX, 8)')) === J(f('aiHandicapStatus(__cells, 8)')));
 check('rejilla extra: casilla implícita en la fila del motor (ganó dando 3 -> dando 1 superada; recibiendo 9 no)',
   f("aiCellImplied(__cellsX, 'gnugo:10', -1)") === true && f("aiCellImplied(__cellsX, 'fuego:x', 9)") === false);
@@ -165,6 +165,27 @@ check('diagonal: 3k superado recibiendo 9', row('3k').done === true);
 check('diagonal: sin el propio nivel objetivo y solo |h| ≤ 9', !st.some(r => r.i === 8) && st.every(r => Math.abs(r.hReq) <= 9) && st.length === 8 + 9, `n=${st.length}`);
 check('casilla implícita: 15k dando 3 sin jugar se da por superada; 9k recibiendo 6 también; 9k recibiendo 4 no',
   f("aiCellImplied(__cells, 5, -3)") === true && f("aiCellImplied(__cells, 11, 6)") === true && f("aiCellImplied(__cells, 11, 4)") === false);
+// Motores extra en la escalera, según su fuerza (objetivo 12k salvo que se diga otra cosa)
+ctx.__S = { 'gnugo:10': '~7k', 'fuego:x': '~5k', 'pachi:y': '3k' };
+const hs2 = (cells, t, s) => { ctx.__c2 = cells; ctx.__s2 = s; return f(`aiHandicapStatus(__c2, ${t}, __s2)`); };
+const ext = (l) => l.filter(r => typeof r.i === 'string');
+const grid2 = (games) => { ctx.__g2 = games; return f('aiGrid(__g2)'); };
+let E = hs2(cellsX, 10, ctx.__S);   // objetivo 10k
+check('motores en la escalera: con objetivo 10k piden +3, +5 y +7', J(ext(E).map(r => [r.i, r.hReq])) === J([['gnugo:10', 3], ['fuego:x', 5], ['pachi:y', 7]]), J(ext(E)));
+check('motores en la escalera: superado si hay verde en su casilla o en una más difícil (GNU Go dando 3); Fuego en rojo y Pachi sin jugar, no',
+  J(ext(E).map(r => r.done)) === J([true, false, false]));
+check('motores en la escalera: los rivales de KataGo salen idénticos', J(E.filter(r => typeof r.i === 'number')) === J(hs2(cellsX, 10, null)));
+check('motores en la escalera: por orden de fuerza y, a igual fuerza, primero KataGo', E.findIndex(r => r.i === 'gnugo:10') === E.findIndex(r => r.i === 13) + 1 && E.findIndex(r => r.i === 'fuego:x') === E.findIndex(r => r.i === 15) + 1);
+check('motores en la escalera: un verde recibiendo más de lo que toca no basta', ext(hs2(grid2([GX('gnugo:10', 4, 50)]), 10, ctx.__S))[0].done === false
+  && ext(hs2(grid2([GX('gnugo:10', 3, 1)]), 10, ctx.__S))[0].done === true);
+E = hs2(grid2([GX('gnugo:10', 0, 2)]), 13, ctx.__S);   // objetivo 7k
+check('motor de tu mismo nivel: pide la igualada en verde; el KataGo de ese nivel sigue fuera',
+  J(ext(E)[0]) === J({ i: 'gnugo:10', hReq: 0, done: true }) && !E.some(r => r.i === 13)
+  && ext(hs2(grid2([GX('gnugo:10', 0, -2)]), 13, ctx.__S))[0].done === false);
+check('motor más débil que el objetivo: hay que ganarle dando handicap (objetivo 3k, GNU Go -4)', ext(hs2({}, 17, ctx.__S))[0].hReq === -4);
+check('motor a más de 9 rangos: no se pide; a 9 justos, sí', J(ext(hs2({}, 3, ctx.__S))) === J([]) && J(ext(hs2({}, 4, ctx.__S)).map(r => r.hReq)) === J([9]));
+check('motor sin fuerza, con fuerza ilegible o retirado (solo en partidas): no se pide',
+  [4, 10].every(t => J(ext(hs2(cellsX, t, { 'gnugo:10': '', 'fuego:x': 'fuerte' }))) === J([])) && J(ext(hs2(cellsX, 10, { 'pachi:y': '~3k' })).map(r => r.i)) === J(['pachi:y']));
 const day = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00Z`;
 const series = (lvl, scores) => scores.map((s, k) => G(lvl, 0, s, { played_at: day(k + 1) }));
 ctx.__R = f('AI_CLOSE_RULES');

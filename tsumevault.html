@@ -10203,8 +10203,9 @@
           aiLabels = Object.assign({}, aiLabels, aiStatusInfo.labels);
           lsSet(AI_LABELS_KEY, JSON.stringify(aiLabels));
         }
-        if (aiStatusInfo.strengths && typeof aiStatusInfo.strengths === 'object') {
-          aiStrengths = Object.assign({}, aiStrengths, aiStatusInfo.strengths);
+        // Fuerzas: solo las que ofrece ahora el servidor (deciden qué motores entran en la escalera); si no hay IA, las últimas
+        if (aiStatusInfo.available && aiStatusInfo.strengths && typeof aiStatusInfo.strengths === 'object') {
+          aiStrengths = Object.assign({}, aiStatusInfo.strengths);
           lsSet(AI_STRENGTHS_KEY, JSON.stringify(aiStrengths));
         }
       } catch (e) { aiStatusInfo = { available: false }; }
@@ -10308,8 +10309,8 @@
       const body = document.getElementById('ai-stats-body'); if (!body || !db) return;
       const el = psEl, title = psTitle;
       const cfg = aiStatsCfg(), t = aiRankIdx(cfg.target), games = localAiGames();
-      const cells = aiGrid(games), hc = aiHandicapStatus(cells, t), ladder = aiLadder(games, cfg.rules);
-      const lbl = (i) => aiLevelLabel(aiRankLevel(i));
+      const cells = aiGrid(games), hc = aiHandicapStatus(cells, t, aiStrengths), ladder = aiLadder(games, cfg.rules);
+      const lbl = (i) => aiLevelLabel(typeof i === 'string' ? i : aiRankLevel(i));   // i: índice de rango o 'motor:nivel'
       const fmtH = (h) => h > 0 ? `recibiendo ${h}` : h < 0 ? `dando ${-h}` : 'igualada';
       const scroll = body.scrollTop;
       body.textContent = '';
@@ -10406,10 +10407,11 @@
         tb.appendChild(tr);
       }
       tb.appendChild(hr.cloneNode(true));   // cabecera también al final: la rejilla es larga
-      // Motores extra (GNU Go, Fuego…): una fila cada uno bajo las de KataGo; no cuentan para superar niveles
+      // Motores extra (GNU Go, Fuego…): una fila cada uno bajo las de KataGo
       aiExtraLevels(games, aiStatusInfo && aiStatusInfo.levels).filter(lv => showAll || !hidden.has(lv)).forEach((lv, k) => {   // TVREQ-43
         const tr = el('tr', k === 0 ? 'border-top:2px solid var(--border2);' : '');
-        const name = el('td', `padding:${k === 0 ? 6 : 2}px 6px 2px;white-space:nowrap;color:var(--text);`, aiLevelLabel(lv));
+        const rs = req.get(lv);
+        const name = el('td', `padding:${k === 0 ? 6 : 2}px 6px 2px;white-space:nowrap;color:${rs && rs.done ? 'var(--ok-bright)' : 'var(--text)'};`, aiLevelLabel(lv) + (rs && rs.done ? ' ✔' : ''));
         const strength = aiLevelStrength(lv, aiStrengths);
         if (strength) {   // tooltip (ratón / S Pen) y, al tocar, la fuerza en pequeño junto al nombre
           name.title = `${aiStrengthText(strength)} (escala del KataGo humano)`;
@@ -10419,7 +10421,7 @@
           name.addEventListener('click', () => { sp.style.display = sp.style.display === 'none' ? '' : 'none'; });
         }
         tr.appendChild(name);
-        for (const h of hs) tr.appendChild(cellTd(lv, lv, aiLevelLabel(lv), h, false));
+        for (const h of hs) tr.appendChild(cellTd(lv, lv, aiLevelLabel(lv), h, rs && rs.hReq === h));
         tb.appendChild(tr);
       });
       gw.appendChild(tb); body.appendChild(gw);

@@ -139,8 +139,8 @@ function aiBuildSgf(game, { endType, score, date, myName, aiName }) {
   return s + ')';
 }
 // IA4: estadísticas (Excel de Victor). Para superar niveles solo cuentan partidas con nivel
-// humano de KataGo ('katago:rank_*'); 'max' queda fuera y los motores extra solo tienen su fila
-// en la rejilla. Índice de rango: 20k=0 … 1k=19, 1d=20 … 9d=28.
+// humano de KataGo ('katago:rank_*') y, en los handicaps, los motores extra según su fuerza
+// (aiHandicapStatus); 'max' queda fuera. Índice de rango: 20k=0 … 1k=19, 1d=20 … 9d=28.
 function aiRankIdx(level) {
   const m = /^katago:rank_(\d+)([kd])$/.exec(String(level || ''));
   if (!m) return null;
@@ -192,13 +192,23 @@ function aiHiddenRows(cells, t, keep) {
 }
 // Handicap que corresponde contra el rival i para superar el nivel objetivo t (+ recibo).
 function aiHcRequired(i, t) { return i - t; }
-// Diagonal de handicaps para superar el nivel t: cada rival i ≠ t con |h| ≤ 9 está superado
-// si alguna casilla de su fila con h ≤ h requerido está en verde.
-function aiHandicapStatus(cells, t) {
+// Índice de rango de la fuerza que publica el servidor para un motor extra ('~7k' -> 13), o null.
+function aiStrengthIdx(strength) { return aiRankIdx('katago:rank_' + String(strength || '').replace(/^~\s*/, '')); }
+// Diagonal de handicaps para superar el nivel t: cada rival con |h| ≤ 9 está superado si alguna
+// casilla de su fila con h ≤ h requerido está en verde. Rivales: los rangos de KataGo (i = índice;
+// el propio t no, que va por las reglas de cierre) y los motores extra de strengths (i =
+// 'motor:nivel'; al mismo nivel que t piden la igualada en verde). Ordenados por fuerza.
+function aiHandicapStatus(cells, t, strengths) {
+  const rivals = [];
+  for (let i = 0; i <= 28; i++) if (i !== t) rivals.push({ i, rank: i });
+  for (const lv of Object.keys(strengths || {}).sort()) {
+    const rank = aiIsExtraLevel(lv) ? aiStrengthIdx(strengths[lv]) : null;
+    if (rank != null) rivals.push({ i: lv, rank });
+  }
+  rivals.sort((a, b) => a.rank - b.rank);   // estable: a igual fuerza, primero KataGo
   const out = [];
-  for (let i = 0; i <= 28; i++) {
-    if (i === t) continue;
-    const hReq = aiHcRequired(i, t);
+  for (const { i, rank } of rivals) {
+    const hReq = aiHcRequired(rank, t);
     if (Math.abs(hReq) > 9) continue;
     let done = false;
     for (let h = -9; h <= hReq && !done; h++) if (aiCellGreen(cells, i, h)) done = true;
