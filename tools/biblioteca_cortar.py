@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Prepara para el movil los PDF de la biblioteca de Calibre: separa las paginas
 dobles y quita los bordes. No toca las imagenes (solo mueve el marco de cada
-pagina, sin perder calidad) ni el PDF original.
+pagina, sin perder calidad) ni la base de datos de Calibre.
 
     biblioteca_cortar.bat 94             analiza el libro 94 de Calibre y abre la vista previa
-    biblioteca_cortar.bat 94 --aplicar   guarda el original y crea el PDF cortado
+    biblioteca_cortar.bat 94 --aplicar   guarda el original, crea el PDF cortado y lo pone en Calibre
+    biblioteca_cortar.bat 94 --deshacer  devuelve a Calibre el original
+    biblioteca_cortar.bat --todos        analiza todos los que parecen de pagina doble
     biblioteca_cortar.bat C:\\ruta\\libro.pdf
 
 Todo se escribe en biblioteca_revisar\\<libro>\\. Las correcciones a mano van en
@@ -13,14 +15,18 @@ El original queda en la subcarpeta original\\: si ya esta ahi, se parte siempre 
 el, porque en Calibre puede estar ya el PDF cortado.
 """
 import argparse
+import filecmp
+import hashlib
 import html
+import io
+import json
 import os
 import re
 import shutil
 import sqlite3
-import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import numpy as np
 import pypdfium2 as pdfium
@@ -171,7 +177,7 @@ def leer_correcciones(ruta):
 
 def analizar(ruta, corr):
     """Lista de paginas: {n, trozos: [(lado, caja 0-1)], vacios, lomo, dudas}."""
-    pdf = pdfium.PdfDocument(str(ruta))
+    pdf = pdfium.PdfDocument(Path(ruta).read_bytes())
     total = len(pdf)
     fuera = [n for n in corr if not 1 <= n <= total]
     if fuera:
@@ -268,7 +274,7 @@ def vista_previa(ruta, datos, carpeta, titulo, derecha):
     dest.mkdir(parents=True, exist_ok=True)
     for viejo in dest.glob("*.jpg"):
         viejo.unlink()
-    pdf = pdfium.PdfDocument(str(ruta))
+    pdf = pdfium.PdfDocument(Path(ruta).read_bytes())
     fichas = []
     for d in datos:
         pag = pdf[d["n"] - 1]
@@ -337,7 +343,7 @@ def marco_visible(p):
 
 
 def crear_pdf(ruta, datos, destino, derecha):
-    lector = PdfReader(str(ruta))
+    lector = PdfReader(io.BytesIO(Path(ruta).read_bytes()))
     sal = PdfWriter()
     primera, puestas = {}, 0
     for d in datos:
@@ -439,42 +445,168 @@ def guardar_original(ruta, carpeta):
     return destino
 
 
-def main():
-    ap = argparse.ArgumentParser(description="Separa paginas dobles y quita bordes de un PDF.")
-    ap.add_argument("libro", help="numero del libro en Calibre, o ruta de un PDF")
-    ap.add_argument("--aplicar", action="store_true", help="crear el PDF cortado")
-    ap.add_argument("--no-abrir", action="store_true", help="no abrir la vista previa ni la carpeta")
-    a = ap.parse_args()
-    ruta, titulo = buscar_libro(a.libro)
-    nombre_pdf = re.sub(r"[^\w .()-]", "_", ruta.stem) + ".pdf"
-    carpeta = carpeta_de(a.libro, titulo)
+def poner_en_calibre(origen, destino):
+    """Cambia de una vez el PDF que tiene Calibre: mismo sitio y mismo nombre, sin tocar su base de datos."""
+    tmp = destino.with_suffix(".tmp")
+    shutil.copyfile(origen, tmp)
+    try:
+        if not filecmp.cmp(origen, tmp, shallow=False):
+            sys.exit("La copia a Calibre no ha salido bien: no se cambia nada.")
+        os.replace(tmp, destino)
+    except PermissionError:
+        sys.exit(f"No puedo cambiar el PDF de Calibre. ¿Lo tienes abierto? Cierralo y repite: {destino}")
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def igual(a, b):
+    return a.is_file() and b.is_file() and filecmp.cmp(a, b, shallow=False)
+
+
+def preparar(que):
+    en_calibre, titulo = buscar_libro(que)
+    carpeta = carpeta_de(que, titulo)
     carpeta.mkdir(parents=True, exist_ok=True)
     f_corr = carpeta / "correcciones.txt"
     if not f_corr.exists():
         f_corr.write_text(AYUDA, encoding="utf-8")
-    corr, derecha = leer_correcciones(f_corr)
+    return en_calibre, titulo, carpeta, original_guardado(carpeta)
+
+
+def firma(ruta, carpeta):
+    """Cambia si cambian el PDF, las correcciones o este programa."""
+    h = hashlib.md5()
+    for f in (ruta, carpeta / "correcciones.txt", Path(__file__)):
+        h.update(hashlib.md5(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def cortar(que, aplicar):
+    """Analiza un libro y, si se pide, crea el PDF cortado. Devuelve el resumen."""
+    en_calibre, titulo, carpeta, guardado = preparar(que)
     print(titulo)
-    guardado = original_guardado(carpeta)
+    ruta = guardado or en_calibre
     if guardado:
-        ruta = guardado
         print(f"  Uso el original guardado: {guardado}")
+    if aplicar and guardado and que.isdigit():
+        conocidos = [guardado, *carpeta.glob("*.pdf")]
+        if not any(igual(en_calibre, p) for p in conocidos):
+            sys.exit("El PDF de Calibre no es ni el original guardado ni el cortado: no lo sustituyo.")
+    corr, derecha = leer_correcciones(carpeta / "correcciones.txt")
+    marca = firma(ruta, carpeta)
     datos, comun = analizar(ruta, corr)
     salen, dudosas = vista_previa(ruta, datos, carpeta, titulo, derecha)
     print(f"  {len(datos)} paginas -> {salen}. Dudosas: {dudosas}. Lomo del libro: {comun * 100:.1f} %")
-    if a.aplicar:
-        destino = carpeta / nombre_pdf
-        if destino.resolve() == ruta.resolve():
-            sys.exit("El resultado pisaria el original.")
+    resumen = {"firma": marca, "paginas": len(datos), "salen": salen, "dudosas": dudosas}
+    (carpeta / "resumen.json").write_text(json.dumps(resumen), encoding="utf-8")
+    if aplicar:
         if not guardado:
-            print(f"  Original guardado: {guardar_original(ruta, carpeta)}")
-        n = crear_pdf(ruta, datos, destino, derecha)
+            guardado = guardar_original(ruta, carpeta)
+            print(f"  Original guardado: {guardado}")
+        destino = carpeta / (re.sub(r"[^\w .()-]", "_", en_calibre.stem) + ".pdf")
+        n = crear_pdf(guardado, datos, destino, derecha)
         print(f"  PDF nuevo, {n} paginas: {destino}")
-        if not a.no_abrir and os.name == "nt":
-            subprocess.Popen(f'explorer /select,"{destino}"')
+        if que.isdigit():
+            poner_en_calibre(destino, en_calibre)
+            print("  Puesto en Calibre.")
     else:
         print(f"  Vista previa: {carpeta / 'vista.html'}")
-        if not a.no_abrir and hasattr(os, "startfile"):
-            os.startfile(carpeta / "vista.html")
+    return carpeta
+
+
+def deshacer(que):
+    en_calibre, titulo, carpeta, guardado = preparar(que)
+    print(titulo)
+    if not que.isdigit() or not guardado:
+        sys.exit("No hay ningun original guardado de ese libro.")
+    if not any(igual(en_calibre, p) for p in [guardado, *carpeta.glob("*.pdf")]):
+        sys.exit("El PDF de Calibre no es el que puso este programa: no lo sustituyo.")
+    poner_en_calibre(guardado, en_calibre)
+    print("  Calibre vuelve a tener el original.")
+
+
+def parece_doble(ruta):
+    pdf = pdfium.PdfDocument(ruta.read_bytes())
+    n = len(pdf)
+    muestra = {round(k * (n - 1) / 11) for k in range(12)}
+    anchas = sum(w / h > DOBLE for w, h in (pdf[i].get_size() for i in muestra))
+    return anchas > len(muestra) / 2
+
+
+def todos():
+    """Analiza los libros de Calibre que parecen de pagina doble y hace una pagina con la lista."""
+    con = sqlite3.connect((BIBLIOTECA / "metadata.db").as_uri() + "?mode=ro", uri=True)
+    try:
+        ids = [str(i) for (i,) in con.execute(
+            "SELECT b.id FROM books b JOIN data d ON d.book = b.id WHERE d.format = 'PDF' ORDER BY b.title")]
+    finally:
+        con.close()
+    filas, fallos = [], []
+    print(f"Buscando paginas dobles en {len(ids)} libros...")
+    for que in ids:
+        try:
+            en_calibre, titulo = buscar_libro(que)
+            if not parece_doble(en_calibre):
+                continue
+            _, _, carpeta, guardado = preparar(que)
+            f = carpeta / "resumen.json"
+            r = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+            if r.get("firma") != firma(guardado or en_calibre, carpeta) or not (carpeta / "vista.html").exists():
+                cortar(que, False)
+                r = json.loads(f.read_text(encoding="utf-8"))
+            filas.append((que, titulo.rsplit(" (", 1)[0], carpeta, r))
+        except (SystemExit, Exception) as e:
+            print(f"  FALLO: {e}")
+            fallos.append((que, str(e)))
+    t = "".join(
+        f"<tr><td>{q}<td><a href='{quote(c.name)}/vista.html'>{html.escape(ti)}</a>"
+        f"<td>{r['paginas']} &rarr; {r['salen']}<td class='{'d' if r['dudosas'] else ''}'>{r['dudosas']}</tr>"
+        for q, ti, c, r in filas)
+    t2 = "".join(f"<li>{q}: {html.escape(e)}</li>" for q, e in fallos)
+    pagina = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+              "<title>Libros por cortar</title><style>body{font:16px system-ui;margin:24px;color:#222}"
+              "td,th{padding:6px 14px;border-bottom:1px solid #ddd;text-align:left}.d{color:#b50;font-weight:bold}</style>"
+              f"<h1>Libros por cortar: {len(filas)}</h1><p>Cuando un libro te guste: "
+              "<code>.\\biblioteca_cortar.bat 12 14 17 --aplicar</code></p>"
+              f"<table><tr><th>N.º<th>Libro<th>Páginas<th>Dudosas</tr>{t}</table>"
+              + (f"<h2>Con problemas</h2><ul>{t2}</ul>" if fallos else ""))
+    SALIDA.mkdir(exist_ok=True)
+    (SALIDA / "lista.html").write_text(pagina, encoding="utf-8")
+    print(f"\n{len(filas)} libros por cortar, {len(fallos)} con problemas. Lista: {SALIDA / 'lista.html'}")
+    return bool(fallos)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Separa paginas dobles y quita bordes de los PDF.")
+    ap.add_argument("libros", nargs="*", help="numeros de Calibre, o rutas de PDF")
+    ap.add_argument("--todos", action="store_true", help="analizar todos los que parecen de pagina doble")
+    ap.add_argument("--aplicar", action="store_true", help="crear el PDF cortado y ponerlo en Calibre")
+    ap.add_argument("--deshacer", action="store_true", help="devolver a Calibre el original")
+    ap.add_argument("--no-abrir", action="store_true", help="no abrir la vista previa")
+    a = ap.parse_args()
+    if a.todos == bool(a.libros) or (a.todos or a.aplicar) and a.deshacer or a.todos and a.aplicar:
+        ap.error("di que libros (con --aplicar o --deshacer si quieres), o solo --todos")
+    abrir = None if a.no_abrir else getattr(os, "startfile", None)
+    if a.todos:
+        mal = todos()
+        if abrir:
+            abrir(SALIDA / "lista.html")
+        sys.exit(int(mal))
+    fallos = []
+    for que in dict.fromkeys(a.libros):
+        try:
+            if a.deshacer:
+                deshacer(que)
+                continue
+            carpeta = cortar(que, a.aplicar)
+            if abrir and not (a.aplicar and que.isdigit()):
+                abrir(carpeta if a.aplicar else carpeta / "vista.html")
+        except (SystemExit, Exception) as e:            # un libro con problemas no para los demas
+            print(f"  FALLO: {e}")
+            fallos.append(que)
+    if len(a.libros) > 1:
+        print(f"\nHechos: {len(dict.fromkeys(a.libros)) - len(fallos)}. Con problemas: {', '.join(fallos) or 'ninguno'}.")
+    sys.exit(int(bool(fallos)))
 
 
 if __name__ == "__main__":

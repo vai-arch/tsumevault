@@ -146,35 +146,99 @@ try:
 except SystemExit:
     prueba("un numero que no existe avisa", True)
 
-# El programa entero: guarda el original y, si se repite, parte de el y no del ya cortado
+# El programa entero, con una biblioteca de mentira
 B.SALIDA = tmp / "revisar"
+cal = B.BIBLIOTECA / "Autor/Libro (7)/Libro - Autor.pdf"
+original = cal.read_bytes()
+simples = B.BIBLIOTECA / "Autor/Simple (8)/Simple - Autor.pdf"
+simples.parent.mkdir()
+pdf(simples, [simple] * 4)
+otro = B.BIBLIOTECA / "Autor/Otro (9)/Otro - Autor.pdf"
+otro.parent.mkdir()
+pdf(otro, [doble(0.55) for _ in range(5)])
+
+
+def bd(sql):
+    con = sqlite3.connect(B.BIBLIOTECA / "metadata.db")
+    con.executescript(sql)
+    con.close()
+
+
+bd("INSERT INTO books VALUES(8,'Simple','Autor/Simple (8)'); INSERT INTO data VALUES(8,'PDF','Simple - Autor');"
+   "INSERT INTO books VALUES(9,'Otro & más','Autor/Otro (9)'); INSERT INTO data VALUES(9,'PDF','Otro - Autor');")
+base = (B.BIBLIOTECA / "metadata.db").read_bytes()
 
 
 def lanzar(*args):
+    """(codigo de salida, lo que escribe)"""
     sys.argv = ["x", *args, "--no-abrir"]
     s = io.StringIO()
-    with contextlib.redirect_stdout(s):
-        B.main()
-    return s.getvalue()
+    try:
+        with contextlib.redirect_stdout(s), contextlib.redirect_stderr(s):
+            B.main()
+    except SystemExit as e:
+        return e.code, s.getvalue()
 
 
-en_calibre = B.BIBLIOTECA / "Autor/Libro (7)/Libro - Autor.pdf"
-original = en_calibre.read_bytes()
-lanzar("7")
-prueba("sin --aplicar no se crea ni se guarda ningun PDF", not list(B.SALIDA.rglob("*.pdf")))
-lanzar("7", "--aplicar")
+def paginas(f):
+    return len(PdfReader(io.BytesIO(f.read_bytes())).pages)
+
+
+rc, sale = lanzar("7")
+prueba("sin --aplicar no cambia nada", rc == 0 and cal.read_bytes() == original and not list(B.SALIDA.rglob("*.pdf")))
+
+rc, sale = lanzar("--todos")
+lista = (B.SALIDA / "lista.html").read_text(encoding="utf-8")
+prueba("--todos: solo los de pagina doble", rc == 0 and "2 libros por cortar" in sale and "Simple" not in lista)
+prueba("--todos: titulos y paginas en la lista", "Otro &amp; más" in lista and "4 &rarr; 8" in lista and "5 &rarr; 10" in lista)
+prueba("--todos no cambia Calibre", cal.read_bytes() == original)
+rc, sale = lanzar("--todos")
+prueba("--todos otra vez no repite el analisis", "analizadas" not in sale and "2 libros" in sale)
+with open(B.SALIDA / "Otro _ más (9)/correcciones.txt", "a", encoding="utf-8") as fh:
+    fh.write("5 quitar\n")
+rc, sale = lanzar("--todos")
+prueba("--todos: repite solo el libro con correcciones nuevas", sale.count("Vista previa") == 1 and "5 paginas -> 8" in sale)
+
+rc, sale = lanzar("7", "99", "9", "--aplicar")
 guardado = B.SALIDA / "Libro (7)/original/Libro - Autor.pdf"
-nuevo = B.SALIDA / "Libro (7)/Libro - Autor.pdf"
-prueba("guarda el original identico y no toca Calibre", guardado.read_bytes() == original == en_calibre.read_bytes())
-prueba("crea el cortado", len(PdfReader(str(nuevo)).pages) == 8)
-en_calibre.write_bytes(nuevo.read_bytes())                    # se arrastra el nuevo a Calibre
-con = sqlite3.connect(B.BIBLIOTECA / "metadata.db")
-con.execute("UPDATE books SET title = 'Otro titulo'")         # y se le cambia el titulo
-con.commit()
-con.close()
-sale = lanzar("7", "--aplicar")
-prueba("al repetir parte del original, no del cortado", "Uso el original" in sale and "4 paginas -> 8" in sale)
-prueba("el original guardado no se pisa", guardado.read_bytes() == original and len(list(B.SALIDA.iterdir())) == 1)
+prueba("varios a la vez: pone los dos en Calibre", paginas(cal) == 8 and paginas(otro) == 8)
+prueba("varios a la vez: el que falla no para a los demas", rc == 1 and "Con problemas: 99" in sale)
+prueba("guarda el original identico", guardado.read_bytes() == original)
+prueba("no deja restos en la carpeta de Calibre", [p.name for p in cal.parent.iterdir()] == [cal.name])
+prueba("la base de datos de Calibre no cambia", (B.BIBLIOTECA / "metadata.db").read_bytes() == base)
+prueba("los ya cortados salen de la lista", "0 libros por cortar" in lanzar("--todos")[1])
+
+bd("UPDATE books SET title = 'Otro titulo' WHERE id = 7")
+rc, sale = lanzar("7", "--aplicar")
+prueba("al repetir parte del original, no del cortado", rc == 0 and "Uso el original" in sale and "4 paginas -> 8" in sale)
+prueba("el original guardado no se pisa", guardado.read_bytes() == original and paginas(cal) == 8)
+
+cal.write_bytes(simples.read_bytes())
+rc, sale = lanzar("7", "--aplicar")
+rc2, _ = lanzar("7", "--deshacer")
+prueba("si en Calibre hay otro PDF, no lo pisa", rc == rc2 == 1 and cal.read_bytes() == simples.read_bytes())
+cal.write_bytes((B.SALIDA / "Libro (7)/Libro - Autor.pdf").read_bytes())
+rc, _ = lanzar("7", "--deshacer")
+prueba("--deshacer devuelve el original", rc == 0 and cal.read_bytes() == original)
+prueba("--deshacer sin original guardado avisa", lanzar("8", "--deshacer")[0] == 1)
+
+de_verdad = B.os.replace
+
+
+def ocupado(a, b):
+    if Path(b) == cal:
+        raise PermissionError("abierto")
+    return de_verdad(a, b)
+
+
+B.os.replace = ocupado
+rc, sale = lanzar("7", "--aplicar")
+B.os.replace = de_verdad
+prueba("PDF abierto en un visor: avisa y no deja restos",
+       rc == 1 and "abierto" in sale and cal.read_bytes() == original and len(list(cal.parent.iterdir())) == 1)
+if Path("/proc/self/fd").exists():
+    abiertos = [str(p.resolve()) for p in Path("/proc/self/fd").iterdir()]
+    prueba("el programa no se deja abierto ningun PDF", not any(x.endswith("- Autor.pdf") for x in abiertos))
 
 print(f"\n{ok} PASS, {mal} FAIL")
 sys.exit(bool(mal))
