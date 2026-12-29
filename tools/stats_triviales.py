@@ -3,6 +3,7 @@
 Cuenta cuantos problemas del SM-2 llevan todo aciertos, con cuantos intentos
 y en cuanto tiempo, y cuantos de ellos te vencen en las proximas semanas.
 Sirve para decidir con datos si merece la pena hacer algo con ellos.
+Solo cuenta intentos de Runs y Review (ni Focus ni Free), como la app.
 
 Uso (desde la raiz del repo, tras bajar_BD_de_Hetzner.bat):
 
@@ -40,7 +41,8 @@ def cargar(con):
              for src, pid, due, reps in filas}
 
     for src, pid, res, t in con.execute(
-            "SELECT source, CAST(problem_id AS TEXT), result, time_ms FROM attempts ORDER BY created_at"):
+            "SELECT source, CAST(problem_id AS TEXT), result, time_ms FROM attempts "
+            "WHERE run_id IS NOT NULL ORDER BY created_at"):
         p = probs.get((src, pid))
         if p is None:
             continue

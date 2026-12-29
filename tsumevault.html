@@ -1497,7 +1497,7 @@
                 style="width:52px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
               <span style="font-family:var(--mono);font-size:11px;color:var(--dim)">sesiones sin ⭐</span>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap;" title="Review, check junto a Pending today: problemas triviales = todos sus intentos son aciertos (sin ningún fallo, también en Free y Focus), al menos este número de intentos, tiempo mediano de respuesta por debajo de estos segundos y que vencen de hoy a este número de semanas (incluidos los atrasados). Pon cualquiera a 0 para ocultar el check en Review. Se guarda en este dispositivo.">
+            <div style="display:flex;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap;" title="Review, check junto a Pending today: problemas triviales = todos sus intentos en Runs y Review son aciertos (Free y Focus no cuentan), al menos este número de intentos, tiempo mediano de respuesta por debajo de estos segundos y que vencen de hoy a este número de semanas (incluidos los atrasados). Pon cualquiera a 0 para ocultar el check en Review. Se guarda en este dispositivo.">
               <span style="font-family:var(--mono);font-size:11px;color:var(--dim);white-space:nowrap;">Triviales: ≥</span>
               <input id="cfg-triv-min" type="number" min="0" max="99"
                 style="width:40px;font-family:var(--mono);font-size:11px;background:var(--bg);color:var(--text);border:1px solid var(--border2);padding:4px 6px;border-radius:2px;outline:none;text-align:center;">
@@ -3436,19 +3436,20 @@
     }
     // RT: problemas triviales de una fuente (opcionalmente de una coleccion): vencen
     // de hoy a TRIV_WEEKS semanas (incl. atrasados), capitulo visible, no ocultos, todos
-    // sus intentos (de cualquier tipo) son aciertos, al menos TRIV_MIN, y la mediana de
+    // sus intentos en Runs y Review son aciertos, al menos TRIV_MIN, y la mediana de
     // time_ms (>0) < TRIV_SECS. Sin tiempos guardados no es trivial. Devuelve un Set de problem_id.
+    // Lo que pasa en Focus o en Free (run_id NULL) no cuenta: ni aciertos, ni fallos, ni tiempos.
     function trivialHorizonStr() {
       const d = new Date(); d.setDate(d.getDate() + 7 * TRIV_WEEKS);
       return localDateStr(d);
     }
     function localTrivialIds(source, { set_id } = {}) {
       let sql = `
-        SELECT s.problem_id, a.result, a.time_ms, a.run_id, a.created_at
+        SELECT s.problem_id, a.result, a.time_ms, a.created_at
         FROM sm2_state s
         JOIN problems p ON p.source = s.source AND p.problem_id = s.problem_id
         JOIN chapters ch ON ch.id = p.chapter_id
-        JOIN attempts a ON a.source = s.source AND a.problem_id = s.problem_id
+        JOIN attempts a ON a.source = s.source AND a.problem_id = s.problem_id AND a.run_id IS NOT NULL
         WHERE s.source = ?
           AND s.due_date <= ?
           AND ch.mostrar = 1
@@ -3461,7 +3462,7 @@
         if (!g) by.set(r.problem_id, g = { n: 0, bad: false, t: [] });
         g.n++;
         // NR1: ya resuelto hoy en un Run o en Review: aunque siga venciendo dentro de la ventana, no se repite el mismo día
-        if (r.run_id != null && localDateStr(new Date(r.created_at)) === today) g.bad = true;
+        if (localDateStr(new Date(r.created_at)) === today) g.bad = true;
         if (r.result !== 'correct') g.bad = true;
         if (r.time_ms > 0) g.t.push(r.time_ms);
       }
