@@ -32,6 +32,7 @@ En el PC:
   5. subir             los SGF nuevos del PC y el registro de kifubara
   6. catálogo          si se subió algo, el servidor rehace su catálogo
   7. marcar            el servidor apunta cuándo sincronizó el PC
+     biblioteca        los libros (Calibre), si hay versión nueva y aquí no hay nada sin subir
 Si un paso falla se sigue con los demás; los que dependen de uno crítico que falló no se hacen. Registro en
 data/logs/diario_AAAA-MM-DD.log y resumen al final. No se lanzan dos a la vez (data/diario.lock).
 """
@@ -117,6 +118,13 @@ def fotos_faltan(log):
     return 0
 
 
+def biblioteca(log):
+    """La biblioteca de libros (Calibre): la baja si se puede hacer sin preguntar (tools/biblioteca_sync.py)."""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import biblioteca_sync
+    return biblioteca_sync.para_diario(log)
+
+
 def steps_pc(upload=True):
     import kifu_sync
     s = [("bajar", kifu_sync.bajar, True, False),
@@ -134,13 +142,14 @@ def steps_pc(upload=True):
         s += [("subir", kifu_sync.subir, False, False),
               ("catálogo (servidor)", kifu_sync.reconstruir, False, False),   # siempre: también cuenta el registro de kifubara
               ("marcar", marcar, False, False)]
+    s.append(("biblioteca", biblioteca, False, False))
     return s
 
 
 def steps_bajar():
     """TC: el ordenador de apoyo. Trae las copias y lo nuevo del servidor; no sube nada ni toca kifubara."""
     import kifu_sync
-    return [("bajar", kifu_sync.bajar, True, False)]
+    return [("bajar", kifu_sync.bajar, True, False), ("biblioteca", biblioteca, False, False)]
 
 
 PAUSA = 3          # kifubara_bajar: kifubara pide parar hasta mañana; no es un fallo
@@ -160,10 +169,18 @@ def informa(inf, res, lineas):
     col = num("colecciones", r"^Colecciones: (\d+) partidas copiadas")
     quedan = num("kifubara_bajar", r"^Guardados .*Quedan (\d+)")
     resumen = ", ".join(t for t in (copias is not None and f"{copias} copias nuevas", sgf and f"{sgf} partidas del servidor", col and f"{col} de tus colecciones", kb is not None and f"kifubara {kb}" + (f" (quedan {quedan})" if quedan else "")) if t)
+    libros = next((x.strip() for x in reversed(lineas.get("biblioteca", [])) if x.startswith("Biblioteca: ")), "")
+    if libros.startswith("Biblioteca: bajada"):
+        resumen = ", ".join(x for x in (resumen, "biblioteca al día") if x)
+        libros = ""
+    elif re.match("Biblioteca: (al día|no está|el servidor aún)", libros):
+        libros = ""
     malos = [n for n, c, _ in res if not bien(n, c)]
     if not malos:
         if any(c == PAUSA for _, c, _ in res):
             inf.aviso("kifubara pidió parar, sigue mañana", "\n".join([resumen, *(x.strip() for x in lineas.get("kifubara_bajar", []) if x.startswith(("Parado", "En pausa")))]))
+        elif libros:                                         # Calibre abierto, cambios sin subir o conflicto: lo tiene que ver
+            inf.aviso(libros[:90], "\n".join(x for x in (libros, resumen) if x))
         else:
             inf.bien(resumen)
         return

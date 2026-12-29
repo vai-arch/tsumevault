@@ -18,6 +18,7 @@ cron…), actualiza este documento en la misma rama que el cambio.
 | Biblioteca de vídeos | `/opt/tsumevault/videos/videos.db` | Solo el servidor | Backup nocturno (`videos_AAAA-MM-DD.db.gz`, misma rotación); `diario.bat` lo baja al PC |
 | Clave de YouTube | `/opt/tsumevault/videos/youtube_key.txt` | PC (`videos\youtube_key.txt`, fuera de git) | La sube `_subir_servidor.bat` si está en el PC; se puede volver a sacar de Google Cloud |
 | Revisión diaria de los vídeos | Hilo del propio servidor, 05:05 UTC (`TSUMEVAULT_VIDEOS_DAILY`, `off` la apaga) | git `server/videos_api.py`, `videos_yt.py` | Nada que instalar; última revisión en ⚙ → Estado del servidor |
+| Biblioteca de libros (1,1 GB) | `/opt/tsumevault/books/` (`current` es la versión en uso) | Solo el servidor; la escriben el portátil y el PC con `biblioteca.bat` | Una copia entera en cada ordenador (`biblioteca\`); versiones de los últimos 30 días en el propio servidor |
 | Estado de las tareas automáticas | `/opt/tsumevault/tareas.json`, `healthcheck.stamp` | Solo el servidor | Ninguna: se rehace solo (docs/WORKPLAN_TAREAS.md) |
 | Lecciones (9,4 GB) | `/opt/tsumevault/player/` | PC de Victor (`player\`) | Discos externos; se suben con `_subir_lecciones.bat` |
 | Archivo de partidas (92 MB) | `/opt/tsumevault/archive/` (`archive.db` + `sgf/`) | PC (`kifumaster\data\archive.db`, `archive\sgf\`) | Discos externos; se suben con `_subir_archivo.bat` |

@@ -78,8 +78,8 @@ names = lambda plan: [st[0] for st in plan]
 check("diario servidor: pasos en orden", names(diario.steps_servidor()) == ["gte_leer", "playgo_leer", "kifubara_crawl", "kifu_build", "playgo_cruce",
                                                                      "gte_bajar", "playgo_bajar", "jugadores_bajar", "kifu_build (2)", "publicar"])
 check("diario servidor --solo-catalogo", names(diario.steps_servidor(True)) == ["kifu_build", "publicar"])
-check("diario PC: pasos en orden", names(diario.steps_pc()) == ["bajar", "fotos_faltan", "descargar_fotos", "subir_fotos", "colecciones", "kifubara_cruce", "kifubara_bajar", "subir", "catálogo (servidor)", "marcar"])
-check("diario PC --sin-subir: solo bajar y kifubara", names(diario.steps_pc(upload=False)) == ["bajar", "fotos_faltan", "colecciones", "kifubara_cruce", "kifubara_bajar"])
+check("diario PC: pasos en orden", names(diario.steps_pc()) == ["bajar", "fotos_faltan", "descargar_fotos", "subir_fotos", "colecciones", "kifubara_cruce", "kifubara_bajar", "subir", "catálogo (servidor)", "marcar", "biblioteca"])
+check("diario PC --sin-subir: solo bajar y kifubara", names(diario.steps_pc(upload=False)) == ["bajar", "fotos_faltan", "colecciones", "kifubara_cruce", "kifubara_bajar", "biblioteca"])
 check("diario: todos los scripts existen", all(callable(st[1]) or os.path.exists(st[1][1]) for st in diario.steps_servidor() + diario.steps_pc()))
 ran = []
 fake = lambda fail: (lambda cmd, log: (ran.append(os.path.basename(cmd[1])), 1 if cmd[1].endswith(fail) else 0)[1])

@@ -164,6 +164,15 @@ try:
     diario.steps_pc = pasos(False); diario.main([])
     diario.steps_bajar = lambda: pasos(True)()[:1]; c = diario.main(["--solo-bajar", "--auto"]); t = tareas()["copias"]
     check("el ordenador de apoyo: otra tarea, solo bajar", c == 0 and t["state"] == "ok" and t["summary"] == "4 copias nuevas, 3 partidas del servidor", (c, t))
+    def con_libros(linea):
+        diario.steps_bajar = lambda: pasos(True)()[:1] + [("biblioteca", lambda log: log(linea), False, False)]
+        diario.main(["--solo-bajar", "--auto"]); return tareas()["copias"]
+    t = con_libros("Biblioteca: hay cambios sin subir en 1 libro (Tesuji)")
+    check("biblioteca con cambios sin subir: amarillo", t["state"] == "warn" and "sin subir" in t["summary"] and "4 copias" in t["detail"], t)
+    t = con_libros("Biblioteca: bajada la versión 7")
+    check("biblioteca bajada: verde y en el resumen", t["state"] == "ok" and t["summary"].endswith("biblioteca al día"), t)
+    t = con_libros("Biblioteca: al día (versión 7)")
+    check("biblioteca al día: no dice nada", t["state"] == "ok" and "iblioteca" not in t["summary"], t)
     check("el candado se suelta", not os.path.exists(os.path.join(DATA, "diario.lock")))
     diario.steps_servidor = lambda solo=False: pasos(True)()[:1]; antes = tareas()["diario"]["at"]; diario.main(["--servidor"]); check("la pasada del servidor no avisa como si fuera un PC", tareas()["diario"]["at"] == antes and os.path.exists(os.path.join(DATA, "estado_diario.json")))
 
