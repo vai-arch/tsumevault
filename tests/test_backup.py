@@ -19,7 +19,7 @@ def check(name, cond, extra=""):
 
 def run(db, bdir, day, pstate=None):
     env = dict(os.environ, TSUMEVAULT_DB=db, TSUMEVAULT_BACKUP_DIR=bdir, BACKUP_DATE=day,
-               TSUMEVAULT_PLAYER_STATE=pstate or PSTATE, TSUMEVAULT_ARCHIVE_DIR=ARCH, TSUMEVAULT_KIFUDATA=KDATA, TSUMEVAULT_VIDEOS_DIR=VDIR)
+               TSUMEVAULT_PLAYER_STATE=pstate or PSTATE, TSUMEVAULT_ARCHIVE_DIR=ARCH, TSUMEVAULT_KIFUDATA=KDATA, TSUMEVAULT_VIDEOS_DIR=VDIR, TSUMEVAULT_BOOKS_DIR=LDIR)
     return subprocess.run(["bash", SCRIPT], env=env, capture_output=True, text=True)
 
 
@@ -47,6 +47,7 @@ KDATA = os.path.join(tmp, "kifudata")                    # ratings semanales de 
 os.makedirs(os.path.join(KDATA, "goratings"))
 open(os.path.join(KDATA, "goratings", "lista_2026-11-30.html"), "w").write("<html>ratings</html>")
 VDIR = os.path.join(tmp, "videos")                       # biblioteca de vídeos
+LDIR = os.path.join(tmp, "books")                        # lo leído de cada libro
 ARCH = os.path.join(tmp, "archive")                      # lo hecho a mano en el archivo de partidas
 os.makedirs(ARCH)
 for _n, _t in (("arreglos.json", '{"arreglos": []}'), ("audit_ack.json", "{}"), ):
@@ -94,6 +95,7 @@ try:
     os.makedirs(VDIR)
     vdb = os.path.join(VDIR, "videos.db")
     vcon = sqlite3.connect(vdb)
+    os.makedirs(LDIR); lcon = sqlite3.connect(os.path.join(LDIR, "books.db")); lcon.execute("CREATE TABLE state (uuid TEXT, page INT)"); lcon.execute("INSERT INTO state VALUES ('u', 34)"); lcon.commit(); lcon.close()
     vcon.execute("PRAGMA journal_mode=WAL"); vcon.execute("CREATE TABLE library (video_id TEXT)"); vcon.executemany("INSERT INTO library VALUES (?)", [("x",)] * 30); vcon.commit()
     r = run(db, bdir, "2026-12-03")
     vf = os.path.join(bdir, "daily", "videos_2026-12-03.db.gz")
@@ -103,11 +105,17 @@ try:
     c2 = sqlite3.connect(out)
     check("vídeos: copia en caliente con sus datos", os.path.exists(vf) and "videos_2026-12-03.db.gz" in r.stdout and c2.execute("SELECT COUNT(*) FROM library").fetchone()[0] == 30, r.stdout)
     c2.close(); vcon.close()
+    lf = os.path.join(bdir, "daily", "libros_2026-12-03.db.gz")
+    if os.path.exists(lf):
+        with gzip.open(lf) as g, open(out, "wb") as o:
+            shutil.copyfileobj(g, o)
+    check("libros: copia de lo leído, aparte de la de vídeos", os.path.exists(lf) and "libros_2026-12-03.db.gz" in r.stdout and sqlite3.connect(out).execute("SELECT page FROM state").fetchall() == [(34,)], r.stdout)
     for x in ("", "-wal", "-shm"):
         if os.path.exists(vdb + x):
             os.remove(vdb + x)
     open(vdb, "w").write("esto no es una base de datos" * 100)
     r = run(db, bdir, "2026-12-04")
+    check("libros: se copia aunque falle la de vídeos", "libros_2026-12-04.db.gz" in names(bdir, "daily", "libros_"), r.stdout)
     check("vídeos: si su BD está rota, avisa y lo demás se copia igual", r.returncode == 0 and "AVISO: la copia de" in r.stdout and names(bdir, "daily", "videos_") == ["videos_2026-12-03.db.gz"]
           and "tsumeVault_2026-12-04.db.gz" in names(bdir, "daily") and [n for n in os.listdir(bdir) if n.startswith(".tmp")] == [], r.stdout + r.stderr)
     os.remove(vdb)

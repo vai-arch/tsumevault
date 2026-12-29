@@ -4,7 +4,7 @@ let FAILS = 0, N = 0;
 function check(name, cond, extra) { N++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && extra !== undefined ? '  ' + JSON.stringify(extra) : '')); if (!cond) FAILS++; }
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ROOT = path.join(__dirname, '..'), ctx = { console, VD_NO_INIT: true }; ctx.globalThis = ctx; vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/videos.js'), 'utf8'), ctx, { filename: 'videos.js' });
+for (const f of ['page_ui.js', 'videos.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), ctx, { filename: f });
 const R = (c) => vm.runInContext(c, ctx), S = (o) => `Object.assign(vdEmptyState(), ${JSON.stringify(o)})`, P = (o, ...a) => R(`vdListPath(${S(o)}${a.map(x => ',' + x).join('')})`);
 
 check('estado roto o de otra versión: vacío', eq(R('vdSanitizeState("x")'), R('vdEmptyState()')) && eq(R('vdSanitizeState({ tab: "z", seen: 5, ch: 3, tags: "1", sort: "x", cv: { c: 1 } })'), R('vdEmptyState()')));

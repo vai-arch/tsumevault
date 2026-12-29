@@ -1,0 +1,4 @@
+PDF.js 6.5.438 (npm pdfjs-dist, legacy/build). https://mozilla.github.io/pdf.js/ Licencia Apache 2.0.
+Modificado: pdf.worker.min.mjs lleva dos ajustes para no bajarse el libro entero al abrirlo (tools/pdfjs_ajustar.py). Lo demas, tal cual.
+Lo usa el lector de libros (js/books.js). Para actualizar: npm pack pdfjs-dist, copiar pdf.min.mjs, pdf.worker.min.mjs, wasm/, cmaps/ y
+standard_fonts/, y lanzar python tools/pdfjs_ajustar.py.

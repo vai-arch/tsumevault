@@ -13,3 +13,5 @@ kifumaster/archivo_diario.sh text eol=lf
 server/tsumevault-archivo.cron text eol=lf
 # Los .bat, siempre con saltos de linea de Windows en el disco: con los de Linux, cmd se come el principio de las ordenes
 *.bat text eol=crlf
+# PDF.js (lector de libros): tal cual, sin tocar los saltos de linea (los .bcmap, .pfb y .wasm son binarios)
+js/pdfjs/** -text

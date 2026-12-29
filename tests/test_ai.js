@@ -290,6 +290,9 @@ const VD = (o) => FP({ fox: null, videos: { key: true, channels: 2, ok_at: '2026
 check('Vídeos: al día -> línea sin aviso', (r => r.level === 'ok' && J(r.lines[4]) === J(['Vídeos', 'última revisión 2026-11-15 05:06 UTC · 40 en la biblioteca · 3 copias (2.0 GB) · 5 por copiar']))(VD({})), J(VD({}).lines));
 check('Vídeos: canal con error, sin clave y sin revisar -> aviso', VD({ errors: ['Alfa: x'] }).warn.join() === 'Vídeos: Alfa: x' && VD({ key: false }).warn.join().includes('clave') && VD({ ok_at: '2026-11-12T05:06:00Z' }).warn.join().includes('más de 2 días'));
 check('Vídeos: sin canales o servidor anterior -> sin línea', VD({ channels: 0 }).lines.length === 4 && FP({ fox: null, videos: null }).lines.length === 4);
+const LB = (o) => FP({ fox: null, libros: { version: 4, at: '2026-11-15T15:20:00Z', host: 'PORTATIL', books: 106, bytes: 1181116006, error: null, ...o } });
+check('Libros: línea con la versión y desde dónde se subió, sin aviso', (r => r.level === 'ok' && J(r.lines[4]) === J(['Libros', '106 libros (1.1 GB) · versión 4, subida 2026-11-15 15:20 UTC desde PORTATIL']))(LB({})), J(LB({}).lines));
+check('Libros: catálogo que no se puede leer -> aviso, también con la lista de tareas', LB({ error: 'x' }).warn.join().includes('Calibre') && FP({ fox: null, libros: { version: 4, at: '2026-11-15T15:20:00Z', host: 'P', books: 1, bytes: 1, error: 'x' }, tareas: [] }).warn.join().includes('Calibre') && FP({ fox: null, libros: null }).lines.length === 4);
 check('Fox: sin usuario -> sin línea', FP({ fox: null }).lines.length === 4);
 // ── Archivo en el servidor: pasada diaria y sincronización del PC ──
 const AR = (o) => { const x = JSON.parse(J(ST)); x.archivo = o; return x; };

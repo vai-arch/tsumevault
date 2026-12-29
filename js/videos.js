@@ -1,5 +1,5 @@
 // TsumeVault — biblioteca de vídeos (entrega 2, docs/WORKPLAN_VIDEOS.md). Lo usa videos.html, después de board_core.js
-// (servidor, token y syncFetch). Datos: /videos/* del servidor (server/videos_api.py).
+// (servidor, token y syncFetch) y page_ui.js (botones, avisos, peticiones). Datos: /videos/* del servidor (server/videos_api.py).
 //
 // Cuatro vistas a la izquierda (biblioteca, canales, novedades y copias) y el vídeo a la derecha; en el móvil, de una en una.
 // El reproductor es el de YouTube incrustado: es lo que permite saber por dónde ibas. La posición se guarda cada 15 segundos,
@@ -45,12 +45,10 @@ function vdDur(s) {
 function vdSize(b) {
   return b >= 1073741824 ? (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 1) + ' GB' : Math.round((b || 0) / 1048576) + ' MB';
 }
-function vdDate(iso) { return /^\d{4}-\d\d-\d\d/.test(iso || '') ? iso.slice(0, 10) : ''; }
 // segundo en el que empieza: un poco antes de donde se dejó; lo ya visto, desde el principio
 function vdStart(v) { return v.seen_at || !v.half ? 0 : Math.max(0, Math.floor(v.pos) - VD_BACK_S); }
 function vdPct(v) { return v.half && v.dur ? Math.min(100, Math.round(v.pos / v.dur * 100)) : 0; }
 function vdYtUrl(id, pos) { return `https://www.youtube.com/watch?v=${encodeURIComponent(id)}` + (pos >= 1 ? `&t=${Math.floor(pos)}s` : ''); }
-function vdNow() { return new Date().toISOString().slice(0, 19) + 'Z'; }
 // segunda línea de una fila: [[texto, clase, tooltip]]
 function vdMeta(v, tab) {
   const m = [];
@@ -105,61 +103,11 @@ function vdNope(v, code) {
 
 // ══ Página ══
 let vdS = vdEmptyState(), vdVideos = [], vdTotal = 0, vdSeq = 0, vdSel = new Map(), vdTags = [], vdChans = [], vdCat = null, vdHead = null, vdCur = null, vdCurPos = 0;
-let vdPlayer = null, vdReady = false, vdTimer = null, vdSaved = null, vdWant = 0, vdTries = 0, vdSettleT = null, vdPoll = null, vdToastT = null;
-const $ = (id) => document.getElementById(id);
+let vdPlayer = null, vdReady = false, vdTimer = null, vdSaved = null, vdWant = 0, vdTries = 0, vdSettleT = null, vdPoll = null;
 
-function vdEl(tag, cls, text, props) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return Object.assign(e, props || {});
-}
-function vdBtn(text, title, fn, cls) {
-  return vdEl('button', 'btn' + (cls ? ' ' + cls : ''), text, { type: 'button', title, onclick: (e) => { e.stopPropagation(); fn(e); } });
-}
 function vdSaveState() { lsSet(VD_STATE_KEY, JSON.stringify(vdS)); }
-function vdToast(text, action, fn) {
-  const t = $('toast');
-  t.replaceChildren(vdEl('span', '', text));
-  if (action) t.appendChild(vdEl('button', '', action, { onclick: () => { t.style.display = 'none'; fn(); } }));
-  t.style.display = 'flex';
-  clearTimeout(vdToastT);
-  vdToastT = setTimeout(() => { t.style.display = 'none'; }, action ? 7000 : 4000);
-}
-// red primero; sin conexión, la última copia guardada en este dispositivo
-async function vdGet(path) {
-  let cache = null;
-  try { cache = await caches.open(VD_CACHE); } catch (e) { /* sin caché: solo con conexión */ }
-  let r;
-  try {
-    r = await syncFetch(path, { signal: AbortSignal.timeout(15000) });
-  } catch (err) {
-    const hit = cache && await cache.match(path);
-    $('off').style.display = 'inline';
-    if (hit) return hit.json();
-    throw new Error('No connection');
-  }
-  $('off').style.display = 'none';
-  if (r.status === 401) throw new Error('Wrong or missing token: set it in TsumeVault ⚙');
-  if (r.status === 404 && !path.startsWith('/videos/catalog') && !path.startsWith('/videos/video')) throw new Error('The server does not have the videos yet: deploy it');
-  if (!r.ok) throw new Error(`The server answered ${r.status}`);
-  if (cache) { try { await cache.put(path, r.clone()); } catch (e) { /* sin sitio: da igual */ } }
-  return r.json();
-}
-// cambio en el servidor. Devuelve la respuesta, o null (y lo dice) si no se ha podido
-async function vdPost(path, body, quiet) {
-  try {
-    const r = await syncFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
-    const d = await r.json().catch(() => ({}));
-    if (r.ok) return d;
-    if (!quiet) vdToast(r.status === 401 ? 'Wrong or missing token' : d.error || `The server answered ${r.status}`);
-    return Object.assign({ failed: r.status }, d);
-  } catch (e) {
-    if (!quiet) vdToast('No connection: nothing was changed');
-    return null;
-  }
-}
-const vdOk = (r) => r && !r.failed;
+const vdDate = puDate, vdNow = puNow, vdEl = puEl, vdBtn = puBtn, vdSelect = puSelect, vdToast = puToast, vdPost = puPost, vdOk = puOk;     // js/page_ui.js
+const vdGet = (path) => puGet(path, VD_CACHE, path.startsWith('/videos/catalog') || path.startsWith('/videos/video') ? '' : 'The server does not have the videos yet: deploy it');
 
 // ── Lista ──
 function vdMsg(text) { $('list').replaceChildren(vdEl('div', 'msg', text)); }
@@ -228,13 +176,6 @@ function vdRow(v) {
 }
 
 // ── Barra de cada vista ──
-function vdSelect(value, opts, title, fn) {
-  const s = vdEl('select', 'fin', null, { title });
-  for (const [v, t] of opts) s.appendChild(vdEl('option', '', t, { value: v }));
-  s.value = value;
-  s.onchange = () => fn(s.value);
-  return s;
-}
 function vdSearch(key) {
   let t = null;
   const i = vdEl('input', 'fin', null, { type: 'search', placeholder: 'search…', title: 'Words of the title or the channel', value: vdS[key], id: 'q' });

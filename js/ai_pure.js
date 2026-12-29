@@ -391,6 +391,7 @@ function srvStatusSummary(s, ms, nowIso) {
   if (w && w.queue > 20) warn.push(`Cola de análisis larga (${w.queue})`);
   const errAt = w && w.last_error && Date.parse(w.last_error.at), now = Date.parse(nowIso || s.time);
   if (errAt && now - errAt < 86400000) warn.push('Error reciente en el análisis automático');
+  if (s.libros && s.libros.error) warn.push('No se puede leer la última biblioteca de Calibre: se usa la anterior');
   const nGeneral = warn.length;   // TC: con la lista de tareas, los avisos de aquí abajo salen de ella
   // BK1: copias de seguridad (servidores anteriores no mandan el campo: sin línea ni aviso)
   const bk = s.backups, bkAt = bk && bk.last && Date.parse(bk.last);
@@ -441,6 +442,9 @@ function srvStatusSummary(s, ms, nowIso) {
   if (fx) lines.push(['Fox', `${fxAt ? `última bajada ${fx.last_ok_at.slice(0, 16).replace('T', ' ')} UTC` : 'sin bajadas todavía'} · ${fx.games} partidas`]);
   if (vd) lines.push(['Vídeos', [vdAt ? `última revisión ${vd.ok_at.slice(0, 16).replace('T', ' ')} UTC` : 'sin revisar todavía', `${vd.library} en la biblioteca`,
     `${vd.copies} copias (${GB(vd.copies_bytes)})`, vd.pending && `${vd.pending} por copiar`, vd.copy_at && `PC: ${vd.copy_at.slice(0, 16).replace('T', ' ')} UTC`].filter(Boolean).join(' · ')]);
+  // BB13: biblioteca de libros (sin biblioteca o con un servidor anterior: sin línea ni aviso)
+  const lb = s.libros;
+  if (lb) lines.push(['Libros', `${lb.books} libros (${GB(lb.bytes)}) · versión ${lb.version}, subida ${lb.at.slice(0, 16).replace('T', ' ')} UTC desde ${lb.host}`]);
   if (bk) lines.push(['Backups', bkAt ? `último ${bk.last.slice(0, 16).replace('T', ' ')} UTC · ${bk.count} copias` : 'ninguno']);
   if (!Array.isArray(s.tareas)) return { level: warn.length ? 'warn' : 'ok', warn, lines };   // servidor anterior
   // TC: una línea por tarea automática; los datos que tenían línea propia pasan a su detalle

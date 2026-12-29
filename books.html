@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0e0c08">
+  <title>TsumeVault · Books</title>
+  <link rel="icon" href="img/icons/icon-192.png">
+  <!-- BB9 (docs/WORKPLAN_BIBLIOTECA.md): biblioteca de libros. Mismo origen que tsumevault.html: comparte servidor y token por
+       localStorage (js/board_core.js). El lector es PDF.js (js/pdfjs). -->
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Noto+Serif+JP:wght@300;400&display=swap');
+    :root { --bg:#0e0c08; --panel:#161410; --border:#2e2a1e; --border2:#3a3526; --gold:#d4a84a; --gold-dim:#7a5e22; --text:#ede4cc;
+            --dim:#a89880; --accent:#d45030; --ok:#4a8a50; --ok-bright:#5cb868; --mono:'IBM Plex Mono',monospace; --serif:'Noto Serif JP',serif; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 11px; overflow: hidden; }
+    button, input, select { font: inherit; }
+    #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+    #hdr { flex: 0 0 42px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .logo { letter-spacing: .32em; color: var(--gold); text-transform: uppercase; }
+    .grow { flex: 1; }
+    .btn { background: transparent; border: 1px solid var(--border2); color: var(--dim); border-radius: 2px; padding: 4px 10px; min-height: 28px; cursor: pointer; white-space: nowrap; }
+    .btn:hover { color: var(--gold); border-color: var(--gold-dim); }
+    .btn.on { color: var(--gold); border-color: var(--gold-dim); }
+    .btn.ok { color: var(--ok-bright); border-color: var(--ok); }
+    :focus-visible { outline: 1px solid var(--gold); outline-offset: 1px; }
+    #off { color: var(--accent); display: none; }
+    #bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    #bar:empty { display: none; }
+    #bar .n { color: var(--dim); }
+    .fin { background: var(--bg); border: 1px solid var(--border2); color: var(--text); padding: 4px 7px; border-radius: 2px; min-height: 28px; min-width: 0; }
+    .fin:focus { outline: none; border-color: var(--gold-dim); }
+    input.fin { flex: 1 1 140px; max-width: 320px; } select.fin { flex: 0 1 auto; max-width: 150px; }
+    #list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 20px; }
+    .sec { color: var(--gold-dim); font-size: 9px; letter-spacing: .25em; text-transform: uppercase; padding: 16px 0 6px; }
+    .msg { color: var(--dim); padding: 40px 16px; text-align: center; line-height: 1.7; }
+
+    /* libro: portada · texto · botón */
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 4px 14px; }
+    .b { display: flex; gap: 11px; padding: 7px; align-items: center; cursor: pointer; border-radius: 3px; min-width: 0; }
+    .b:hover { background: rgba(212, 168, 74, .07); }
+    .b.dim .cv, .b.dim .n { opacity: .55; }
+    .cv { position: relative; flex: 0 0 62px; height: 88px; background: #1d1a13; border: 1px solid var(--border); border-radius: 2px; overflow: hidden; }
+    .cv span { position: absolute; inset: 0; padding: 5px 4px; font-size: 8px; line-height: 1.3; color: var(--dim); overflow: hidden; overflow-wrap: anywhere; }
+    .cv img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .cv img:not([src]) { display: none; }
+    .cv .p { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); }
+    .b .x { flex: 1; min-width: 0; }
+    .b .n { font-family: var(--serif); font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .au { color: var(--dim); margin-top: 3px; } .b .au, .b .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .b .s { color: var(--dim); font-size: 10px; margin-top: 4px; } .s i { font-style: normal; } .s .r { color: var(--gold); letter-spacing: .05em; } .s .g { color: var(--ok-bright); } .s .k { color: var(--text); }
+    .b .btn { padding: 0; flex: 0 0 34px; height: 34px; font-size: 12px; }
+
+    dialog { margin: auto; background: var(--panel); color: var(--text); border: 1px solid var(--gold-dim); border-radius: 4px; padding: 16px; width: min(560px, 94vw); max-height: 86vh; overflow: auto; }
+    dialog::backdrop { background: rgba(0, 0, 0, .65); }
+    dialog h1 { font: 400 17px/1.35 var(--serif); overflow-wrap: anywhere; }
+    dialog .top { display: flex; gap: 14px; } dialog .x { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .cv.big { flex: 0 0 118px; height: 168px; }
+    dialog .m { color: var(--dim); margin: 7px 0 12px; line-height: 1.6; }
+    dialog p { font: 300 13px/1.7 var(--serif); margin-top: 14px; }
+    .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; } .acts .btn { min-height: 34px; min-width: 34px; }
+    .tg { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 14px; }
+    .chip { border: 1px solid var(--border2); border-radius: 12px; background: transparent; color: var(--dim); padding: 3px 10px; min-height: 26px; cursor: pointer; } .chip:hover { color: var(--gold); }
+    .toc { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text); padding: 9px 8px; cursor: pointer; line-height: 1.4; } .toc:hover { color: var(--gold); }
+
+    /* lector */
+    #rd { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; background: #1b1914; }
+    #app.open #rd { display: flex; }
+    #rd-top, #rd-bot { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: var(--panel); }
+    #rd-top { border-bottom: 1px solid var(--border); } #rd-bot { border-top: 1px solid var(--border); padding: 0 14px; }
+    #rd.bare #rd-top, #rd.bare #rd-bot { display: none; }
+    #rd .btn { min-width: 34px; min-height: 32px; padding: 4px 8px; }
+    #rd-title { flex: 1; min-width: 0; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-size: 12px; }
+    #rd-top input { flex: 0 0 74px; }
+    #rd-slider { flex: 1; height: 30px; accent-color: var(--gold); cursor: pointer; }
+    #rd-stage { flex: 1; min-height: 0; overflow: auto; display: flex; touch-action: pan-x pan-y; overscroll-behavior: contain; outline: none; position: relative; -webkit-user-select: none; user-select: none; }
+    #rd-pages { margin: auto; display: flex; align-items: center; flex: 0 0 auto; }
+    .pg { background: #fff; flex: 0 0 auto; } .pg canvas { display: block; width: 100%; height: 100%; }
+    #rd-msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; pointer-events: none; color: var(--dim); font-size: 13px; text-align: center; padding: 20px; }
+    #rd-body { position: relative; flex: 1; min-height: 0; display: flex; }
+
+    #toast { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); z-index: 20; display: none; gap: 12px; align-items: center; max-width: 92vw; padding: 9px 14px; background: #211d15; border: 1px solid var(--gold-dim); border-radius: 3px; line-height: 1.5; }
+    #toast button { background: none; border: 0; color: var(--gold); cursor: pointer; padding: 4px; }
+
+    @media (max-width: 767px) {
+      #bar { padding: 8px; } #bar input.fin { flex: 1 1 100%; max-width: none; } #bar select.fin { flex: 1 1 28%; }
+      #list { padding: 0 6px 20px; } .sec { padding-left: 7px; } .grid { grid-template-columns: minmax(0, 1fr); }
+      .cv.big { flex-basis: 96px; height: 138px; }
+      #rd-two, #rd-in, #rd-out { display: none; }              /* con los dedos; dos páginas no caben */
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+    <header id="hdr">
+      <span class="logo">Books</span>
+      <span id="off" title="Showing the last list saved on this device. Reading needs a connection">offline</span>
+      <span class="grow"></span>
+      <button class="btn" id="to-app" title="Back to TsumeVault">碁</button>
+    </header>
+    <div id="bar"></div>
+    <div id="list"></div>
+    <section id="rd">
+      <div id="rd-top">
+        <button class="btn" id="rd-back" title="Back to the list">←</button>
+        <span id="rd-title"></span>
+        <button class="btn" id="rd-page" title="Go to a page"></button>
+        <button class="btn" id="rd-toc" title="Contents">☰</button>
+        <button class="btn" id="rd-out" title="Smaller (also Ctrl + wheel)">−</button>
+        <button class="btn" id="rd-in" title="Bigger (also Ctrl + wheel)">＋</button>
+        <button class="btn" id="rd-width">↔</button>
+        <button class="btn" id="rd-two">▯</button>
+        <button class="btn" id="rd-read">✓</button>
+      </div>
+      <div id="rd-body">
+        <div id="rd-stage" tabindex="0" title=""><div id="rd-pages"></div></div>
+        <div id="rd-msg"></div>
+      </div>
+      <div id="rd-bot"><input id="rd-slider" type="range" min="1" max="1" value="1" title="Page"></div>
+    </section>
+  </div>
+  <div id="toast" role="status"></div>
+  <dialog id="dlg"></dialog>
+  <script src="js/board_core.js"></script>
+  <script src="js/page_ui.js"></script>
+  <script src="js/books.js"></script>
+</body>
+
+</html>

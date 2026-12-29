@@ -76,6 +76,7 @@ Endpoints:
     POST /ai/mistake_best {rules, komi, handicap_stones, moves, mistakes: [nº]} -> {best: {nº: vértice}} solo de la caché
     GET  /server/status -> estado del servidor para ⚙ (ST1)
 
+    BB8 (biblioteca de libros, books/, SIN DB_LOCK): GET y POST /books/* en books_api.py; /books/file y /books/cover son ficheros
     VS3 (biblioteca de vídeos, con su propia BD videos/videos.db, SIN DB_LOCK): GET y POST /videos/* en videos_api.py
     AR2 (archivo de partidas; solo lectura de archive/archive.db, en archive_api.py, SIN DB_LOCK):
     GET  /archive/tree | /archive/games?… | /archive/players?q= | /archive/game?id= | /archive/sgf?id=
@@ -4221,6 +4222,7 @@ def handle_server_status(qs):
         "pc": pc,
         "conteo": conteo,
         "videos": videos,   # VS5
+        "libros": _books_status(),   # BB13
         "tareas": _tasks_status(fox, videos, archivo),   # TC
         "ai": AI_SERVICE.server_status() if AI_SERVICE is not None else {"available": False, "engine_reason": "ai_engines.py no cargado"},
     }
@@ -4268,6 +4270,14 @@ except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
     logging.getLogger("tsumevault").exception("[videos] videos_api no disponible")
     videos_api, VIDEOS_GET_ROUTES, VIDEOS_POST_ROUTES = None, {}, {}
 
+# BB8: biblioteca de libros (books_api.py): lee la de Calibre y guarda aparte por qué página vas. Si falla al cargar, sin rutas.
+try:
+    import books_api
+    BOOKS_GET_ROUTES, BOOKS_POST_ROUTES = books_api.GET_ROUTES, books_api.POST_ROUTES
+except Exception:  # noqa: BLE001 — un fallo aquí nunca debe tumbar el sync
+    logging.getLogger("tsumevault").exception("[libros] books_api no disponible")
+    books_api, BOOKS_GET_ROUTES, BOOKS_POST_ROUTES = None, {}, {}
+
 
 # TC: control de las tareas automáticas (tasks_api.py). Sin el módulo, sin rutas y sin cuadro en ⚙.
 try:
@@ -4297,6 +4307,14 @@ def _videos_status():
         return videos_api.server_status() if videos_api is not None else None
     except Exception:  # noqa: BLE001
         logging.getLogger("tsumevault").exception("[videos] estado")
+        return None
+
+
+def _books_status():
+    try:
+        return books_api.server_status() if books_api is not None else None
+    except Exception:  # noqa: BLE001
+        logging.getLogger("tsumevault").exception("[libros] estado")
         return None
 
 
@@ -4406,7 +4424,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self._send_cors()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Auth-Token, X-Sync-Client")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Auth-Token, X-Sync-Client, Range")
         self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -4464,14 +4482,16 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("error handling %s", self.path)
             self._respond(500, {"error": "internal server error"})
             return
-        if isinstance(result, tuple):
+        if books_api is not None and isinstance(result, books_api.File):
+            self._send_file(result)
+        elif isinstance(result, tuple):
             self._respond(result[1], result[0])
         else:
             self._respond(200, result)
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        ai_handler = AI_GET_ROUTES.get(parsed.path) or ARCHIVE_GET_ROUTES.get(parsed.path) or FOX_GET_ROUTES.get(parsed.path) or VIDEOS_GET_ROUTES.get(parsed.path)  # IA1, AR2, FX1, VS3: sin DB_LOCK
+        ai_handler = AI_GET_ROUTES.get(parsed.path) or ARCHIVE_GET_ROUTES.get(parsed.path) or FOX_GET_ROUTES.get(parsed.path) or VIDEOS_GET_ROUTES.get(parsed.path) or BOOKS_GET_ROUTES.get(parsed.path)  # IA1, AR2, FX1, VS3, BB8: sin DB_LOCK
         handler = ai_handler or GET_ROUTES.get(parsed.path)
         if not handler:
             self._respond(404, {"error": "not found"})
@@ -4483,7 +4503,7 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch(handler, qs, db_lock=ai_handler is None)
 
     def do_POST(self):
-        self._handle_write(POST_ROUTES, {**AI_POST_ROUTES, **FOX_POST_ROUTES, **VIDEOS_POST_ROUTES, **TASKS_POST_ROUTES})   # IA1, FP, VS3, TC: sin DB_LOCK
+        self._handle_write(POST_ROUTES, {**AI_POST_ROUTES, **FOX_POST_ROUTES, **VIDEOS_POST_ROUTES, **BOOKS_POST_ROUTES, **TASKS_POST_ROUTES})   # IA1, FP, VS3, BB8, TC: sin DB_LOCK
 
     def do_PUT(self):
         self._handle_write(PUT_ROUTES)
@@ -4528,6 +4548,45 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             raise _BodyError(400, "invalid json")
         return body
+
+    def _send_file(self, f):
+        """BB8: un fichero, entero o el trozo que pida la cabecera Range (PDF.js abre así un libro grande sin bajarlo entero)."""
+        with open(f.path, "rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            start, end, code = 0, size - 1, 200
+            m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
+            if m and (m[1] or m[2]):
+                if m[1]:
+                    start, end = int(m[1]), min(int(m[2]) if m[2] else size - 1, size - 1)
+                else:                                       # los últimos n bytes
+                    start = max(0, size - int(m[2]))
+                code = 206 if start <= end else 416
+            self.send_response(code)
+            self._send_cors()
+            self.send_header("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, Content-Length")
+            self.send_header("Accept-Ranges", "bytes")
+            if code == 416:
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_header("Content-Type", f.ctype)
+            self.send_header("Cache-Control", "private, max-age=86400")
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            left = end - start + 1
+            self.send_header("Content-Length", str(left))
+            self.end_headers()
+            fh.seek(start)
+            try:
+                while left > 0:
+                    b = fh.read(min(left, 1 << 18))
+                    if not b:
+                        break
+                    self.wfile.write(b)
+                    left -= len(b)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                self.close_connection = True                 # el lector ya no lo quiere (ha pasado de página)
 
     def _respond(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode()

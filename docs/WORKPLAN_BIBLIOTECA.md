@@ -1,6 +1,6 @@
 # WORKPLAN_BIBLIOTECA — Biblioteca de libros de Go
 
-Estado: **plan aprobado por Victor el 29-dic-2026, sin la marca «Catalogado». Entrega 1 hecha en la rama `biblioteca-sync`, pendiente de desplegar y de la primera subida.**
+Estado: **plan aprobado por Victor el 29-dic-2026, sin la marca «Catalogado». Entrega 1 desplegada y comprobada por Victor en los dos ordenadores ese mismo día. Entrega 2 hecha en la rama `biblioteca-app`, pendiente de desplegar.**
 Base revisada: `main` en `4b5b393`.
 
 | Entrega | Qué da | Rama |
@@ -84,7 +84,8 @@ En un conflicto eliges cuál vale. La otra se guarda: sus libros y su catálogo 
 - En un conflicto, si gana la del servidor, lo de ese ordenador se guarda en `biblioteca_revisar\_guardado`.
 - Una subida o una bajada cortada sigue por donde iba.
 - Si en el servidor fuera a quedar menos de 1 GB libre, no sube y lo dice.
-- `tests/test_biblioteca_sync.py`: 49 comprobaciones.
+- `tests/test_biblioteca_sync.py`: 50 comprobaciones.
+- Los `.bat` salen de git siempre con saltos de línea de Windows (`.gitattributes`): con los de Linux, `_subir_servidor.bat` no se ejecutaba bien y el programa nuevo no llegó al servidor.
 
 ## 4. Entrega 2: app
 
@@ -120,10 +121,20 @@ En un conflicto eliges cuál vale. La otra se guarda: sus libros y su catálogo 
 
 **BB13 — Estado del servidor.** En ⚙: versión de la biblioteca, última subida y desde qué ordenador, número de libros y espacio.
 
+**Detalles de lo entregado**
+- **PDF.js ajustado** (`tools/pdfjs_ajustar.py`). Tal cual, al abrir un libro lee todas sus páginas, y en los escaneados eso es bajarse casi todo. Ahora *Invincible* (55 MB) se abre con menos de 1 MB. Si algún día se actualiza PDF.js, hay que volver a lanzar el ajuste; si no cuadra, no toca nada y avisa.
+- La página por la que vas se apunta primero en el dispositivo y se envía después: ni salir de golpe ni un corte de conexión la pierden. Si has leído en dos sitios, vale lo más reciente.
+- Un libro está «a medias» desde la segunda página. Al llegar a la última, ofrece marcarlo como leído. ↺ en la ficha olvida la página.
+- Dos páginas a la vez: con la portada sola o emparejadas al revés, según cómo esté hecho el PDF.
+- Las portadas se reducen en el dispositivo y se guardan ahí.
+- Si un catálogo nuevo de Calibre no se puede leer, la app sigue con el anterior y lo dice.
+- `js/page_ui.js`: botones, avisos y peticiones, compartidos con la página de vídeos.
+- Pruebas: `test_books_api.py` (29), `test_books_page.js` (17) y `test_books_browser.py` (40, en Chrome, PC y móvil).
+
 ## 5. Entrega 3 (opcional): sin conexión
 
 - Botón «Descargar» en cada libro, con lo que ocupa. Se puede quitar.
-- El avance se guarda en el móvil y se sube al volver la conexión. Si leíste en dos sitios, vale lo más reciente.
+- El avance ya se guarda en el móvil y se sube al volver la conexión (hecho en la entrega 2).
 - Se decide cuando la 2 lleve un tiempo en uso.
 
 ---
@@ -154,6 +165,6 @@ En un conflicto eliges cuál vale. La otra se guarda: sus libros y su catálogo 
 ## 8. Orden
 
 1. Aprobar el plan (hecho).
-2. Entrega 1: desplegar, primera subida y prueba entre los dos ordenadores.
+2. Entrega 1: desplegar, primera subida y prueba entre los dos ordenadores (hecho).
 3. Entrega 2: desplegar y leer un libro de verdad.
 4. Decidir si se hace la 3.
