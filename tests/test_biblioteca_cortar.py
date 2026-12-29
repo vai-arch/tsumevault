@@ -103,6 +103,19 @@ r = PdfReader(str(sal))
 prueba("el indice apunta a las paginas nuevas",
        [(o.title, r.get_destination_page_number(o)) for o in r.outline] == [("Uno", 0), ("Cinco", 6)])
 
+f = tmp / "sucio.pdf"
+azar = np.random.default_rng(1)
+sucias = []
+for _ in range(4):
+    a = np.asarray(doble()).copy()
+    for y, x in zip(azar.integers(0, 990, 2500), np.clip(azar.normal(710, 22, 2500), 0, 1390).astype(int)):
+        a[y:y + 2, x:x + 2] = 0                   # punteado de fotocopia en el lomo
+    sucias.append(Image.fromarray(a))
+pdf(f, sucias)
+datos = cortar(f)[0]
+prueba("con punteado en el lomo no corta texto", all(640 / 1400 < d["lomo"] < 760 / 1400 and not d["dudas"] for d in datos))
+
+f = tmp / "mixto.pdf"
 fc = tmp / "c.txt"
 fc.write_text(B.AYUDA, encoding="utf-8")
 prueba("el fichero de ayuda no corrige nada", B.leer_correcciones(fc) == ({}, False))
@@ -114,6 +127,9 @@ prueba("correcciones: lomo a mano", abs(datos[3]["lomo"] - 0.455) < 1e-9)
 r = PdfReader(str(cortar(tmp / "mixto.pdf", {3: {"quitar": True}})[3]))
 prueba("el indice sigue bien al quitar paginas",
        [r.get_destination_page_number(o) for o in r.outline] == [0, 4])
+fc.write_text("todas sencilla\n4 doble\n", encoding="utf-8")
+n = cortar(f, B.leer_correcciones(fc)[0])[2]
+prueba("todas sencilla: solo se separa la que se diga", n == 6)
 fc.write_text("3 lomo\n", encoding="utf-8")
 try:
     B.leer_correcciones(fc)

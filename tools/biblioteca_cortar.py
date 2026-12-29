@@ -56,6 +56,7 @@ AYUDA = """\
 #   12i quitar         quitar solo la mitad izquierda (12d, la derecha)
 #   12i poner          incluir una mitad que se ha dado por vacia
 #   todas derecha      el libro se lee de derecha a izquierda
+#   todas sencilla     el libro es apaisado, no de pagina doble: solo quitar bordes
 """
 
 
@@ -80,7 +81,7 @@ def tinta(gris):
         return nada, nada, False
     # 1. Fuera lo que esta pegado al canto (marco negro) y las rayas largas del lomo.
     cuenta = np.bincount(piezas.ravel())
-    malas = np.zeros(n + 1, bool)
+    malas = cuenta < 8                                       # punteado de fotocopia
     pegado = 0
     for i, (sy, sx) in enumerate(ndimage.find_objects(piezas), 1):
         bh, bw = sy.stop - sy.start, sx.stop - sx.start
@@ -129,20 +130,16 @@ def lomo_del_libro(perfiles):
 
 
 def lomo_de_pagina(col, comun):
-    """Lomo de una pagina, buscado cerca del comun. Devuelve (posicion, texto cortado 0-1)."""
+    """Lomo de una pagina, cerca del comun: donde menos texto hay, sin pegarse a el.
+
+    Devuelve (posicion, si corta algo)."""
     w = len(col)
-    c = int(comun * w)
-    r = int(0.045 * w)
-    lo, hi = max(0, c - r), min(w, c + r + 1)
-    zona = col[lo:hi]
-    minimo = zona.min()
-    libres = np.flatnonzero(zona <= minimo)
-    grupos = np.split(libres, np.flatnonzero(np.diff(libres) > 1) + 1)
-    # un hueco ancho gana; a igualdad, el mas cercano al comun
-    g = max(grupos, key=lambda g: min(len(g), 0.03 * w) - 0.3 * abs((g[0] + g[-1]) / 2 + lo - c))
-    aire = min(0.008 * w, (len(g) - 1) / 2)
-    x = min(max(c, g[0] + lo + aire), g[-1] + lo - aire)     # el comun, sin pegarse al texto
-    return x / w, float(minimo)
+    c = comun * w
+    r = 0.055 * w
+    x = np.arange(max(0, int(c - r)), min(w, int(c + r) + 1))
+    suave = ndimage.uniform_filter1d(col, int(0.014 * w) | 1)
+    k = int(x[(suave[x] + 0.004 * np.abs(x - c) / r).argmin()])
+    return k / w, bool(col[max(0, k - 1):k + 2].max() > 0.006)
 
 
 def caja(m, x0, x1):
@@ -164,6 +161,9 @@ def leer_correcciones(ruta):
             if re.fullmatch(r"todas\s+derecha", linea):
                 derecha = True
                 continue
+            if re.fullmatch(r"todas\s+sencilla", linea):
+                corr[0] = {"sencilla": True}                 # 0: las que no digan otra cosa
+                continue
             m = re.fullmatch(r"(\d+)([id]?)\s+(sencilla|doble|entera|quitar|poner|lomo)(?:\s+(\d+(?:[.,]\d+)?)\s*%?)?", linea)
             if (not m or (m[3] == "lomo") != bool(m[4]) or (m[2] and m[3] not in ("quitar", "poner"))
                     or (m[3] == "poner" and not m[2])):
@@ -179,21 +179,22 @@ def analizar(ruta, corr):
     """Lista de paginas: {n, trozos: [(lado, caja 0-1)], vacios, lomo, dudas}."""
     pdf = pdfium.PdfDocument(Path(ruta).read_bytes())
     total = len(pdf)
-    fuera = [n for n in corr if not 1 <= n <= total]
+    fuera = [n for n in corr if not 0 <= n <= total]
     if fuera:
         sys.exit(f"Las correcciones hablan de paginas que no existen: {fuera}")
     datos, perfiles = [], []
     for i in range(total):
         gris = pintar(pdf[i])
         m, m2, portada = tinta(gris)
-        c = corr.get(i + 1, {})
+        c = corr.get(i + 1, corr.get(0, {}))
         w, h = gris.size
         doble = w / h > DOBLE
         if "doble" in c or "lomo" in c:
             doble = True
         if "sencilla" in c or "entera" in c:
             doble = False
-        col = m.mean(0)
+        # para buscar el lomo, solo trazos con cuerpo: el punteado de las fotocopias no cuenta
+        col = (m & (ndimage.uniform_filter(m.astype(np.float32), 3) > 0.4)).mean(0)
         if doble and m.any() and not portada:
             perfiles.append(np.interp(np.linspace(0, w - 1, 1000), np.arange(w), col > 0))
         datos.append({"n": i + 1, "m": m, "m2": m2, "portada": portada, "w": w, "h": h, "doble": doble, "col": col, "c": c, "dudas": []})
@@ -219,7 +220,7 @@ def analizar(ruta, corr):
                 if d["portada"]:
                     d["lomo"] = comun
                     d["dudas"].append("pagina oscura: comprueba el corte")
-                elif corta > 0:
+                elif corta:
                     d["dudas"].append("el corte pasa por encima de algo")
             x = round(d["lomo"] * w)
             partes = [("i", 0, x), ("d", x, w)]
@@ -317,7 +318,8 @@ def vista_previa(ruta, datos, carpeta, titulo, derecha):
               "figure{margin:0;background:#fff;padding:6px}figure.duda{outline:3px solid #e90}"
               "img{width:100%}figcaption{min-height:2.6em}</style>" + cuerpo)
     (carpeta / "vista.html").write_text(pagina, encoding="utf-8")
-    return salen, len(dudosas)
+    pisan = sum("el corte pasa por encima de algo" in d["dudas"] for d in datos)
+    return salen, len(dudosas), pisan > 0.25 * len(datos)
 
 
 # ---------------------------------------------------------------- PDF nuevo
@@ -495,9 +497,11 @@ def cortar(que, aplicar):
     corr, derecha = leer_correcciones(carpeta / "correcciones.txt")
     marca = firma(ruta, carpeta)
     datos, comun = analizar(ruta, corr)
-    salen, dudosas = vista_previa(ruta, datos, carpeta, titulo, derecha)
+    salen, dudosas, raro = vista_previa(ruta, datos, carpeta, titulo, derecha)
     print(f"  {len(datos)} paginas -> {salen}. Dudosas: {dudosas}. Lomo del libro: {comun * 100:.1f} %")
-    resumen = {"firma": marca, "paginas": len(datos), "salen": salen, "dudosas": dudosas}
+    if raro:
+        print("  OJO: el corte pisa texto en muchas paginas. ¿Seguro que es de pagina doble?")
+    resumen = {"firma": marca, "raro": raro, "paginas": len(datos), "salen": salen, "dudosas": dudosas}
     (carpeta / "resumen.json").write_text(json.dumps(resumen), encoding="utf-8")
     if aplicar:
         if not guardado:
@@ -560,6 +564,7 @@ def todos():
             fallos.append((que, str(e)))
     t = "".join(
         f"<tr><td>{q}<td><a href='{quote(c.name)}/vista.html'>{html.escape(ti)}</a>"
+        f"{' <b class=d>¿seguro que es doble?</b>' if r['raro'] else ''}"
         f"<td>{r['paginas']} &rarr; {r['salen']}<td class='{'d' if r['dudosas'] else ''}'>{r['dudosas']}</tr>"
         for q, ti, c, r in filas)
     t2 = "".join(f"<li>{q}: {html.escape(e)}</li>" for q, e in fallos)
